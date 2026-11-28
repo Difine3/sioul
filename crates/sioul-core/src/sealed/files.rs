@@ -1148,11 +1148,19 @@ pub fn set_permissions<P: AsRef<Path>>(path: P, permissions: std::fs::Permission
 
 // Listing a folder.
 
-/// A folder's entries, as `std::fs::read_dir`.
+/// A folder's entries, as `std::fs::read_dir`. Each entry's path is the
+/// folder's path as the caller wrote it joined with the entry's name, as the
+/// standard library makes it, never the path the door routes by (`normal`):
+/// that one is spelled otherwise (on Windows each `/` made a `\`; on every
+/// system `.` parts and doubled separators taken out), and a listed path
+/// whose text differs from the one its folder's readers join themselves
+/// splits one file in two wherever paths are compared as text (a message's
+/// key, a link's address).
 pub struct ReadDir(ReadDirInner);
 
 enum ReadDirInner {
-    Plain(std::fs::ReadDir),
+    /// The system's folder, and its path as the caller wrote it.
+    Plain(std::fs::ReadDir, Arc<Path>),
     Listed(std::vec::IntoIter<io::Result<DirEntry>>),
 }
 
@@ -1160,7 +1168,7 @@ impl Iterator for ReadDir {
     type Item = io::Result<DirEntry>;
     fn next(&mut self) -> Option<io::Result<DirEntry>> {
         match &mut self.0 {
-            ReadDirInner::Plain(inner) => inner.next().map(|e| e.map(|e| DirEntry(Entry::Plain(e)))),
+            ReadDirInner::Plain(inner, folder) => inner.next().map(|e| e.map(|e| DirEntry(Entry::Plain(e, folder.clone())))),
             ReadDirInner::Listed(inner) => inner.next(),
         }
     }
@@ -1170,44 +1178,48 @@ impl Iterator for ReadDir {
 pub struct DirEntry(Entry);
 
 enum Entry {
-    Plain(std::fs::DirEntry),
+    /// The system's entry, and its folder's path as the caller wrote it.
+    Plain(std::fs::DirEntry, Arc<Path>),
     Listed { path: PathBuf, meta: Option<Metadata> },
 }
 
 impl DirEntry {
+    /// The folder's path as the caller wrote it, joined with this entry's name (`std::fs::DirEntry::path`).
     pub fn path(&self) -> PathBuf {
         match &self.0 {
-            Entry::Plain(e) => e.path(),
+            Entry::Plain(e, folder) => folder.join(e.file_name()),
             Entry::Listed { path, .. } => path.clone(),
         }
     }
     pub fn file_name(&self) -> OsString {
         match &self.0 {
-            Entry::Plain(e) => e.file_name(),
+            Entry::Plain(e, _) => e.file_name(),
             Entry::Listed { path, .. } => path.file_name().map(OsString::from).unwrap_or_default(),
         }
     }
     pub fn metadata(&self) -> io::Result<Metadata> {
         match &self.0 {
-            Entry::Plain(e) => e.metadata().map(|m| Metadata(Meta::Plain(m))),
+            Entry::Plain(e, _) => e.metadata().map(|m| Metadata(Meta::Plain(m))),
             Entry::Listed { meta: Some(meta), .. } => Ok(meta.clone()),
             Entry::Listed { path, meta: None } => metadata(path),
         }
     }
     pub fn file_type(&self) -> io::Result<FileType> {
         match &self.0 {
-            Entry::Plain(e) => e.file_type().map(FileType::from),
+            Entry::Plain(e, _) => e.file_type().map(FileType::from),
             Entry::Listed { .. } => self.metadata().map(|m| m.file_type()),
         }
     }
 }
 
 /// A folder's entries: in a store, its files (from its list), the folders
-/// below it, and what stays in clear there (a lock), by name.
+/// below it, and what stays in clear there (a lock), by name; each entry's
+/// path spelled from `path` as the caller wrote it (`ReadDir`).
 pub fn read_dir<P: AsRef<Path>>(path: P) -> io::Result<ReadDir> {
     let path = path.as_ref();
+    let written: Arc<Path> = Arc::from(path);
     let (store, logical, real) = match route(path) {
-        Route::Plain(p) => return std::fs::read_dir(p).map(|r| ReadDir(ReadDirInner::Plain(r))),
+        Route::Plain(p) => return std::fs::read_dir(p).map(|r| ReadDir(ReadDirInner::Plain(r, written))),
         Route::Closed => return Err(closed()),
         Route::Sealed(store, logical) => {
             if !dir_exists(&store, &logical) {
@@ -1235,7 +1247,7 @@ pub fn read_dir<P: AsRef<Path>>(path: P) -> io::Result<ReadDir> {
             let name = entry.path.file_name().to_string();
             if names.insert(OsString::from(&name)) {
                 let meta = Metadata(Meta::Sealed { len: entry.size, written_ms: entry.written_ms, dir: false, generation: entry.generation });
-                out.push(Ok(DirEntry(Entry::Listed { path: base.join(&name), meta: Some(meta) })));
+                out.push(Ok(DirEntry(Entry::Listed { path: path.join(&name), meta: Some(meta) })));
             }
         }
         let depth = folder.as_str().split('/').count();
@@ -1255,7 +1267,7 @@ pub fn read_dir<P: AsRef<Path>>(path: P) -> io::Result<ReadDir> {
         for child in children {
             if names.insert(OsString::from(&child)) {
                 let changed = LogicalPath::new(&format!("{}/{child}", folder.as_str())).map_or(0, |f| store.folder_changed_ms(&f));
-                out.push(Ok(DirEntry(Entry::Listed { path: base.join(&child), meta: Some(Metadata(Meta::Sealed { len: 0, written_ms: changed, dir: true, generation: 0 })) })));
+                out.push(Ok(DirEntry(Entry::Listed { path: path.join(&child), meta: Some(Metadata(Meta::Sealed { len: 0, written_ms: changed, dir: true, generation: 0 })) })));
             }
         }
     }
@@ -1271,9 +1283,9 @@ pub fn read_dir<P: AsRef<Path>>(path: P) -> io::Result<ReadDir> {
                 continue;
             }
             // Whatever the disk holds there reads as the system's (a lock, a file
-            // not moved yet, a link): listed as the system lists it.
+            // not moved yet, a link): listed as the system lists it, under the caller's spelling.
             if names.insert(name.clone()) {
-                out.push(Ok(DirEntry(Entry::Plain(entry))));
+                out.push(Ok(DirEntry(Entry::Plain(entry, written.clone()))));
             }
         }
     }

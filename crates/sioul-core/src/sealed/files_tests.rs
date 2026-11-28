@@ -126,6 +126,46 @@ fn folders_handles_renames_and_listings_through_paths() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// A listing names each entry as `std::fs::read_dir` does: the folder's path
+/// as the caller wrote it, joined with the entry's name, never the spelling
+/// the door routes by. On Windows that spelling made each `/` of a folder
+/// joined from a setting a `\`, and the text of a listed message's path no
+/// longer matched the one its readers join (a row's key, a link's address:
+/// Windows CI, 28 November 2026). The same check holds on every system with
+/// a `.` part and a doubled separator, which the routing takes out
+/// everywhere: the system's folder, a sealed folder with its file and a
+/// process file in clear beside it, the folder above it, and one of the four
+/// folders.
+#[test]
+fn a_listing_names_its_entries_as_the_caller_wrote_the_folder() {
+    let base = scratch("spelling");
+    let (_store, _mounted) = mounted(&base.join("profile"));
+    files::write(base.join("profile/data/calendars/perso/1.ics"), "BEGIN:VCALENDAR\n").unwrap();
+    files::write(base.join("profile/data/calendars/perso/sync.pid"), "1").unwrap();
+    assert!(base.join("profile/data/calendars/perso/sync.pid").exists() && !base.join("profile/data/calendars/perso/1.ics").exists());
+    std::fs::create_dir_all(base.join("notes")).unwrap();
+    std::fs::write(base.join("notes/a.md"), "# A\n").unwrap();
+    // As a setting or a test's folder spells it: a `.` part, a doubled separator, and on Windows a `/` beside each `\`.
+    let spelled = |rel: &str| base.join(format!(".//{rel}"));
+    let listed = |folder: &Path| {
+        let mut paths: Vec<std::ffi::OsString> = files::read_dir(folder).unwrap().map(|e| e.unwrap().path().into_os_string()).collect();
+        paths.sort();
+        paths
+    };
+    let joined = |folder: &Path, names: &[&str]| names.iter().map(|name| folder.join(name).into_os_string()).collect::<Vec<_>>();
+    let notes = spelled("notes");
+    let system: Vec<std::ffi::OsString> = std::fs::read_dir(&notes).unwrap().map(|e| e.unwrap().path().into_os_string()).collect();
+    assert_eq!(listed(&notes), system, "the system's folder, as the standard library lists it");
+    assert_eq!(listed(&notes), joined(&notes, &["a.md"]));
+    let perso = spelled("profile/data/calendars/perso");
+    assert_eq!(listed(&perso), joined(&perso, &["1.ics", "sync.pid"]), "a sealed file and a process file in clear beside it");
+    let calendars = spelled("profile/data/calendars");
+    assert_eq!(listed(&calendars), joined(&calendars, &["perso"]), "a folder of the store");
+    let data = spelled("profile/data");
+    assert_eq!(listed(&data), joined(&data, &["calendars"]), "one of the four folders");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 #[test]
 fn a_profile_s_plain_files_are_moved_in_and_later_plain_files_set_aside() {
     let base = scratch("move");
@@ -136,7 +176,9 @@ fn a_profile_s_plain_files_are_moved_in_and_later_plain_files_set_aside() {
     };
     plain("config/config.toml", b"[account]\nname = \"Lise Martin\"\n");
     plain("config/.config.toml.lock", b"");
-    plain("data/mail/lise/INBOX/cur/1700000000.M1P2.host:2,S", b"Subject: loyer\n\nmutuelle\n");
+    // A Maildir message as the system names it: its flags after "!2," on Windows, where a ":" would make a stream of an empty file.
+    let message = format!("data/mail/lise/INBOX/cur/1700000000.M1P2.host{}2,S", crate::maildir::INFO);
+    plain(&message, b"Subject: loyer\n\nmutuelle\n");
     plain("data/records/health.toml", b"[[day]]\n");
     plain("state/porch.toml", b"seen = 3\n");
     plain("cache/sounds/bell.wav", b"RIFF");
@@ -149,7 +191,7 @@ fn a_profile_s_plain_files_are_moved_in_and_later_plain_files_set_aside() {
     assert_eq!(left, ["cache/sounds/bell.wav", "config/.profile.lock", "config/.store-create.lock"], "only what stays in clear by rule (the configuration's old lock file, named after it, taken away)");
     let store = Arc::new(store);
     let _mounted = files::mount(store.clone());
-    assert_eq!(files::read_to_string(base.join("data/mail/lise/INBOX/cur/1700000000.M1P2.host:2,S")).unwrap(), "Subject: loyer\n\nmutuelle\n");
+    assert_eq!(files::read_to_string(base.join(&message)).unwrap(), "Subject: loyer\n\nmutuelle\n");
     assert_eq!(files::read(base.join("cache/mail-index/index.json")).unwrap().len(), 40 << 20, "a large file streamed in");
     assert_eq!(store.moved().unwrap().len(), 4);
     // Run again: nothing left to move.
@@ -326,7 +368,7 @@ fn locks_named_after_what_they_lock_leave_the_disk() {
         std::fs::create_dir_all(place.parent().unwrap()).unwrap();
         std::fs::write(place, bytes).unwrap();
     };
-    plain("data/mail/acct/Archives/cur/1.M1:2,S", b"Subject: x\n\n");
+    plain(&format!("data/mail/acct/Archives/cur/1.M1{}2,S", crate::maildir::INFO), b"Subject: x\n\n");
     plain("data/mail/acct/Archives/.uidlist.lock", b"");
     plain("state/dav/acct-home.lock", b"");
     plain("state/remind.lock", b"");
