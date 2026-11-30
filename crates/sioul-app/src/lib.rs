@@ -387,6 +387,11 @@ pub(crate) static SET_ASIDE: std::sync::atomic::AtomicUsize = std::sync::atomic:
 /// Where they were set aside (`data/set-aside/<day>`).
 pub(crate) static ASIDE_FOLDER: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
 
+/// Why what Sioul keeps here could not be sealed at this start (the keyring
+/// refused the store's new key), said once on this device by the window
+/// (`store-not-sealed`); empty when nothing failed.
+pub(crate) static NOT_SEALED: std::sync::Mutex<String> = std::sync::Mutex::new(String::new());
+
 /// The screen before the window, as a process of its own (`sioul-app
 /// --store-gate [--first]`): its window until the store is open (0) or it is
 /// closed before (1). Two top-level windows one after the other in one
@@ -574,8 +579,14 @@ pub fn run() -> i32 {
     // After the hand-over: a window already open takes the request, and nothing
     // is sealed by a start that leaves at once (review-finish F2).
     let begin = sioul_sync::storekey::begin("window");
-    if let sioul_sync::storekey::Begin::Plain(why) = &begin {
-        eprintln!("Sioul: what Sioul keeps here stays in clear this time: {why}");
+    match &begin {
+        sioul_sync::storekey::Begin::Plain(why) => eprintln!("Sioul: what Sioul keeps here stays in clear this time: {why}"),
+        // A failure, not a choice: the window says it once, with why (`store-not-sealed`).
+        sioul_sync::storekey::Begin::Unsealed(why) => {
+            eprintln!("Sioul: what Sioul keeps here stays in clear this time: {why}");
+            *NOT_SEALED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = why.clone();
+        }
+        _ => {}
     }
     // The screen before the window, when the keyring has not given the key yet
     // or plain files wait to be sealed: a process of its own (`--store-gate`),

@@ -481,7 +481,13 @@ pub fn named_bytes(name: &str) -> Result<Option<Vec<u8>>, SyncError> {
 
 /// Keeps a secret as bytes (UTF-8 as it is, not Windows' UTF-16), replacing
 /// any older one: at most `ENTRY_BYTES`, which a longer secret is split
-/// into by its owner (`microsoft.rs` does for its long tokens).
+/// into by its owner (`microsoft.rs` does for its long tokens). In the Secret
+/// Service, a secret that is not UTF-8 (the sealed store's root key, 32
+/// random bytes) is declared `application/octet-stream` (`set_binary`): the
+/// `keyring` crate declares every secret `text/plain`, and KDE's Secret
+/// Service refuses bytes that are not UTF-8 under a text type, so the
+/// store's key was never kept there and the profile stayed in clear. A
+/// secret that is text keeps the `keyring` crate's way, as before.
 pub fn save_named_bytes(name: &str, secret: &[u8]) -> Result<(), SyncError> {
     if testing() {
         return Ok(());
@@ -490,7 +496,87 @@ pub fn save_named_bytes(name: &str, secret: &[u8]) -> Result<(), SyncError> {
         return Err(SyncError::Keyring(format!("{name}: {} bytes, more than an entry holds everywhere ({ENTRY_BYTES})", secret.len())));
     }
     let (name, secret) = (name.to_string(), secret.to_vec());
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))]
+    if content_type(&secret) != TEXT {
+        return guarded_write(move || written::set_binary(&name, &secret)).map_err(|e| SyncError::Keyring(e.to_string()));
+    }
     guarded_write(move || Entry::new(SERVICE, &name).and_then(|e| e.set_secret(&secret))).map_err(|e| SyncError::Keyring(e.to_string()))
+}
+
+/// The type a secret is declared under in the Secret Service: `text/plain`
+/// (the `keyring` crate's, for every secret) when it is UTF-8, else
+/// `application/octet-stream`, the only type under which KDE's Secret
+/// Service keeps bytes that are not text.
+#[cfg_attr(not(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd")), allow(dead_code))]
+fn content_type(secret: &[u8]) -> &'static str {
+    if std::str::from_utf8(secret).is_ok() { TEXT } else { BINARY }
+}
+
+/// Tests only: each secret `set_binary` kept, with the type it declared (a
+/// GNOME keyring answers `text/plain` for every secret, whatever it was
+/// given, so the type is checked where Sioul declares it).
+#[cfg(all(test, any(target_os = "linux", target_os = "freebsd", target_os = "openbsd")))]
+static DECLARED: std::sync::Mutex<Vec<(String, &'static str)>> = std::sync::Mutex::new(Vec::new());
+
+/// The `keyring` crate's type for every secret it keeps.
+#[cfg_attr(not(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd")), allow(dead_code))]
+const TEXT: &str = "text/plain";
+/// The type of a secret that is not text.
+#[cfg_attr(not(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd")), allow(dead_code))]
+const BINARY: &str = "application/octet-stream";
+
+/// The one write Sioul makes through the Secret Service's own library
+/// (the `secret-service` crate), apart from the session kept for reads
+/// (`kept`), which only reads: a secret that is not text, declared as bytes.
+/// The bus guard (bus.rs) holds it to one encrypted session made here, and
+/// no plain session, collection made, item deleted, label or attributes
+/// changed, nor every collection unlocked.
+#[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "openbsd"))]
+mod written {
+    use super::{BINARY, SERVICE};
+    #[cfg(test)]
+    use super::DECLARED;
+    use keyring::Entry;
+
+    /// A secret that is not text kept as the `keyring` crate keeps one (the same
+    /// item, attributes and label, found by every read: `kept` and the crate's
+    /// own), declared `application/octet-stream`: the one item already kept
+    /// under the name has its secret replaced, wherever it is; else one is made
+    /// in the default collection. Several items alike: left to the `keyring`
+    /// crate's own write, which says so. Reads are unchanged: the Secret Service
+    /// gives back a secret's bytes whatever type it was declared under, so the
+    /// items kept before as text read as before.
+    pub(super) fn set_binary(name: &str, secret: &[u8]) -> Result<(), keyring::Error> {
+        #[cfg(test)]
+        DECLARED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push((name.to_string(), BINARY));
+        use secret_service::EncryptionType;
+        use secret_service::blocking::SecretService;
+        let failed = |e: secret_service::Error| keyring::Error::PlatformFailure(Box::new(e));
+        let credential = keyring::secret_service::SsCredential::new_with_target(None, SERVICE, name)?;
+        let service = SecretService::connect(EncryptionType::Dh).map_err(failed)?;
+        let search = std::collections::HashMap::from([("target", "default"), ("service", SERVICE), ("username", name)]);
+        let found = service.search_items(search).map_err(failed)?;
+        let mut items: Vec<_> = found.unlocked.into_iter().chain(found.locked).collect();
+        match items.len() {
+            0 => {
+                let collection = service.get_default_collection().map_err(failed)?;
+                if collection.is_locked().map_err(failed)? {
+                    collection.unlock().map_err(failed)?;
+                }
+                let attributes = credential.attributes.iter().map(|(k, v)| (k.as_str(), v.as_str())).collect();
+                collection.create_item(&credential.label, attributes, secret, true, BINARY).map_err(failed)?;
+                Ok(())
+            }
+            1 => {
+                let item = items.remove(0);
+                if item.is_locked().map_err(failed)? {
+                    item.unlock().map_err(failed)?;
+                }
+                item.set_secret(secret, BINARY).map_err(failed)
+            }
+            _ => Entry::new(SERVICE, name)?.set_secret(secret),
+        }
+    }
 }
 
 /// What the keyring holds under a name of Sioul's, asked without ever
@@ -827,6 +913,18 @@ mod kept {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A secret that is not UTF-8 (the store's root key) is declared as
+    /// bytes, never as text, which KDE's Secret Service refuses; text stays
+    /// text, as the `keyring` crate kept it.
+    #[test]
+    fn a_secret_that_is_not_text_is_declared_as_bytes() {
+        let key: Vec<u8> = (0u8..32).map(|i| i.wrapping_mul(97).wrapping_add(0x80)).collect();
+        assert_eq!(content_type(&key), "application/octet-stream");
+        assert_eq!(content_type(&[0xff]), "application/octet-stream");
+        assert_eq!(content_type(b"an app password"), "text/plain");
+        assert_eq!(content_type("un mot de passe à accents".as_bytes()), "text/plain");
+    }
 
     /// The keyring's lock on Android (`held`), tried on this computer: a
     /// second holder (its own opening of the file, as another process's) waits
@@ -1230,6 +1328,72 @@ mod kept_tests {
         let after = Instant::now();
         let _ = read_password("never-answered on example.org");
         assert!(after.elapsed() < KEYRING_LIMIT, "asked again, answered (no service: an error at once)");
+    }
+
+    /// What KDE's Secret Service refuses (ksecretd, 30 November 2026: "Secret
+    /// value contains invalid UTF-8 sequences but content_type declares text
+    /// encoding"): a secret declared as text that is not UTF-8.
+    fn kde_refuses(content_type: &str, secret: &[u8]) -> bool {
+        content_type.starts_with("text/") && std::str::from_utf8(secret).is_err()
+    }
+
+    /// The sealed store's root key (32 random bytes, not UTF-8) kept through
+    /// `save_named_bytes` in a GNOME keyring of the test's own: declared
+    /// `application/octet-stream` (as `set_binary` declares it: GNOME's keyring
+    /// answers `text/plain` for every secret), which KDE's Secret Service takes, where the
+    /// `keyring` crate alone declares it `text/plain`, which KDE refuses (the
+    /// profile then stayed in clear); read back whole by the session kept, the
+    /// `keyring` crate and the quiet read the store's start uses; replaced in
+    /// place, one item. A text secret kept the same way stays `text/plain`,
+    /// and one kept as text before reads as before.
+    #[test]
+    #[ignore = "starts a GNOME keyring of its own, whose calls would fail the final pass's keyring count: tools/final-pass.sh runs it apart, on a bus of its own"]
+    fn a_secret_that_is_not_text_is_kept_as_bytes_kde_takes() {
+        use secret_service::EncryptionType;
+        use secret_service::blocking::SecretService;
+        let _turn = KEYRINGS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !a_test_bus() {
+            eprintln!("skipped: not on a test's own bus with no Secret Service (run under dbus-run-session)");
+            return;
+        }
+        let scratch = Scratch(std::env::temp_dir().join(format!("sioul-binary-secret-{}", std::process::id())));
+        let Some(_stand_in) = StandInKeyring::start(&scratch.0) else {
+            eprintln!("skipped: no GNOME keyring could start (gnome-keyring-daemon)");
+            return;
+        };
+        let items_of = |user: &str| {
+            let service = SecretService::connect(EncryptionType::Dh).unwrap();
+            let found = service.search_items(std::collections::HashMap::from([("service", SERVICE), ("username", user)])).unwrap();
+            found.unlocked.iter().map(|item| (item.get_secret_content_type().unwrap(), item.get_secret().unwrap())).collect::<Vec<_>>()
+        };
+        let name = "store-binary-test";
+        let key: Vec<u8> = (0u8..32).map(|i| i.wrapping_mul(97).wrapping_add(0x80)).collect();
+        assert!(std::str::from_utf8(&key).is_err(), "a key that is not UTF-8, as a random one nearly always is");
+        assert!(kde_refuses("text/plain", &key), "what the keyring crate alone would declare: refused by KDE");
+        let declared = |user: &str| DECLARED.lock().unwrap().iter().filter(|(n, _)| n == user).map(|(_, t)| *t).collect::<Vec<_>>();
+        save_named_bytes(name, &key).unwrap();
+        let kept = items_of(name);
+        assert_eq!(kept.len(), 1);
+        // GNOME's keyring answers text/plain whatever it was given: the type is checked where Sioul declares it.
+        assert_eq!(declared(name), ["application/octet-stream"]);
+        assert!(!kde_refuses(declared(name)[0], &kept[0].1), "KDE takes it");
+        assert_eq!(kept[0].1, key);
+        assert_eq!(named_bytes(name).unwrap().as_deref(), Some(key.as_slice()), "read back whole");
+        assert_eq!(named_bytes_quietly(name), Quiet::Found(key.clone()), "the store's quiet read finds it");
+        assert_eq!(keyring::Entry::new(SERVICE, name).unwrap().get_secret().unwrap(), key, "the keyring crate's own read agrees");
+        // Replaced: the same item, another key.
+        let other: Vec<u8> = key.iter().map(|b| b ^ 0x5a).collect();
+        save_named_bytes(name, &other).unwrap();
+        let kept = items_of(name);
+        assert_eq!(kept.len(), 1, "replaced in place");
+        assert_eq!(kept[0].1, other);
+        assert_eq!(declared(name), ["application/octet-stream", "application/octet-stream"]);
+        // Text stays text (the keyring crate's way), and a secret kept as text before reads as before.
+        save_named_bytes("text-secret-test", b"a token").unwrap();
+        assert!(declared("text-secret-test").is_empty());
+        assert_eq!(items_of("text-secret-test")[0].1, b"a token");
+        keyring::Entry::new(SERVICE, "older-text-test").unwrap().set_password("kept before").unwrap();
+        assert_eq!(named("older-text-test").unwrap().as_deref(), Some("kept before"));
     }
 
     /// What a read costs, through the `keyring` crate (a connection and a

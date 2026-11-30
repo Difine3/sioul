@@ -193,9 +193,14 @@ pub fn open_on_demand(origin: &'static str) {
 pub enum Begin {
     /// The store opened and mounted, nothing to move.
     Ready,
-    /// The profile stays in clear this time (no keyring to keep a new key
-    /// in, a phone, the demo, a folder a sync app carries): said, nothing lost.
+    /// The profile stays in clear this time, as it should (a phone, the
+    /// demo, a folder a sync app carries, a configuration that does not
+    /// read yet): said on the error output, nothing lost.
     Plain(String),
+    /// The profile stays in clear this time because its sealing failed (the
+    /// keyring did not keep the new store's key, with why): nothing lost, the
+    /// next start tries again, and the window says it once (`store-not-sealed`).
+    Unsealed(String),
     /// The profile is sealed and its key is not had yet: the keyring is
     /// locked (`Locked`), lost it (`Missing`), or there is none (`NoService`).
     NeedsKey(KeyError),
@@ -249,7 +254,7 @@ pub fn begin(origin: &'static str) -> Begin {
                 mount(store);
                 Begin::Move { made: true }
             }
-            Err(e) => Begin::Plain(e.to_string()),
+            Err(e) => Begin::Unsealed(e.to_string()),
         };
     }
     match root_key(&folders) {

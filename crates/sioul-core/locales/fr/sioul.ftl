@@ -12179,6 +12179,7 @@ store-left-plain = { $count ->
     [one] Un fichier n’a pas pu être scellé et reste en clair là où il est, lu comme avant : le prochain démarrage réessaie.
    *[other] { $count } fichiers n’ont pas pu être scellés et restent en clair là où ils sont, lus comme avant : le prochain démarrage réessaie.
 }
+store-not-sealed = Ce que Sioul garde sur cet ordinateur reste en clair pour l’instant : le trousseau de votre système n’a pas gardé la clé qui le scelle ({ $why }). Rien n’est perdu, et Sioul réessaie à chaque démarrage. Si cela dure, vérifiez que votre trousseau (KWallet, GNOME Keyring) est ouvert et à jour.
 store-lists-clear = Les propres listes de Sioul (projets, budgets, santé, argent) sont encore dans votre dossier de notes, en clair, comme avant : elles sont scellées une fois déplacées dans le propre dossier de Sioul (Réglages ▸ Votre dossier et le partage ▸ Où Sioul garde ses listes).
 # Clients et leurs dossiers (docs/clients.md) : les mots de ce que le cœur garde et dit.
 clients-file-invite = Garder des notes et des fiches sur ce client…

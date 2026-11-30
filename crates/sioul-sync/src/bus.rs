@@ -306,10 +306,16 @@ mod tests {
     }
 
     /// secret.rs split: its `kept` module and `kept_tests` together, and the
-    /// rest. Each module from its line to its closing brace, braces counted.
+    /// rest, where the `written` module is left out too (looked at on its own).
     fn kept_parts(text: &str) -> (String, String) {
+        (parts(text, &["mod kept {", "mod kept_tests {"]).0, parts(text, &["mod kept {", "mod kept_tests {", "mod written {"]).1)
+    }
+
+    /// `text` split: the modules named by `headers` together, and the rest.
+    /// Each module from its line to its closing brace, braces counted.
+    fn parts(text: &str, headers: &[&str]) -> (String, String) {
         let mut ranges = Vec::new();
-        for header in ["mod kept {", "mod kept_tests {"] {
+        for &header in headers {
             let start = text.find(header).unwrap_or_else(|| panic!("secret.rs: {header} not found"));
             let open = start + header.len() - 1;
             let mut depth = 0usize;
@@ -356,7 +362,9 @@ mod tests {
     /// module and its tests alone, for the session kept for reads:
     /// docs/android.md; there, nothing but a read: no plain session, no unlock,
     /// no item or collection made, written or deleted, and one session made,
-    /// encrypted, in one place), nor notify-rust (which registers
+    /// encrypted, in one place; and in its `written` module, for the one write
+    /// of a secret that is not text, one encrypted session that replaces a
+    /// secret or makes an item, and nothing else), nor notify-rust (which registers
     /// so) but notify.rs, in any way of writing them; no C or C++ uses Qt's
     /// D-Bus, and no build script asks for its module. The manifests, read
     /// as TOML (tables, renamed packages, targets): notify-rust for Windows
@@ -394,12 +402,29 @@ mod tests {
         }
         assert!(!named(&kept, "Plain"), "secret.rs's kept session: a plain session");
         assert!(!secret.contains("connect_with"), "secret.rs: another way to make a session");
-        assert_eq!((secret.matches("SecretService::connect(").count(), secret.matches("SecretService::connect(EncryptionType::Dh)").count()), (1, 1), "secret.rs: one session made, encrypted");
+        // One session made for reads, in `kept`, and one for the one write, in
+        // `written` (30 November 2026: the store's key, bytes KDE refuses as
+        // text), each encrypted; tests make theirs encrypted too.
+        let connects = |text: &str| (text.matches("SecretService::connect(").count(), text.matches("SecretService::connect(EncryptionType::Dh)").count());
+        assert_eq!(connects(&parts(&secret, &["mod kept {"]).0), (1, 1), "secret.rs's kept session: one session made, encrypted");
+        let written = parts(&secret, &["mod written {"]).0;
+        assert_eq!(connects(&written), (1, 1), "secret.rs's write: one session made, encrypted");
+        let (all, encrypted) = connects(&secret);
+        assert_eq!(all, encrypted, "secret.rs: every session encrypted");
+        // The write: a secret replaced or an item made, and nothing else.
+        for word in ["unlock_all", "delete", "set_label", "set_attributes", "create_collection"] {
+            assert!(!reached(&written, word), "secret.rs's write: {word}");
+        }
+        assert!(!named(&written, "Plain") && !named(&written, "zbus"), "secret.rs's write: a plain session, or zbus itself");
         assert!(!named(&outside, "secret_service") && !named(&outside, "zbus") && !outside.contains("SecretService"), "secret.rs: the keyring's own library outside its kept session");
         let words = ["new_session", "new_system", "new_address", "get_private", "open_private", "dbus_bus_get", "dbus_bus_get_private", "dbus_bus_register", "dbus_connection_open", "dbus_connection_open_private", "ffidisp", "libdbus_sys", "dbus_secret_service", "secret_service", "zbus"];
         // The kept session's own library over zbus (27 November 2026), never libdbus's registration.
         for word in words.iter().filter(|word| !matches!(**word, "secret_service" | "zbus")) {
             assert!(!named(&kept, word), "secret.rs's kept session: {word} (connections through sioul_sync::bus alone)");
+        }
+        // The write's own library, and nothing else of a bus.
+        for word in words.iter().filter(|word| **word != "secret_service") {
+            assert!(!named(&written, word), "secret.rs's write: {word} (connections through sioul_sync::bus alone)");
         }
         // Pictures and fonts: no code. Everything else read as bytes, so that a
         // file not in UTF-8 (a C file with a Latin-1 comment) is read all the

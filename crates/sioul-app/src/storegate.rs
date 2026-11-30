@@ -400,7 +400,7 @@ impl qobject::StoreGate {
                     }
                 });
             }
-            Begin::Ready | Begin::Plain(_) => {
+            Begin::Ready | Begin::Plain(_) | Begin::Unsealed(_) => {
                 OPENED.store(true, Ordering::Release);
                 tell(&qt, Some("ready"), String::new());
             }

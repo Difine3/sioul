@@ -5542,6 +5542,12 @@ impl qobject::Sioul {
             usize::MAX => tell(&self.qt_thread(), &self.shared(), tr().text("store-gate-move-stopped", None)),
             left => tell(&self.qt_thread(), &self.shared(), tr().text("store-left-plain", Some(&tr().counted(left)))),
         }
+        // Said once on this device: what Sioul keeps here could not be sealed (the keyring refused the
+        // store's key), with why and what to do; nothing lost, each start tries again (docs/store.md, "The move").
+        let not_sealed = crate::NOT_SEALED.lock().map(|mut w| std::mem::take(&mut *w)).unwrap_or_default();
+        if !not_sealed.is_empty() && crate::eventplace::first_time("store-not-sealed") {
+            tell(&self.qt_thread(), &self.shared(), say("store-not-sealed", &[("why", not_sealed)]));
+        }
         // Said once on this device after the update: what no longer reminds you (review of 3346ff96, 6).
         {
             let qt = self.qt_thread();
