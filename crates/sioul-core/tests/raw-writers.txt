@@ -392,9 +392,8 @@ sioul-core/src/doses.rs	save	1	crate::health::write_witnessed(path, text.as_byte
 sioul-core/src/draftcopies.rs	save	1	crate::filelock::replace(path, &text)
 sioul-core/src/draftcopies.rs	seal_beside	1	crate::files::remove_file(&path)
 
-# sioul-core/src/duplicates.rs: mail duplicates set aside and put back: no item.
-sioul-core/src/duplicates.rs	save	1	crate::files::write(&temporary, text)
-sioul-core/src/duplicates.rs	save	1	crate::files::rename(&temporary, path)
+# sioul-core/src/duplicates.rs: duplicates set aside and put back, and the pairs of cards not one person (state, shared with the settings): no item.
+sioul-core/src/duplicates.rs	save	1	crate::filelock::replace(path, text.as_bytes())
 sioul-core/src/duplicates.rs	apply	1	crate::files::write(&temporary, serde_json::to_string(&done).map_err(|e| e.to_string())?)
 sioul-core/src/duplicates.rs	apply	1	crate::files::rename(&temporary, &record)
 sioul-core/src/duplicates.rs	apply	1	crate::files::remove_file(&record)

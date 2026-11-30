@@ -1048,7 +1048,9 @@ pub fn make_resupplies(root: &Path, device: &str, tasks: &[Task], list: &crate::
 /// The list the tasks to resupply go to: the page's choice (`[supplies]
 /// list`), else as Health's errands choose theirs: the errands' list, your
 /// usual list, the first list on a server (so a phone has them), else one
-/// on this device. Only a list that takes tasks and can be written.
+/// on this device. Only a list that takes tasks and can be written; none
+/// when there is none: Sioul makes no list for them (decided 27 November
+/// 2026: lists are added by hand only).
 pub fn resupply_list(config: &crate::config::Config) -> Option<crate::vdir::Collection> {
     let lists: Vec<crate::vdir::Collection> = crate::tasks::lists().into_iter().filter(|c| !c.read_only).collect();
     let id = |c: &crate::vdir::Collection| format!("{}/{}", c.account, c.id);

@@ -58,6 +58,20 @@ pub struct Occurrence {
     /// TRANSP:TRANSPARENT: shown as any event, but holds no time (a reminder
     /// of a holiday, "working from home"): the plan lays tasks over it (`holds_time`).
     pub transparent: bool,
+    /// Its own file says TRANSP:TRANSPARENT, whatever its agenda says
+    /// (`transparent` adds the agenda's mark: an agenda that does not count
+    /// as your busy time), and it is your own word: an extension's event
+    /// carries the agenda's switch in its TRANSP, written by the door, so it
+    /// is never one (review R2). Sioul's usual reminder reads this one alone
+    /// for an agenda of yours (`reminders::usual_minutes`, 26 November 2026:
+    /// busy time and reminding are two things).
+    #[serde(skip)]
+    pub own_free: bool,
+    /// Its agenda is yours by ownership (`agendas::Marks::authored`, review
+    /// R1): only then does an agenda switched off for busy time keep Sioul's
+    /// usual reminder. False when unknown: the agenda's mark then counts.
+    #[serde(skip)]
+    pub authored: bool,
     /// You declined it: the guest that is you (one of your accounts' addresses)
     /// answered PARTSTAT=DECLINED (`occurrences`, `mark_declined`). Shown as
     /// before; holds no time (`holds_time`).
@@ -735,6 +749,8 @@ fn read_occurrences(path: &Path, calendar: &Collection, marks: &crate::agendas::
                 cancelled: status == "CANCELLED",
                 tentative: status == "TENTATIVE",
                 transparent,
+                // The door's TRANSP is the agenda's switch, never your own word (review R2).
+                own_free: own_free && crate::extensions::uid_mark(component.uid().unwrap_or_default()).is_none(),
                 declined: false,
                 organizer,
                 attendees,
@@ -756,7 +772,7 @@ fn read_occurrences(path: &Path, calendar: &Collection, marks: &crate::agendas::
             }
         };
         let rid = if component.is_recurrent_or_override() { changed.get(&event.comp_id).cloned().unwrap_or_else(|| rid_of_start(start, all_day, zone)) } else { String::new() };
-        found.push(Occurrence { agenda: marks.id.clone(), theirs: marks.theirs, counted: marks.counted, busy, work: marks.work, outside_work: marks.outside_work, child: marks.child, other_person: marks.other_person, stands_for: stands_for.clone(), opaque, rid, ..occurrence });
+        found.push(Occurrence { agenda: marks.id.clone(), theirs: marks.theirs, counted: marks.counted, busy, work: marks.work, outside_work: marks.outside_work, child: marks.child, other_person: marks.other_person, authored: marks.authored, stands_for: stands_for.clone(), opaque, rid, ..occurrence });
     }
     found
 }
@@ -4728,6 +4744,50 @@ mod tests {
     /// you only read, no meeting with others changed, moved or taken out,
     /// nothing done when one file of several is refused; the server's copy
     /// goes in as it came (`store_item`), and a task as before.
+    /// Yours by ownership, never by write access (review R1 of 28 November
+    /// 2026): a calendar someone else shares with you to write (its server's
+    /// `owned = false`, nothing said of whose it is) counts as no busy time
+    /// of yours and gives no usual reminder; the same calendar said yours by
+    /// your word, or one its server says is yours, switched off for busy
+    /// time, keeps it. Its event read from its file, through its marks.
+    #[test]
+    fn a_calendar_shared_with_you_to_write_never_reminds_you_as_yours() {
+        crate::config::stand_ins_only();
+        let calendar = vdir::create(Kind::Calendars, "r1-cloud", "Shared to write", None, &["VEVENT"]).unwrap();
+        let place = crate::agendas::place(&calendar);
+        let state = calendar.state_path();
+        let mut shared = vdir::State::load(&state);
+        shared.owned = Some(false);
+        shared.save(&state).unwrap();
+        let zone = TimeZone::get("Europe/Paris").unwrap();
+        let path = calendar.dir.join("club.ics");
+        vdir::store_item(&path, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:club-night\r\nDTSTAMP:20261201T000000Z\r\nDTSTART:20261203T180000Z\r\nDTEND:20261203T190000Z\r\nSUMMARY:Club night\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n").unwrap();
+        let read = |what: &str| {
+            let found = file_occurrences(&path, &calendar, 1_796_000_000, 1_797_000_000, &zone);
+            assert_eq!(found.len(), 1, "{what}");
+            found[0].clone()
+        };
+        let theirs = read("shared to write");
+        assert!(!theirs.authored && theirs.transparent && !theirs.read_only, "{theirs:?}");
+        assert_eq!(crate::reminders::usual_minutes(&theirs, 15), 0, "never its usual reminder");
+        // Said yours by your word, its busy time off: yours, the usual reminder comes.
+        let config = crate::config::default_path();
+        crate::agendas::set_field(&config, &place, "whose", "yours").unwrap();
+        let said = read("said yours");
+        assert!(said.authored && said.transparent, "{said:?}");
+        assert_eq!(crate::reminders::usual_minutes(&said, 15), 15);
+        crate::agendas::set_field(&config, &place, "whose", "").unwrap();
+        // Its server says it is yours, and you switched it off for busy time: the usual reminder too.
+        shared.owned = Some(true);
+        shared.save(&state).unwrap();
+        crate::agendas::set_field(&config, &place, "busy_time", "no").unwrap();
+        let own = read("yours, off");
+        assert!(own.authored && own.transparent, "{own:?}");
+        assert_eq!(crate::reminders::usual_minutes(&own, 15), 15);
+        crate::agendas::set_field(&config, &place, "busy_time", "").unwrap();
+        let _ = std::fs::remove_dir_all(&calendar.dir);
+    }
+
     #[test]
     fn every_door_of_a_calendar_keeps_the_one_rule() {
         // Writes Sioul's files where it reads them: never the person's own (review of 36002ea).

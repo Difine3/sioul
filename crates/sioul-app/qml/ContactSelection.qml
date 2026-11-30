@@ -326,6 +326,8 @@ ColumnLayout {
                             visible: ask.action === "move"
                             Layout.fillWidth: true
                             model: bar.books.map(b => bar.theme.plain(b.name))
+                            // Where each is kept, its icon beside it: this device only, or a server.
+                            whereKept: bar.books.map(b => b.kept || null)
                             Accessible.name: bar.sioul.text("batch-book")
                             onActivated: ask.replan()
                         }

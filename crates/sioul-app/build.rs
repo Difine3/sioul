@@ -26,6 +26,7 @@ fn main() {
         "qml/Panel.qml",
         "qml/WrapCheckBox.qml",
         "qml/PlainComboBox.qml",
+        "qml/PlaceMark.qml",
         "qml/SafeDialog.qml",
         "qml/SafePopup.qml",
         "qml/StorageMove.qml",

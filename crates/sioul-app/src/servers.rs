@@ -99,9 +99,10 @@ pub(crate) fn accounts(config: &Config) -> Vec<serde_json::Value> {
         .accounts
         .iter()
         .filter(|a| a.is_dav())
-        .map(|a| serde_json::json!({ "id": a.id, "name": a.address.clone().unwrap_or_else(|| a.id.clone()), "google": a.auth.as_deref() == Some("google") }))
+        .map(|a| serde_json::json!({ "id": a.id, "name": a.address.clone().unwrap_or_else(|| a.id.clone()), "google": a.auth.as_deref() == Some("google"), "kept": vdir::kept_on_account(config, &a.id, tr()) }))
         .collect();
-    out.push(serde_json::json!({ "id": vdir::LOCAL, "name": tr().text("agenda-server-here", None), "google": false }));
+    // This device, last: a new agenda kept here alone is made by hand only (decided 27 November 2026).
+    out.push(serde_json::json!({ "id": vdir::LOCAL, "name": tr().text("agenda-server-here", None), "google": false, "kept": vdir::kept_on_account(config, vdir::LOCAL, tr()) }));
     out
 }
 

@@ -204,6 +204,13 @@ pub struct Said {
     /// titles), still read only; unsaid, plain busy bands (part 4).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub titles: Option<String>,
+    /// A list of tasks kept out of your plan (`"no"`; decision 25 of 26
+    /// November 2026, review R7): its tasks stay on the Tasks page, and take
+    /// no time in the plan, Now, the Day nor the Week; unsaid, in the plan.
+    /// Your word, whatever your hours. A Sioul before it passes over the
+    /// field and plans them.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<String>,
     /// Whose it is, as a person of `persons` (docs/persons.md), by id: `name`
     /// beside it keeps their name for older versions. Unsaid, `name` is
     /// matched to a person of its relation.
@@ -306,6 +313,8 @@ pub struct Agenda {
     pub standing: BTreeMap<crate::holders::Kind, crate::holders::Who>,
     /// For availability: its events' titles shown, by your word (`Said::titles`); off, plain bands.
     pub titles: bool,
+    /// Its tasks in your plan (`Said::plan`): unsaid, yes.
+    pub in_plan: bool,
     /// What you said of it, field by field.
     pub said: Said,
     /// A calendar of busy blocks Sioul keeps for one of your availabilities
@@ -370,6 +379,7 @@ impl Agenda {
             parent_person: String::new(),
             standing,
             titles: said.titles.as_deref().is_some_and(|t| t.trim().eq_ignore_ascii_case("shown")),
+            in_plan: !said.keeps_out_of_plan(),
             said: said.clone(),
             mirror: is_mirror(config, &collection.account, &collection.id),
             busy_time: BusyTime::default(),
@@ -543,6 +553,26 @@ pub struct Marks {
     pub other_person: bool,
     /// For availability, its events' titles shown by your word (`Agenda::titles`).
     pub titles: bool,
+    /// Yours by ownership, for Sioul's usual reminder (review R1 of 28
+    /// November 2026): an agenda of yours whose server does not say someone
+    /// else owns it (`vdir::State::owned`), or that you said is yours. Write
+    /// access is no ownership: a calendar someone else shares with you to
+    /// write is not one.
+    pub authored: bool,
+}
+
+impl Said {
+    /// Its tasks kept out of your plan (`plan = "no"`).
+    pub fn keeps_out_of_plan(&self) -> bool {
+        self.plan.as_deref().is_some_and(|p| p.trim().eq_ignore_ascii_case("no"))
+    }
+}
+
+/// The places of the lists whose tasks you keep out of your plan
+/// (`Said::plan`, review R7): the plan lays none of their tasks
+/// (`plan::Settings::out_of_plan`), the Tasks page lists them all the same.
+pub fn out_of_plan(config: &Config) -> BTreeSet<String> {
+    config.agenda.calendars.iter().filter(|(_, said)| said.keeps_out_of_plan()).map(|(place, _)| place.clone()).collect()
 }
 
 /// The marks of a collection's agenda (`Marks`).
@@ -556,7 +586,9 @@ pub fn marks_of(collection: &Collection) -> Marks {
         // A calendar subscribed by its address takes none of your time unless you said it is yours (F41).
         !counts && (vdir::calendar_transparent(&collection.account, &collection.id) || (collection.account == vdir::SUBSCRIBED && crate::subscribed::takes_no_time(&config, &collection.id)))
     };
-    Marks { id: agenda.id.clone(), name: agenda.name.clone(), theirs: agenda.theirs(), busy: agenda.busy(), work: agenda.for_work(), transparent, counted: agenda.theirs() && counts, outside_work: agenda.reach() == Reach::OutsideWork, child: agenda.whose == Whose::Child, other_person: agenda.whose.another_person(), titles: agenda.titles }
+    // Yours by ownership (review R1): by your word, else unless its server says someone else owns it.
+    let authored = agenda.whose == Whose::Yours && (agenda.said.whose_word() == Some(Whose::Yours) || vdir::calendar_server(&collection.account, &collection.id).owned != Some(false));
+    Marks { id: agenda.id.clone(), name: agenda.name.clone(), theirs: agenda.theirs(), busy: agenda.busy(), work: agenda.for_work(), transparent, counted: agenda.theirs() && counts, outside_work: agenda.reach() == Reach::OutsideWork, child: agenda.whose == Whose::Child, other_person: agenda.whose.another_person(), titles: agenda.titles, authored }
 }
 
 // ---------------------------------------------------------------- counts as busy time
@@ -810,6 +842,9 @@ fn set_one(path: &Path, id: &str, field: &str, value: &str) -> Result<(), String
         "titles" => return Err(format!("{value}: shown, or nothing")),
         "busy_time" if value.eq_ignore_ascii_case("yes") || value.eq_ignore_ascii_case("no") => Some(value.to_ascii_lowercase()),
         "busy_time" => return Err(format!("{value}: yes, no, or nothing")),
+        // Its tasks kept out of your plan (review R7): "no", or nothing for in it.
+        "plan" if value.eq_ignore_ascii_case("no") => Some("no".to_string()),
+        "plan" => return Err(format!("{value}: no, or nothing")),
         _ => return Err(format!("{field}: not a field of an agenda")),
     };
     edit_agenda_table(path, "calendars", |calendars| {
@@ -1656,6 +1691,25 @@ impl Matrix {
 mod tests {
     use super::*;
 
+    /// A list kept out of your plan by your word (review R7): `plan = "no"`
+    /// written and read back, nothing else; any other word refused; unsaid
+    /// again, in the plan.
+    #[test]
+    fn a_list_is_kept_out_of_the_plan_by_your_word() {
+        let dir = std::env::temp_dir().join(format!("sioul-out-of-plan-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "").unwrap();
+        set_field(&path, "local/github", "plan", "no").unwrap();
+        let config = Config::load(&path).unwrap();
+        assert_eq!(out_of_plan(&config), BTreeSet::from(["local/github".to_string()]));
+        assert!(config.agenda.calendars["local/github"].keeps_out_of_plan());
+        assert!(set_field(&path, "local/github", "plan", "yes").is_err());
+        set_field(&path, "local/github", "plan", "").unwrap();
+        assert!(out_of_plan(&Config::load(&path).unwrap()).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     fn collection(account: &str, id: &str, components: &[&str]) -> Collection {
         Collection { kind: Kind::Calendars, account: account.into(), id: id.into(), dir: PathBuf::from(format!("/nowhere/{account}/{id}")), name: id.into(), color: None, read_only: false, components: components.iter().map(|c| c.to_string()).collect() }
     }
@@ -1952,7 +2006,7 @@ mod tests {
         // Sam's agenda, for availability only; the list, read only.
         let config = crate::config::default_path();
         std::fs::create_dir_all(config.parent().unwrap()).unwrap();
-        let had = std::fs::read_to_string(&config).ok();
+        // Its fields are taken back one by one at its end (the file is shared with the tests beside it).
         set_field(&config, &place(&calendar), "access", "availability").unwrap();
         set_field(&config, &place(&calendar), "whose", "parent").unwrap();
         set_field(&config, &place(&list), "access", "read").unwrap();
@@ -1991,10 +2045,9 @@ mod tests {
         set_field(&config, &place(&calendar), "access", "").unwrap();
         set_field(&config, &place(&list), "access", "").unwrap();
         assert!(vdir::write_item(&plain, plain_text).is_ok() && vdir::write_item(&task, task_text).is_ok());
-        match had {
-            Some(text) => std::fs::write(&config, text).unwrap(),
-            None => std::fs::remove_file(&config).unwrap(),
-        }
+        // Its own fields taken back, never the file whole: the tests beside it write theirs
+        // there meanwhile (writing the file back as it was lost them, 28 November 2026).
+        set_field(&config, &place(&calendar), "whose", "").unwrap();
         let _ = std::fs::remove_dir_all(&calendar.dir);
         let _ = std::fs::remove_dir_all(&list.dir);
     }

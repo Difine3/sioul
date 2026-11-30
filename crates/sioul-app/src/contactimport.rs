@@ -266,7 +266,7 @@ fn first_view(name: &str, file: &Kind) -> serde_json::Value {
     let books: Vec<serde_json::Value> = sioul_core::vdir::collections(sioul_core::vdir::Kind::Contacts)
         .into_iter()
         .filter(|c| !c.read_only && !sioul_core::vdir::State::load(&c.state_path()).refused)
-        .map(|c| serde_json::json!({ "place": format!("{}/{}", c.account, c.id), "name": c.label(&config, tr()) }))
+        .map(|c| serde_json::json!({ "place": format!("{}/{}", c.account, c.id), "name": c.label(&config, tr()), "kept": c.kept(&config, tr()) }))
         .collect();
     let homes = sioul_core::addressbooks::homes(&config, tr());
     let fields: Vec<serde_json::Value> = Field::ALL.iter().map(|f| serde_json::json!({ "field": f.word(), "label": tr().text(&format!("import-field-{}", f.word()), None) })).collect();

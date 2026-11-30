@@ -920,6 +920,13 @@ pub struct ContactSettings {
     /// It travels with the settings, so that every device agrees.
     #[serde(default)]
     pub books: std::collections::BTreeMap<String, BookSaid>,
+    /// Where a new contact goes ("account/id"), Contacts ⚙ (28 November
+    /// 2026), as Agenda ⚙ says it for events (`agenda.calendar`) and Tasks ⚙
+    /// for tasks (`tasks.list`); unset, as before: the book the list shows
+    /// alone, else the last one used here, else the first
+    /// (`contacts::book_for_new`). A Sioul before it passes over the key.
+    #[serde(default)]
+    pub book: Option<String>,
 }
 
 /// What you said of one address book.

@@ -167,6 +167,12 @@ pub struct Setting {
     pub value: SettingValue,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub choices: Vec<Choice>,
+    /// Where each choice is kept, choice by choice, when the choices are
+    /// calendars, lists or address books (28 November 2026): on this device
+    /// only or on a server, the icon beside it (`vdir::Kept`); none for a
+    /// choice that is no collection ("The first calendar that takes events").
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub places: Vec<Option<crate::vdir::Kept>>,
     /// A grid's rows (`Kind::Radios`); its columns are the choices.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub rows: Vec<Choice>,
@@ -182,6 +188,19 @@ pub struct Setting {
     pub section: String,
 }
 
+/// Where each of `choices` is kept, a collection of `kind` named by its
+/// place ("account/id"), for the icon beside it (`Setting::places`).
+fn places_of(choices: &[Choice], kind: crate::vdir::Kind, config: &Config, tr: &Translator) -> Vec<Option<crate::vdir::Kept>> {
+    let collections = crate::vdir::collections(kind);
+    choices
+        .iter()
+        .map(|choice| match &choice.value {
+            SettingValue::Text(place) if !place.is_empty() => collections.iter().find(|c| format!("{}/{}", c.account, c.id) == *place).map(|c| c.kept(config, tr)),
+            _ => None,
+        })
+        .collect()
+}
+
 struct Builder<'a> {
     tr: &'a Translator,
     out: Vec<Setting>,
@@ -194,7 +213,7 @@ impl Builder<'_> {
     fn push(&mut self, key: &str, id: &str, kind: Kind, value: SettingValue) -> &mut Setting {
         let label = self.tr.text(&format!("set-{id}"), None);
         let help = self.tr.text(&format!("set-{id}-help"), None);
-        self.out.push(Setting { key: key.to_string(), kind, label, help, value, choices: Vec::new(), rows: Vec::new(), min: 0.0, max: 0.0, step: 1.0, unit: String::new(), group: self.group.clone(), section: self.section.clone() });
+        self.out.push(Setting { key: key.to_string(), kind, label, help, value, choices: Vec::new(), places: Vec::new(), rows: Vec::new(), min: 0.0, max: 0.0, step: 1.0, unit: String::new(), group: self.group.clone(), section: self.section.clone() });
         let last = self.out.len() - 1;
         &mut self.out[last]
     }
@@ -208,7 +227,7 @@ impl Builder<'_> {
 
     /// A row whose words are given rather than found by an id (the words tab's).
     fn said(&mut self, key: &str, kind: Kind, label: String, help: String, value: SettingValue) -> &mut Setting {
-        self.out.push(Setting { key: key.to_string(), kind, label, help, value, choices: Vec::new(), rows: Vec::new(), min: 0.0, max: 0.0, step: 1.0, unit: String::new(), group: self.group.clone(), section: self.section.clone() });
+        self.out.push(Setting { key: key.to_string(), kind, label, help, value, choices: Vec::new(), places: Vec::new(), rows: Vec::new(), min: 0.0, max: 0.0, step: 1.0, unit: String::new(), group: self.group.clone(), section: self.section.clone() });
         let last = self.out.len() - 1;
         &mut self.out[last]
     }
@@ -216,7 +235,7 @@ impl Builder<'_> {
     /// A sentence to read, nothing to change.
     fn note(&mut self, about: String, lines: Vec<String>) {
         let key = format!("note.{}", self.out.len());
-        self.out.push(Setting { key, kind: Kind::Note, label: about, help: lines.join("\n"), value: SettingValue::Text(String::new()), choices: Vec::new(), rows: Vec::new(), min: 0.0, max: 0.0, step: 1.0, unit: String::new(), group: self.group.clone(), section: self.section.clone() });
+        self.out.push(Setting { key, kind: Kind::Note, label: about, help: lines.join("\n"), value: SettingValue::Text(String::new()), choices: Vec::new(), places: Vec::new(), rows: Vec::new(), min: 0.0, max: 0.0, step: 1.0, unit: String::new(), group: self.group.clone(), section: self.section.clone() });
     }
 
     fn range(setting: &mut Setting, min: f64, max: f64, step: f64, unit: &str) {
@@ -330,6 +349,7 @@ pub fn for_view(view: &str, config: &Config, tr: &Translator, lists: &[(String, 
             s.choices = std::iter::once(Choice { value: SettingValue::Text(String::new()), label: tr.text("set-supplies-list-usual", None) })
                 .chain(lists.iter().map(|(id, name)| Choice { value: SettingValue::Text(id.clone()), label: name.clone() }))
                 .collect();
+            s.places = places_of(&s.choices, crate::vdir::Kind::Calendars, config, tr);
         }
         "porch" => {
             // Which projects have their lane here; each is made, renamed and routed in Projects.
@@ -556,6 +576,7 @@ pub fn for_view(view: &str, config: &Config, tr: &Translator, lists: &[(String, 
                 .collect();
             let s = b.push("agenda.calendar", "agenda-calendar", Kind::Choice, SettingValue::Text(config.agenda.calendar.clone().unwrap_or_default()));
             s.choices = std::iter::once(Choice { value: SettingValue::Text(String::new()), label: tr.text("set-agenda-calendar-first", None) }).chain(writable).collect();
+            s.places = places_of(&s.choices, crate::vdir::Kind::Calendars, config, tr);
             let s = b.push("agenda.day_start", "day-start", Kind::Int, int(config.agenda.day_start, 7));
             Builder::range(s, 0.0, 12.0, 1.0, "h");
             // The only time ever kept between two events besides each event's own Before and After (22 October 2026).
@@ -588,6 +609,7 @@ pub fn for_view(view: &str, config: &Config, tr: &Translator, lists: &[(String, 
             s.choices = std::iter::once(Choice { value: SettingValue::Text(String::new()), label: tr.text("set-task-list-first", None) })
                 .chain(lists.iter().map(|(id, name)| Choice { value: SettingValue::Text(id.clone()), label: name.clone() }))
                 .collect();
+            s.places = places_of(&s.choices, crate::vdir::Kind::Calendars, config, tr);
             // Where a task pinned to a time goes, as an event (docs/tasks.md, "Pinned to a time").
             let calendars: Vec<Choice> = crate::vdir::collections(crate::vdir::Kind::Calendars)
                 .into_iter()
@@ -596,6 +618,7 @@ pub fn for_view(view: &str, config: &Config, tr: &Translator, lists: &[(String, 
                 .collect();
             let s = b.push("tasks.blocks", "task-blocks", Kind::Choice, SettingValue::Text(config.tasks.blocks.clone().unwrap_or_default()));
             s.choices = std::iter::once(Choice { value: SettingValue::Text(String::new()), label: tr.text("set-task-blocks-own", None) }).chain(calendars).collect();
+            s.places = places_of(&s.choices, crate::vdir::Kind::Calendars, config, tr);
             b.push("tasks.block_alarms", "task-block-alarms", Kind::Bool, SettingValue::Bool(config.tasks.block_alarms));
             // A wait after a step done told once it is over (docs/reminders.md): the tasks' waits.
             b.push("reminders.waits", "reminders-waits", Kind::Bool, SettingValue::Bool(config.reminders.waits));
@@ -693,6 +716,12 @@ pub fn for_view(view: &str, config: &Config, tr: &Translator, lists: &[(String, 
             // The address books' own block (wave D), under its heading: their lines, made, renamed, merged, removed, shared.
             b.group = tr.text("set-address-books", None);
             b.push("addressbooks", "address-books", Kind::AddressBooks, SettingValue::Text(String::new()));
+            // Where a new contact goes (28 November 2026): as events' and tasks' (Agenda ⚙, Tasks ⚙).
+            let s = b.push("contacts.book", "contacts-book", Kind::Choice, SettingValue::Text(config.contacts.book.clone().unwrap_or_default()));
+            s.choices = std::iter::once(Choice { value: SettingValue::Text(String::new()), label: tr.text("set-contacts-book-usual", None) })
+                .chain(crate::contacts::writable_books().into_iter().map(|c| Choice { value: SettingValue::Text(format!("{}/{}", c.account, c.id)), label: c.label(config, tr) }))
+                .collect();
+            s.places = places_of(&s.choices, crate::vdir::Kind::Contacts, config, tr);
             // The changes to many contacts of the last thirty days, each undone (review F2), under its own heading.
             b.group = tr.text("books-batches", None);
             b.push("contacts.batches", "contacts-batches", Kind::ContactBatches, SettingValue::Text(String::new()));
@@ -1755,7 +1784,7 @@ mod tests {
         // Who is on which list; when each list reaches you is the matrix's (What reaches you ▸ By person).
         assert_eq!(keys("senders"), vec!["safe", "restricted", "blocked"]);
         // The address books' own block first (wave D), whatever this computer holds.
-        assert_eq!(keys("contacts"), vec!["addressbooks", "contacts.batches", "map.search", "map.geocode", "map.tiles", "contacts.region"]);
+        assert_eq!(keys("contacts"), vec!["addressbooks", "contacts.book", "contacts.batches", "map.search", "map.geocode", "map.tiles", "contacts.region"]);
         // The sites' colours, which only the Sites page reads; Bitwarden is Accounts' card alone.
         assert_eq!(keys("sites"), vec!["screen_colours", "calmer_colours"]);
         // Bitwarden, Accounts' card: its account, its server, the lock after a time (the

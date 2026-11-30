@@ -654,8 +654,8 @@ mod tests {
     fn errands_are_health_whatever_their_projects() {
         let tasks = vec![
             Task { uid: "e1".into(), title: "Fetch the box".into(), categories: vec!["Santé".into()], projects: vec!["lumen".into()], ..Task::default() },
-            Task { uid: "e2".into(), title: "Find the card".into(), relations: vec![Relation { kind: "PARENT".into(), uid: "e1".into(), gap: 0 }], ..Task::default() },
-            Task { uid: "e3".into(), title: "Its pocket".into(), relations: vec![Relation { kind: "PARENT".into(), uid: "e2".into(), gap: 0 }], ..Task::default() },
+            Task { uid: "e2".into(), title: "Find the card".into(), relations: vec![Relation { kind: "PARENT".into(), uid: "e1".into(), gap: 0, months: 0 }], ..Task::default() },
+            Task { uid: "e3".into(), title: "Its pocket".into(), relations: vec![Relation { kind: "PARENT".into(), uid: "e2".into(), gap: 0, months: 0 }], ..Task::default() },
             Task { uid: "e4".into(), title: "A box of my own".into(), ..Task::default() },
             Task { uid: "t1".into(), title: "Mock-ups".into(), projects: vec!["lumen".into()], ..Task::default() },
         ];
@@ -684,7 +684,7 @@ mod tests {
             Task { uid: "prep".into(), title: format!("Prepare: {pharmacy}"), ..Task::default() },
             Task { uid: "mine".into(), title: "Pack the bag".into(), links: vec![link("uid:b1")], ..Task::default() },
             Task { uid: "saturday".into(), title: "Saturday errands".into(), ..Task::default() },
-            Task { uid: "e5".into(), title: "Its card".into(), categories: vec!["health".into()], relations: vec![Relation { kind: "PARENT".into(), uid: "saturday".into(), gap: 0 }], ..Task::default() },
+            Task { uid: "e5".into(), title: "Its card".into(), categories: vec!["health".into()], relations: vec![Relation { kind: "PARENT".into(), uid: "saturday".into(), gap: 0, months: 0 }], ..Task::default() },
         ]);
         let appointment = crate::agenda::EventRef { key: "/data/calendars/local/agenda/a1.ics".into(), uid: "a1".into(), summary: "Dr Martin".into(), links: vec![link("uid:gone-errand")], ..Default::default() };
         let mut events = loaded.events.clone();
@@ -711,7 +711,7 @@ mod tests {
         let tasks = vec![
             Task { uid: "t1".into(), title: "Declare".into(), projects: vec!["taxes".into()], ..Task::default() },
             // A step of a closed project's task, without a project of its own.
-            Task { uid: "t2".into(), title: "Find the form".into(), relations: vec![Relation { kind: "PARENT".into(), uid: "t1".into(), gap: 0 }], ..Task::default() },
+            Task { uid: "t2".into(), title: "Find the form".into(), relations: vec![Relation { kind: "PARENT".into(), uid: "t1".into(), gap: 0, months: 0 }], ..Task::default() },
             Task { uid: "t3".into(), title: "Mock-ups".into(), projects: vec!["lumen".into()], ..Task::default() },
             // In both: closed, as one of them is.
             Task { uid: "t4".into(), title: "Both".into(), projects: vec!["lumen".into(), "taxes".into()], ..Task::default() },

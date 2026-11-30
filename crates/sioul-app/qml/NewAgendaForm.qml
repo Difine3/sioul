@@ -89,6 +89,8 @@ ColumnLayout {
         objectName: "agendaNewAccount"
         Layout.fillWidth: true
         model: form.accounts.map(a => form.theme.plain(a.name))
+        // Where it will be kept, its icon beside each: this device only, or a server.
+        whereKept: form.accounts.map(a => a.kept || null)
         Accessible.name: form.sioul.text("agenda-new-account")
     }
     TextField {

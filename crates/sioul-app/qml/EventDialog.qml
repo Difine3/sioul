@@ -1125,6 +1125,8 @@ SafeDialog {
                     visible: dialog.calendars.length > 1 && dialog.stays === "" && (dialog.key === "" || dialog.calendars.some(c => c.id === dialog.currentCalendar))
                     Layout.fillWidth: true
                     model: dialog.calendars.map(c => dialog.theme.plain(c.name))
+                    // Where each is kept, its icon beside it: this device only, or a server.
+                    whereKept: dialog.calendars.map(c => c.kept || null)
                     Accessible.name: dialog.sioul.text("event-calendar")
                 }
                 Label {

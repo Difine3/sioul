@@ -90,7 +90,7 @@ After each pass, for each supply kept with a `low_at` whose free stock is at or 
 
 - **made once**: its UID a name-based UUID of "resupply", the supply's id and the id of that supply's latest count or received line (`resupply_uid`), so that two devices make the same task; its file named by its UID (`<uid>.ics`, as the children's follow-ups are), so that two devices write one file; kept as made (`[[made]]`), so that one deleted is not made again until the next count or arrival;
 - titled "Resupply: Stamps" (« Réapprovisionner : timbres »), the supply's name as you wrote it; tagged `supplies`; for what the supply is for; in the supply's project when it has one;
-- in the list of the page's setting **Tasks to resupply go to** (`[supplies] list`, Supplies ⚙), else as Health's errands choose theirs: their list, your usual list, the first list on a server (so a phone has it), else one on this device (`resupply_list`); with no list at all, a list kept on this device, "Supplies";
+- in the list of the page's setting **Tasks to resupply go to** (`[supplies] list`, Supplies ⚙), else as Health's errands choose theirs: their list, your usual list, the first list on a server (so a phone has it), else one on this device (`resupply_list`); with no list at all, none: Sioul makes no list for it (decided 27 November 2026: a collection on this device is added by hand only), and the task is made once a list is;
 - said once in the status line: "“Resupply: Stamps” is in Work.";
 - finished in Sioul, "How many came in?" asks, filled with `bought_by`; the answer writes the `received` line.
 

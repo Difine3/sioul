@@ -259,6 +259,9 @@ ColumnLayout {
                         required property var modelData
 
                         text: bar.theme.plain(modelData.label)
+                        // Where it is kept, its icon before it: this device only, or a server.
+                        icon.name: modelData.kept ? (modelData.kept.here ? "drive-harddisk" : "folder-cloud") : ""
+                        Accessible.description: modelData.kept ? modelData.kept.words : ""
                         onTriggered: bar.change({ list: modelData.id })
                     }
                 }

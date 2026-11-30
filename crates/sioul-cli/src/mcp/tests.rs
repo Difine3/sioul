@@ -475,7 +475,7 @@ fn health_fixture(store: &Path) {
     let done = tasks::new_task(&TaskEdit { title: renew, estimate: 30, ..TaskEdit::default() }, "errand-done", &zone, &now).unwrap();
     let done = tasks::set_status(&done, tasks::Status::Completed, &zone, &now).unwrap();
     let done = tasks::completed_at(&done, &now.checked_sub(jiff::Span::new().hours(20)).unwrap()).unwrap();
-    let done = tasks::set_gap(&done, "receipt-wait", 1, &now).unwrap();
+    let done = tasks::set_gap(&done, "receipt-wait", tasks::Gap::minutes(1), &now).unwrap();
     vdir::write_item(&list.dir.join("errand-done.ics"), &done).unwrap();
     // A timer note on an errand.
     let stamp = now.timestamp().as_second();

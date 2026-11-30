@@ -50,6 +50,19 @@ SafeDialog {
 
     // Their list or Always through changed: the page that opened the sheet reads them again.
     signal changed
+
+    // Blocked from here, then "Undo" on the status line (ten seconds): the
+    // sheet, still open, reads their list again at each Undo (`personPutBack`),
+    // never at another status line, which would take its own line away.
+    Connections {
+        target: sheet.sioul
+        ignoreUnknownSignals: true
+
+        function onPersonPutBack() {
+            if (sheet.opened)
+                sheet.reload()
+        }
+    }
     // texts: their conversation asked for (main.qml opens the Texts page).
     signal textsAsked(string id)
     // A call of theirs to open on its card (CallCard.qml), by its address.

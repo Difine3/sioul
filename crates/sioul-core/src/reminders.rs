@@ -418,15 +418,34 @@ pub fn before_at(event: &Occurrence, minutes: u32) -> Option<i64> {
 /// The usual minutes before `event`, `minutes` as set (Agenda ⚙ ▸ Before an
 /// event): Sioul's usual reminder is for what takes your time (24 November
 /// 2026). None for a calendar you only read, nor for an event that leaves
-/// you free, by its own mark (TRANSP:TRANSPARENT) or by its calendar's (free
-/// as a whole: `Occurrence::transparent`). A number set on the event still
-/// wins; an outing's time to leave still comes (`event_reminders`).
+/// you free by its own mark (TRANSP:TRANSPARENT, `Occurrence::own_free`).
+/// An agenda of yours switched off for busy time keeps it (26 November
+/// 2026: busy time and reminding are two things): its own mark alone counts
+/// there, never the agenda's. An agenda not yours that its server or its
+/// switch keeps free as a whole (a calendar shared with you) still gives
+/// none by itself; another person's own agenda reminds you of nothing
+/// (`befores`). A number set on the event still wins; an outing's time to
+/// leave still comes (`event_reminders`).
 pub fn usual_minutes(event: &Occurrence, minutes: u32) -> u32 {
-    // A task's time block and a child's stand-in keep theirs in a calendar free as a whole: the
-    // calendar's mark overrides their own there (`agenda::read_occurrences`), and both are yours
-    // (review of 3346ff96, 5).
-    let free = event.transparent && event.task.is_empty() && event.stands_for.is_empty();
-    if event.read_only || free { 0 } else { minutes }
+    if event.read_only || leaves_free(event) { 0 } else { minutes }
+}
+
+/// Whether `event` leaves you free for Sioul's usual reminder
+/// (`usual_minutes`): by its own mark in an agenda yours by ownership
+/// (`Occurrence::authored`: never one someone else shares with you, write
+/// access or not, review R1), by its agenda's too in any other; another
+/// person's own agenda always, whatever its events' own marks say. An
+/// extension's event follows its agenda's switch, never its door-written
+/// TRANSP (`Occurrence::own_free`, review R2). A task's time block and a
+/// child's stand-in keep their usual time in a calendar free as a whole: the
+/// calendar's mark covers their own there (`agenda::read_occurrences`), and
+/// both are yours (review of 3346ff96, 5).
+pub fn leaves_free(event: &Occurrence) -> bool {
+    if event.another_persons() {
+        return true;
+    }
+    let free = if event.theirs || !event.authored { event.transparent } else { event.own_free };
+    free && event.task.is_empty() && event.stands_for.is_empty()
 }
 
 /// `before_at`, the usual time for this event `usual` minutes.
@@ -539,7 +558,7 @@ fn event_reminders(config: &Config, tr: &Translator, now: &Zoned, events: &[Occu
         // Another person's: nothing of theirs, but the time to leave of an outing you set up on
         // their event (a ride there, things to bring: you go; review of 3346ff96, 4).
         let theirs = event.another_persons();
-        let outing = !leg && (theirs || (event.transparent && !event.read_only)) && leaving(event, events, tasks, tr, &hm).is_some();
+        let outing = !leg && (theirs || (leaves_free(event) && !event.read_only)) && leaving(event, events, tasks, tr, &hm).is_some();
         if theirs && !outing {
             continue;
         }
@@ -643,16 +662,16 @@ pub fn all(config: &Config, tr: &Translator, now: &Zoned, events: &[Occurrence],
     // `tasks::set_gap` writes it), or in the one that waits (its DEPENDS-ON),
     // as the plan reads both (`plan::Graph`); with each wait's gap (0: none).
     let by_uid: std::collections::HashMap<&str, &Task> = tasks.iter().map(|t| (t.uid.as_str(), t)).collect();
-    let mut waits_for: std::collections::HashMap<&str, Vec<(&Task, i64)>> = std::collections::HashMap::new();
+    let mut waits_for: std::collections::HashMap<&str, Vec<(&Task, crate::tasks::Gap)>> = std::collections::HashMap::new();
     for first in tasks {
         for r in first.relations.iter().filter(|r| matches!(r.kind.to_ascii_uppercase().as_str(), "FINISHTOSTART" | "NEXT")) {
-            waits_for.entry(r.uid.as_str()).or_default().push((first, r.gap));
+            waits_for.entry(r.uid.as_str()).or_default().push((first, r.wait()));
         }
     }
     for waiting in tasks {
         for r in waiting.relations.iter().filter(|r| r.kind.eq_ignore_ascii_case("DEPENDS-ON")) {
             if let Some(first) = by_uid.get(r.uid.as_str()) {
-                waits_for.entry(waiting.uid.as_str()).or_default().push((first, r.gap));
+                waits_for.entry(waiting.uid.as_str()).or_default().push((first, r.wait()));
             }
         }
     }
@@ -698,11 +717,12 @@ pub fn all(config: &Config, tr: &Translator, now: &Zoned, events: &[Occurrence],
         // (docs/reminders.md; the check's low 11).
         let waits = waits_for.get(task.uid.as_str()).map(Vec::as_slice).unwrap_or_default();
         if settings.waits
-            && waits.iter().any(|(_, gap)| *gap > 0)
+            && waits.iter().any(|(_, gap)| gap.minutes > 0)
             && waits.iter().all(|(first, _)| first.status == Status::Completed && first.completed.is_some())
         {
-            // The gap is the task file's: one too long to be a time waits for nothing.
-            let ends: Option<Vec<(i64, &Task)>> = waits.iter().map(|(first, gap)| Some((first.completed?.checked_add((*gap).max(0).checked_mul(60)?)?, *first))).collect();
+            // The gap is the task file's: one too long to be a time waits for nothing; one in
+            // calendar months ends that many months on, at the same hour (`Gap::end_after`).
+            let ends: Option<Vec<(i64, &Task)>> = waits.iter().map(|(first, gap)| Some((gap.end_after(first.completed?, &zone)?, *first))).collect();
             if let Some((end, last)) = ends.and_then(|ends| ends.into_iter().max_by_key(|(end, _)| *end))
                 && task.created <= end
                 && waits.iter().all(|(first, _)| first.created <= end)
@@ -1178,7 +1198,7 @@ mod tests {
             let mut t = task(uid, "");
             t.status = Status::Completed;
             t.completed = Some(at(when).timestamp().as_second());
-            t.relations = vec![crate::tasks::Relation { kind: "FINISHTOSTART".into(), uid: follow.into(), gap: gap_days * 1440 }];
+            t.relations = vec![crate::tasks::Relation { kind: "FINISHTOSTART".into(), uid: follow.into(), gap: gap_days * 1440, months: 0 }];
             t
         };
         let gather = |tasks: &[Task]| all(&config, &tr, &now, &[], tasks, None, &[], &[], None, |_| false).into_iter().filter(|r| r.kind == Kind::Wait).collect::<Vec<_>>();
@@ -1228,7 +1248,7 @@ mod tests {
         letter.status = Status::Completed;
         letter.completed = Some(at("2026-10-02T11:00").timestamp().as_second());
         // Written in the letter, the task that comes first (RFC 9253 §4, `tasks::set_gap`): the follow-up waits.
-        letter.relations = vec![crate::tasks::Relation { kind: "FINISHTOSTART".into(), uid: "follow-up".into(), gap: 2 * 1440 }];
+        letter.relations = vec![crate::tasks::Relation { kind: "FINISHTOSTART".into(), uid: "follow-up".into(), gap: 2 * 1440, months: 0 }];
         let follow = task("follow-up", "");
         tasks.extend([letter, follow]);
         let ledger: Ledger = toml::from_str("[[line]]\nbudget = \"home\"\ndate = 2026-10-15\namount = -120.50\nlabel = \"Water bill\"\nplanned = true\n").unwrap();
@@ -1329,7 +1349,7 @@ mod tests {
         sent.status = Status::Completed;
         sent.completed = Some(now.timestamp().as_second());
         let mut answer = task("answer", "");
-        answer.relations = vec![crate::tasks::Relation { kind: "FINISHTOSTART".into(), uid: "sent".into(), gap: i64::MAX / 7 }];
+        answer.relations = vec![crate::tasks::Relation { kind: "FINISHTOSTART".into(), uid: "sent".into(), gap: i64::MAX / 7, months: 0 }];
         let odd = event("odd", "2026-10-12T09:00", vec![i64::MAX - 10]);
         assert!(super::all(&config, &tr, &now, &[odd], &[sent, answer], None, &[], &[], None, |_| true).iter().all(|r| r.kind != Kind::Wait && r.kind != Kind::Alarm));
     }
@@ -1564,18 +1584,18 @@ mod tests {
         let config = config();
         let now = at("2026-10-07T08:00");
         let stamp = |text: &str| at(text).timestamp().as_second();
-        let free = Occurrence { transparent: true, ..event("call", "2026-10-07T14:00", vec![]) };
+        let free = Occurrence { transparent: true, own_free: true, ..event("call", "2026-10-07T14:00", vec![]) };
         assert!(befores(&config, &en, &now, std::slice::from_ref(&free)).is_empty(), "free: none as usual");
         assert_eq!(before_at(&free, 15), None);
         assert_eq!(befores(&config, &en, &now, &[Occurrence { remind: "10".into(), ..free.clone() }]).iter().map(|r| (r.kind, r.at)).collect::<Vec<_>>(), [(Kind::Before, stamp("2026-10-07T13:50"))], "its own number wins");
-        assert_eq!(befores(&config, &en, &now, &[Occurrence { transparent: false, ..free.clone() }]).len(), 1, "busy: the usual quarter of an hour");
+        assert_eq!(befores(&config, &en, &now, &[Occurrence { transparent: false, own_free: false, ..free.clone() }]).len(), 1, "busy: the usual quarter of an hour");
         // Its alarms come, a free whole day's too.
         let birthday = Occurrence { all_day: true, ..event("birthday", "2026-10-08T00:00", vec![9 * 3600]) };
         let free_day = Occurrence { transparent: true, ..birthday };
         assert_eq!(befores(&config, &en, &now, &[free_day]).iter().map(|r| (r.kind, r.at)).collect::<Vec<_>>(), [(Kind::Alarm, stamp("2026-10-08T09:00"))]);
         assert_eq!(befores(&config, &en, &now, &[Occurrence { alarms: vec![-30 * 60], ..free.clone() }]).iter().map(|r| (r.kind, r.at)).collect::<Vec<_>>(), [(Kind::Alarm, stamp("2026-10-07T13:30"))]);
         // A free appointment with a way there: the time to leave, from the bus.
-        let doctor = Occurrence { summary: "Doctor".into(), location: String::new(), transparent: true, ..event("doctor", "2026-10-07T14:00", vec![]) };
+        let doctor = Occurrence { summary: "Doctor".into(), location: String::new(), transparent: true, own_free: true, ..event("doctor", "2026-10-07T14:00", vec![]) };
         let anchor = crate::anchors::Anchor { appointment: "doctor".into(), side: crate::anchors::Side::Before, gap: 50 * 60, timetable: true, was: Some(stamp("2026-10-07T14:00")), unconfirmed: None, cancelled_with: false };
         let bus = Occurrence { uid: "bus".into(), summary: "Bus 24".into(), start: stamp("2026-10-07T13:10"), end: stamp("2026-10-07T13:35"), anchor: Some(anchor), location: String::new(), ..event("bus", "2026-10-07T13:10", vec![]) };
         let mut outing = vec![doctor, bus];
@@ -1590,6 +1610,38 @@ mod tests {
         // time: the calendar's mark covers their own there, and both are yours (review of 3346ff96, 5).
         assert_eq!(befores(&config, &en, &now, &[Occurrence { task: "report".into(), ..free.clone() }]).len(), 1, "a task's block");
         assert_eq!(befores(&config, &en, &now, &[Occurrence { stands_for: "swim".into(), ..free.clone() }]).len(), 1, "a stand-in");
+    }
+
+    /// An agenda of yours switched off for busy time keeps Sioul's usual
+    /// reminder (26 November 2026: busy time and reminding are two things):
+    /// its events are free there by the agenda's mark alone, which the usual
+    /// reminder no longer reads; an event's own free mark still gives none.
+    /// An agenda shared with you that its server keeps free as a whole still
+    /// gives none by itself; another person's own agenda reminds you of nothing.
+    #[test]
+    fn an_agenda_of_yours_off_for_busy_time_keeps_the_usual_reminder() {
+        let en = Translator::new("en");
+        let config = config();
+        let now = at("2026-10-07T08:00");
+        let stamp = |text: &str| at(text).timestamp().as_second();
+        // Free by its agenda's switch alone, an agenda yours by ownership: the usual quarter of an hour.
+        let switched_off = Occurrence { transparent: true, own_free: false, authored: true, ..event("salon", "2026-10-07T14:00", vec![]) };
+        assert_eq!(befores(&config, &en, &now, std::slice::from_ref(&switched_off)).iter().map(|r| (r.kind, r.at)).collect::<Vec<_>>(), [(Kind::Before, stamp("2026-10-07T13:45"))]);
+        assert_eq!(before_at(&switched_off, 15), Some(stamp("2026-10-07T13:45")));
+        assert!(!leaves_free(&switched_off), "the card says no free event");
+        // Its own free mark, in that agenda: none, as before.
+        assert!(befores(&config, &en, &now, &[Occurrence { own_free: true, ..switched_off.clone() }]).is_empty());
+        // A calendar shared with you, free as a whole by its server: none by itself.
+        assert!(befores(&config, &en, &now, &[Occurrence { theirs: true, ..switched_off.clone() }]).is_empty(), "shared, free: none");
+        // Another person's own agenda: nothing, free or not, whatever its events' own marks.
+        let another = Occurrence { theirs: true, other_person: true, transparent: false, own_free: false, ..switched_off.clone() };
+        assert!(befores(&config, &en, &now, std::slice::from_ref(&another)).is_empty(), "another person's: nothing");
+        assert!(leaves_free(&another) && usual_minutes(&another, 15) == 0, "never its usual time");
+        // A calendar someone else shares with you to write (review R1): not yours by
+        // ownership, its agenda's mark counts, none by itself; its own alarms still come.
+        let shared_to_write = Occurrence { authored: false, ..switched_off.clone() };
+        assert!(befores(&config, &en, &now, std::slice::from_ref(&shared_to_write)).is_empty(), "shared to write: none");
+        assert_eq!(befores(&config, &en, &now, &[Occurrence { alarms: vec![-30 * 60], ..shared_to_write }]).iter().map(|r| r.kind).collect::<Vec<_>>(), [Kind::Alarm]);
     }
 
     /// Another person's own agenda (a partner's, another parent's) reminds

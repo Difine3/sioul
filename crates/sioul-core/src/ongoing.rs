@@ -692,7 +692,10 @@ mod tests {
     /// time of a repeating event `rid` to each occurrence, all at their
     /// defaults here; 26 November `other_person` (another person's agenda),
     /// at its default too, and `counted` (a child's or a shared agenda said to
-    /// count as your busy time), false here; every value recorded is as it was.
+    /// count as your busy time), false here; 28 November `own_free` (an event's
+    /// own free mark, which Sioul's usual reminder reads in an agenda of yours),
+    /// false here, and after the review `authored` (yours by ownership), false
+    /// here too; every value recorded is as it was.
     #[test]
     fn the_plan_the_warning_and_the_reminders_read_the_events_as_they_are() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/ongoing-unchanged.txt");

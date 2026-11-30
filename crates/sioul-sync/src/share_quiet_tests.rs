@@ -1480,6 +1480,60 @@ fn your_rules_wait_for_a_device_that_has_them() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// Two cards marked "Not the same" (`state/contacts-not-the-same.toml`,
+/// decided 26 November 2026: shared, sealed) beside a phone whose entry does
+/// not say it has the store, as 084af8f1's (0.1.0's) never does: kept on
+/// the desk, nothing sent, the phone's own pair kept there; once the phone
+/// says so, the next exchanges bring each device's pairs to the other, both
+/// kept, each pair an entry; from then on a pair marked on either travels.
+#[test]
+fn the_pairs_not_the_same_wait_for_a_device_that_has_the_store() {
+    use sioul_core::duplicates::NotTheSame;
+    let base = scratch("apart-gate");
+    let folder = base.join("Sioul");
+    let key = quick_key(&folder, "four words make a passphrase").unwrap();
+    let (desk, phone) = (Computer::new(&base, "desk"), Computer::new(&base, "phone"));
+    let mut now = NOW;
+    entry(&desk, &folder, &key, |e| {
+        e.start(now / 1000);
+        e.apart = APART_SHARED;
+    });
+    entry(&phone, &folder, &key, |e| e.start(now / 1000));
+    let pairs = |c: &Computer| NotTheSame::load(&c.path(APART));
+    let write = |c: &Computer, a: &str, b: &str| {
+        let mut apart = pairs(c);
+        apart.insert(a, b);
+        apart.save(&c.path(APART)).unwrap();
+    };
+    write(&desk, "card-ann", "card-anne");
+    write(&phone, "card-bob", "card-robert");
+    let rounds = |now: &mut i64| {
+        for _ in 0..2 {
+            background(&desk, &folder, &key, *now);
+            *now += MINUTE;
+            background(&phone, &folder, &key, *now);
+            *now += MINUTE;
+        }
+    };
+    rounds(&mut now);
+    assert!(!pairs(&phone).contains("card-ann", "card-anne"), "kept on the desk: {}", phone.read(APART));
+    assert!(pairs(&phone).contains("card-bob", "card-robert") && !pairs(&desk).contains("card-bob", "card-robert"), "the phone's own, kept there alone");
+    // The phone updated: its entry says it has the store; the next exchanges join both.
+    entry(&phone, &folder, &key, |e| e.apart = APART_SHARED);
+    rounds(&mut now);
+    for (name, c) in [("desk", &desk), ("phone", &phone)] {
+        let held = pairs(c);
+        assert!(held.contains("card-ann", "card-anne") && held.contains("card-bob", "card-robert"), "{name}: {}", c.read(APART));
+    }
+    // From then on: a pair marked on each device in the same exchanges, both kept on both.
+    write(&desk, "card-carl", "card-karl");
+    write(&phone, "card-dora", "card-dorothy");
+    rounds(&mut now);
+    assert_eq!(pairs(&desk), pairs(&phone), "desk: {}\nphone: {}", desk.read(APART), phone.read(APART));
+    assert_eq!(pairs(&desk).pairs.len(), 4);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// A table trained on a device at `now` (its clock's time): its file written,
 /// dated then; never after this computer's real clock, whose files dated
 /// ahead would wait as still changing (a test that runs months ahead).

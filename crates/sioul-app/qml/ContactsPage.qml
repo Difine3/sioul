@@ -1205,6 +1205,8 @@ Item {
                                         Layout.maximumWidth: 360
                                         Accessible.name: page.sioul.text("contact-book")
                                         model: page.cardBooks.map(b => page.theme.plain(b.name))
+                                        // Where each is kept, its icon beside it: this device only, or a server.
+                                        whereKept: page.cardBooks.map(b => b.kept || null)
                                         // The card's own book, by its place ("account/id"), never by a name two books may share.
                                         currentIndex: page.cardBookIndex
                                         Keys.onPressed: event => page.keyOnBook(bookMain, event)
@@ -1345,6 +1347,8 @@ Item {
                                                 Layout.fillWidth: true
                                                 Accessible.name: page.sioul.text("contact-book")
                                                 model: page.cardBooks.map(b => page.theme.plain(b.name))
+                                                // Where each is kept, its icon beside it: this device only, or a server.
+                                                whereKept: page.cardBooks.map(b => b.kept || null)
                                                 // The card's own book, by its place ("account/id"), never by a name two books may share.
                                                 currentIndex: page.cardBookIndex
                                                 Keys.onPressed: event => page.keyOnBook(bookChoice, event)

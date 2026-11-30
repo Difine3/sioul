@@ -84,6 +84,94 @@ pub struct Relation {
     pub uid: String,
     /// GAP, in minutes: the wait between one's end and the other's start; negative for a lead.
     pub gap: i64,
+    /// The same wait in calendar months, when it was given so (`GAP_MONTHS`,
+    /// "two months' silence is a refusal"); 0 otherwise. `gap` then holds
+    /// what GAP says for a reader that knows no months (`MONTH_DAYS` a month).
+    pub months: u32,
+}
+
+impl Relation {
+    /// Its wait, as the plan and the reminders count it (`Gap`).
+    pub fn wait(&self) -> Gap {
+        Gap { minutes: self.gap, months: self.months }
+    }
+}
+
+/// Sioul's parameter beside GAP that gives a wait in calendar months
+/// (`RELATED-TO;RELTYPE=FINISHTOSTART;GAP=P62D;X-SIOUL-GAP-MONTHS=2:<uid>`,
+/// 28 November 2026): RFC 5545's durations have no months, so GAP says the
+/// longest those months can be (`MONTH_DAYS` each), which an older Sioul and
+/// other programs wait instead: never less than the months.
+pub const GAP_MONTHS: &str = "X-SIOUL-GAP-MONTHS";
+
+/// The days GAP gives each month of a wait counted in months: the longest a month is.
+pub const MONTH_DAYS: i64 = 31;
+
+/// The most months a wait counts (ten years).
+pub const MOST_GAP_MONTHS: u32 = 120;
+
+/// A wait between one task's end and the next one's start: minutes (days,
+/// weeks, an hour another program wrote), or calendar months, counted on the
+/// calendar from the day the first was done (31 January and a month: the
+/// last day of February).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Gap {
+    /// In minutes; with months, what GAP says of them (`MONTH_DAYS` a month).
+    pub minutes: i64,
+    /// Calendar months; 0 for a wait in minutes.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub months: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
+}
+
+impl Gap {
+    /// A wait of `minutes`.
+    pub fn minutes(minutes: i64) -> Gap {
+        Gap { minutes, months: 0 }
+    }
+
+    /// A wait of `months` calendar months (`MOST_GAP_MONTHS` at most), GAP
+    /// saying `MONTH_DAYS` days of each.
+    pub fn months(months: u32) -> Gap {
+        let months = months.min(MOST_GAP_MONTHS);
+        Gap { minutes: i64::from(months) * MONTH_DAYS * 1440, months }
+    }
+
+    /// No wait.
+    pub fn is_none(self) -> bool {
+        self.months == 0 && self.minutes == 0
+    }
+
+    /// The day the wait after `done` ends: its months on the calendar, else
+    /// its whole days (less than a day, none). A span too long for any date
+    /// (a file from elsewhere) moves nothing.
+    pub fn after(self, done: Date) -> Date {
+        if self.months > 0 {
+            return done.checked_add(Span::new().months(i64::from(self.months))).unwrap_or(done);
+        }
+        Span::new().try_days(self.minutes / 1440).ok().and_then(|span| done.checked_add(span).ok()).unwrap_or(done)
+    }
+
+    /// The day the wait before `start` begins: `after` backwards.
+    pub fn before(self, start: Date) -> Date {
+        if self.months > 0 {
+            return start.checked_sub(Span::new().months(i64::from(self.months))).unwrap_or(start);
+        }
+        Span::new().try_days(-(self.minutes / 1440)).ok().and_then(|span| start.checked_add(span).ok()).unwrap_or(start)
+    }
+
+    /// The instant the wait after `done` (Unix seconds) ends, in `zone`;
+    /// none for a wait too long to be a time.
+    pub fn end_after(self, done: i64, zone: &TimeZone) -> Option<i64> {
+        if self.months > 0 {
+            let at = jiff::Timestamp::from_second(done).ok()?.to_zoned(zone.clone());
+            return at.checked_add(Span::new().months(i64::from(self.months))).ok().map(|z| z.timestamp().as_second());
+        }
+        done.checked_add(self.minutes.max(0).checked_mul(60)?)
+    }
 }
 
 /// Something a task points at (LINK, RFC 9253 §8.2).
@@ -631,7 +719,9 @@ pub(crate) fn split_list(value: &str) -> Vec<String> {
 pub fn relation_of(line: &str) -> Relation {
     let kind = lines::param(line, "RELTYPE").map(|k| k.trim().to_ascii_uppercase()).filter(|k| !k.is_empty()).unwrap_or_else(|| "PARENT".into());
     let gap = lines::param(line, "GAP").and_then(|g| minutes_of(&g)).unwrap_or(0);
-    Relation { kind, uid: lines::value(line).trim().to_string(), gap }
+    // Months only beside a GAP that waits: a parameter alone, or a lead, is no wait in months.
+    let months = lines::param(line, GAP_MONTHS).and_then(|m| m.trim().parse::<u32>().ok()).filter(|m| *m > 0 && gap > 0).map_or(0, |m| m.min(MOST_GAP_MONTHS));
+    Relation { kind, uid: lines::value(line).trim().to_string(), gap, months }
 }
 
 /// A LINK line, read.
@@ -874,6 +964,11 @@ pub struct TaskEdit {
     /// from a task: its details say each wait's gap (`taskview`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub wait_gaps: BTreeMap<String, i64>,
+    /// The same, for a wait the form gave in calendar months, by the UID
+    /// waited for ("two months' silence is a refusal"): written so
+    /// (`Gap::months`), never read back from a task either.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub wait_months: BTreeMap<String, u32>,
     /// A new step's place among its bigger task's steps (`next_in_sequence`),
     /// written by `new_task` alone; a task's place changes by `set_sequence`.
     /// Never read from a task, never given to the window.
@@ -904,19 +999,29 @@ impl TaskEdit {
         // Never read back from a task: the form's own, whatever it read.
         let mut merged: TaskEdit = serde_json::from_value(now).unwrap_or_else(|_| edit.clone());
         merged.wait_gaps = edit.wait_gaps.clone();
+        merged.wait_months = edit.wait_months.clone();
         merged.sort_order = edit.sort_order;
         merged
     }
 
-    /// The gap the form gave its wait for `uid`, in minutes; 0 without one.
+    /// The gap the form gave its wait for `uid`, in minutes (months as GAP
+    /// says them, `Gap::months`); 0 without one.
     pub fn gap_of(&self, uid: &str) -> i64 {
-        self.wait_gaps.get(uid).copied().unwrap_or(0).max(0)
+        self.wait_of(uid).minutes.max(0)
     }
 
-    /// The waits with a gap, (UID waited for, minutes): what the window
+    /// The wait the form gave for `uid`: in months when it said months, else in minutes.
+    pub fn wait_of(&self, uid: &str) -> Gap {
+        match self.wait_months.get(uid).copied().filter(|m| *m > 0) {
+            Some(months) => Gap::months(months),
+            None => Gap::minutes(self.wait_gaps.get(uid).copied().unwrap_or(0).max(0)),
+        }
+    }
+
+    /// The waits with a gap, (UID waited for, its wait): what the window
     /// writes in those tasks once this one is written.
-    pub fn gapped_waits(&self) -> Vec<(String, i64)> {
-        self.waits_for.iter().filter(|u| self.gap_of(u) > 0).map(|u| (u.clone(), self.gap_of(u))).collect()
+    pub fn gapped_waits(&self) -> Vec<(String, Gap)> {
+        self.waits_for.iter().filter(|u| self.gap_of(u) > 0).map(|u| (u.clone(), self.wait_of(u))).collect()
     }
 
     /// A task as the form shows it.
@@ -949,6 +1054,7 @@ impl TaskEdit {
             projects: task.projects.clone(),
             repeat: task.repeat.clone(),
             wait_gaps: BTreeMap::new(),
+            wait_months: BTreeMap::new(),
             sort_order: None,
             supplies: task.supplies.clone(),
         }
@@ -1083,18 +1189,26 @@ fn one_line(value: &str) -> String {
 /// name, `X-SIOUL-RELATED-TO` (`RELATED_TO_OTHER`): a phone's account manager
 /// keeps only those three, turning the others into a parent and dropping GAP.
 pub fn relation_line(kind: &str, uid: &str, gap_minutes: i64) -> String {
-    let gap = if gap_minutes == 0 { String::new() } else { format!(";GAP={}", duration_of(gap_minutes)) };
+    relation_line_waiting(kind, uid, Gap::minutes(gap_minutes))
+}
+
+/// `relation_line` with a wait that may be in calendar months: GAP then says
+/// `MONTH_DAYS` days a month, and `GAP_MONTHS` the months.
+pub fn relation_line_waiting(kind: &str, uid: &str, wait: Gap) -> String {
+    let gap = if wait.minutes == 0 { String::new() } else { format!(";GAP={}", duration_of(wait.minutes)) };
+    let months = if wait.months > 0 && wait.minutes > 0 { format!(";{GAP_MONTHS}={}", wait.months) } else { String::new() };
     let name = if matches!(kind.to_ascii_uppercase().as_str(), "PARENT" | "CHILD" | "SIBLING") { "RELATED-TO" } else { RELATED_TO_OTHER };
-    format!("{name};RELTYPE={kind}{gap}:{}", one_line(uid))
+    format!("{name};RELTYPE={kind}{gap}{months}:{}", one_line(uid))
 }
 
 /// A wait with its gap, written in the task that comes first (`text`), as
 /// RFC 9253 §4 places temporal links: `RELATED-TO;RELTYPE=FINISHTOSTART;GAP=P14D:<successor>`
-/// ("the answer comes within two weeks"; no GAP for 0), any other FINISHTOSTART
-/// or NEXT to the same task replaced. `sioul tasks import` and the window's
-/// form of a wait write it so; the text as it was when it says so already.
-pub fn set_gap(text: &str, successor: &str, gap_minutes: i64, now: &Zoned) -> Result<String, String> {
-    let line = relation_line("FINISHTOSTART", successor, gap_minutes);
+/// ("the answer comes within two weeks"; no GAP for 0; in calendar months,
+/// `GAP=P62D;X-SIOUL-GAP-MONTHS=2`), any other FINISHTOSTART or NEXT to the
+/// same task replaced. `sioul tasks import` and the window's form of a wait
+/// write it so; the text as it was when it says so already.
+pub fn set_gap(text: &str, successor: &str, wait: Gap, now: &Zoned) -> Result<String, String> {
+    let line = relation_line_waiting("FINISHTOSTART", successor, wait);
     let other = |l: &str| lines::name(l) == "RELATED-TO" && matches!(relation_of(l).kind.as_str(), "FINISHTOSTART" | "NEXT") && relation_of(l).uid == successor && l != line;
     let without = remove_lines(text, other, now)?;
     add_lines(&without, std::slice::from_ref(&line), now)
@@ -1649,10 +1763,16 @@ pub fn all(zone: &TimeZone) -> Vec<Task> {
     tasks
 }
 
-/// Where a new task goes: a writable list made for tasks, then one that also
-/// takes them, then one that does not say.
+/// Where a new task goes: the list chosen in Tasks ⚙ ("New tasks go into",
+/// `tasks.list`) while it can be written, as the window's form and the
+/// agents' tools choose it alike; else a writable list made for tasks, then
+/// one that also takes them, then one that does not say.
 pub fn default_list() -> Option<Collection> {
     let writable: Vec<Collection> = lists().into_iter().filter(|c| !c.read_only).collect();
+    let chosen = crate::config::Config::load(&crate::config::default_path()).ok().and_then(|c| c.tasks.list).filter(|l| !l.trim().is_empty());
+    if let Some(found) = chosen.and_then(|place| writable.iter().find(|c| format!("{}/{}", c.account, c.id) == place).cloned()) {
+        return Some(found);
+    }
     let only_tasks = |c: &&Collection| c.components.len() == 1 && c.holds("VTODO");
     let says_tasks = |c: &&Collection| c.components.iter().any(|x| x.eq_ignore_ascii_case("VTODO"));
     writable.iter().find(only_tasks).or_else(|| writable.iter().find(says_tasks)).or(writable.first()).cloned()
@@ -1767,7 +1887,7 @@ mod tests {
         assert_eq!(task.categories, vec!["admin", "taxes, 2025", "you"]);
         assert_eq!(task.parent(), Some("taxes-all"));
         assert_eq!(task.depends_on().map(|r| r.uid.as_str()).collect::<Vec<_>>(), vec!["gather-papers"]);
-        assert_eq!(task.relations[2], Relation { kind: "FINISHTOSTART".into(), uid: "wait-answer".into(), gap: 14 * 1440 });
+        assert_eq!(task.relations[2], Relation { kind: "FINISHTOSTART".into(), uid: "wait-answer".into(), gap: 14 * 1440, months: 0 });
         assert_eq!(task.links[0], Link { uri: "sioul:note/admin/letters.md".into(), label: "Outbox: 5".into(), rel: "describedby".into() });
         assert_eq!(task.links[1].uri, "uid:event-7");
         assert_eq!(task.contacts, vec![ContactRef { name: "Service des impôts, centre".into(), uri: "sioul:contact/tax-office".into() }]);
@@ -1805,19 +1925,59 @@ mod tests {
     /// same one written once, other tasks' links left as they are.
     #[test]
     fn a_wait_with_a_gap_goes_in_the_task_that_comes_first() {
-        let text = set_gap(LETTER, "reply", 21 * 1440, &now()).unwrap();
+        let text = set_gap(LETTER, "reply", Gap::minutes(21 * 1440), &now()).unwrap();
         let read = task_of_text(&text, &paris()).unwrap();
-        assert!(read.relations.contains(&Relation { kind: "FINISHTOSTART".into(), uid: "reply".into(), gap: 21 * 1440 }));
+        assert!(read.relations.contains(&Relation { kind: "FINISHTOSTART".into(), uid: "reply".into(), gap: 21 * 1440, months: 0 }));
         assert!(text.contains("RELATED-TO;RELTYPE=FINISHTOSTART;GAP=P21D:reply") && text.contains("RELATED-TO;RELTYPE=FINISHTOSTART;GAP=P14D:wait-answer"), "{text}");
-        assert_eq!(set_gap(&text, "reply", 21 * 1440, &now()).unwrap(), text, "said already: nothing written");
+        assert_eq!(set_gap(&text, "reply", Gap::minutes(21 * 1440), &now()).unwrap(), text, "said already: nothing written");
         // Another gap for the same pair: replaced; a NEXT another program wrote for it too.
         let next = text.replace("RELATED-TO;RELTYPE=FINISHTOSTART;GAP=P21D:reply", "RELATED-TO;RELTYPE=NEXT:reply\r\nRELATED-TO;RELTYPE=FINISHTOSTART;GAP=P21D:reply");
-        let changed = set_gap(&next, "reply", 7 * 1440, &now()).unwrap();
+        let changed = set_gap(&next, "reply", Gap::minutes(7 * 1440), &now()).unwrap();
         let gaps: Vec<i64> = task_of_text(&changed, &paris()).unwrap().relations.iter().filter(|r| r.uid == "reply").map(|r| r.gap).collect();
         assert_eq!(gaps, [7 * 1440]);
         assert!(changed.contains("GAP=P14D:wait-answer"), "another task's wait stays");
         // No gap: FINISHTOSTART alone, as the import writes `after_gap = { x = 0 }`.
-        assert!(set_gap(LETTER, "reply", 0, &now()).unwrap().contains("RELATED-TO;RELTYPE=FINISHTOSTART:reply"));
+        assert!(set_gap(LETTER, "reply", Gap::minutes(0), &now()).unwrap().contains("RELATED-TO;RELTYPE=FINISHTOSTART:reply"));
+    }
+
+    /// A wait in calendar months (28 November 2026: "two months' silence is
+    /// a refusal"): GAP says 31 days a month, which an older Sioul and other
+    /// programs wait (never less than the months), and Sioul's parameter the
+    /// months, read back as such; counted on the calendar, the last day of a
+    /// shorter month when the day is not in it; a parameter alone, or beside
+    /// a lead, is no wait in months.
+    #[test]
+    fn a_wait_can_be_counted_in_calendar_months() {
+        let text = set_gap(LETTER, "reply", Gap::months(2), &now()).unwrap();
+        let has = |text: &str, end: &str| lines::unfold(text).iter().any(|l| l.ends_with(end));
+        assert!(has(&text, "RELATED-TO;RELTYPE=FINISHTOSTART;GAP=P62D;X-SIOUL-GAP-MONTHS=2:reply"), "{text}");
+        let read = task_of_text(&text, &paris()).unwrap();
+        let wait = read.relations.iter().find(|r| r.uid == "reply").unwrap();
+        assert_eq!((wait.gap, wait.months), (62 * 1440, 2));
+        assert_eq!(wait.wait(), Gap::months(2));
+        assert_eq!(set_gap(&text, "reply", Gap::months(2), &now()).unwrap(), text, "said already: nothing written");
+        // Two weeks again: the months go.
+        let weeks = set_gap(&text, "reply", Gap::minutes(14 * 1440), &now()).unwrap();
+        assert!(!weeks.contains(GAP_MONTHS) && has(&weeks, "GAP=P14D:reply"), "{weeks}");
+        // On the calendar: from 31 December, two months end on the last day of February.
+        let day = |text: &str| text.parse::<Date>().unwrap();
+        assert_eq!(Gap::months(2).after(day("2026-12-31")), day("2027-02-28"));
+        assert_eq!(Gap::months(2).after(day("2026-11-28")), day("2027-01-28"));
+        assert_eq!(Gap::months(2).before(day("2027-01-28")), day("2026-11-28"));
+        assert_eq!(Gap::minutes(14 * 1440).after(day("2026-11-28")), day("2026-12-12"));
+        let zone = paris();
+        let done = day("2026-11-28").at(10, 0, 0, 0).to_zoned(zone.clone()).unwrap().timestamp().as_second();
+        let end = day("2027-01-28").at(10, 0, 0, 0).to_zoned(zone.clone()).unwrap().timestamp().as_second();
+        assert_eq!(Gap::months(2).end_after(done, &zone), Some(end), "the same hour, two months on");
+        // A parameter alone, or beside a lead: no months.
+        assert_eq!(relation_of("X-SIOUL-RELATED-TO;RELTYPE=FINISHTOSTART;X-SIOUL-GAP-MONTHS=2:reply").months, 0);
+        assert_eq!(relation_of("X-SIOUL-RELATED-TO;RELTYPE=FINISHTOSTART;GAP=-P2D;X-SIOUL-GAP-MONTHS=2:reply").months, 0);
+        // The form's word: months win over minutes for the same task.
+        let mut edit = TaskEdit::default();
+        edit.waits_for.push("letter".into());
+        edit.wait_months.insert("letter".into(), 2);
+        assert_eq!(edit.gapped_waits(), [("letter".to_string(), Gap::months(2))]);
+        assert_eq!(edit.gap_of("letter"), 62 * 1440, "no DEPENDS-ON beside it");
     }
 
     /// The form's waits with a gap are no DEPENDS-ON in the task that waits:
@@ -1828,7 +1988,7 @@ mod tests {
         edit.wait_gaps.insert("letter".into(), 14 * 1440);
         let text = new_task(&edit, "call", &paris(), &now()).unwrap();
         assert!(text.contains("RELATED-TO;RELTYPE=DEPENDS-ON:copy") && !text.contains(":letter"), "{text}");
-        assert_eq!(edit.gapped_waits(), [("letter".to_string(), 14 * 1440)]);
+        assert_eq!(edit.gapped_waits(), [("letter".to_string(), Gap::minutes(14 * 1440))]);
         // A wait there already, given a gap in the form: its DEPENDS-ON goes.
         let task = task_of_text(LETTER, &paris()).unwrap();
         let mut edit = TaskEdit::of(&task);
@@ -2089,7 +2249,7 @@ mod tests {
 
     /// A step of a bigger task with its place, as other programs write it.
     fn step(uid: &str, order: Option<i64>, created: i64) -> Task {
-        Task { uid: uid.into(), title: uid.into(), relations: vec![Relation { kind: "PARENT".into(), uid: "doctor".into(), gap: 0 }], sort_order: order, created, ..Task::default() }
+        Task { uid: uid.into(), title: uid.into(), relations: vec![Relation { kind: "PARENT".into(), uid: "doctor".into(), gap: 0, months: 0 }], sort_order: order, created, ..Task::default() }
     }
 
     /// The sequence read as Nextcloud Tasks and Tasks.org write it, its

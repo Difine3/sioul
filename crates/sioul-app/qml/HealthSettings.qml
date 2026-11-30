@@ -127,6 +127,8 @@ SafePopup {
 
                     Layout.fillWidth: true
                     model: lists.map(l => panel.theme.plain(l.name))
+                    // Where each is kept, its icon beside it: this device only, or a server.
+                    whereKept: lists.map(l => l.kept || null)
                     currentIndex: Math.max(0, lists.findIndex(l => l.id === panel.shown.errands_list))
                     onActivated: index => panel.setting("errands_list", lists[index].id)
                 }

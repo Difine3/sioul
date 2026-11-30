@@ -1423,10 +1423,11 @@ pub mod qobject {
         #[qinvokable]
         fn set_felt(self: Pin<&mut Sioul>, uid: &QString, felt: &QString) -> QString;
 
-        /// The task waits for `other`, or no longer; with `gap_minutes`, that long
-        /// after `other` is done (`work::set_waits`). Returns what went wrong, else "".
+        /// The task waits for `other`, or no longer; with `gap_minutes`, or
+        /// `gap_months` calendar months (which win when given), that long after
+        /// `other` is done (`work::set_waits`). Returns what went wrong, else "".
         #[qinvokable]
-        fn set_waits(self: Pin<&mut Sioul>, uid: &QString, other: &QString, wait: bool, gap_minutes: i32) -> QString;
+        fn set_waits(self: Pin<&mut Sioul>, uid: &QString, other: &QString, wait: bool, gap_minutes: i32, gap_months: i32) -> QString;
 
         /// Puts a task off until tomorrow.
         #[qinvokable]
@@ -3462,6 +3463,11 @@ pub mod qobject {
         /// The notification's "copy" button was pressed.
         #[qsignal]
         fn copy_requested(self: Pin<&mut Sioul>, text: QString);
+
+        /// Someone's lists and Always through put back by Undo (a block from
+        /// their sheet, review R4): an open sheet reads itself again, each Undo.
+        #[qsignal]
+        fn person_put_back(self: Pin<&mut Sioul>);
 
         /// An extension asks the person to choose before its sign-in (a platform): `choices` as JSON [{id, name}].
         #[qsignal]
@@ -7350,8 +7356,13 @@ impl qobject::Sioul {
         QString::from(&work::set_felt(&self.qt_thread(), &self.shared(), &uid.to_string(), &felt.to_string()))
     }
 
-    fn set_waits(self: Pin<&mut Self>, uid: &QString, other: &QString, wait: bool, gap_minutes: i32) -> QString {
-        QString::from(&work::set_waits(&self.qt_thread(), &self.shared(), &uid.to_string(), &other.to_string(), wait, i64::from(gap_minutes)))
+    fn set_waits(self: Pin<&mut Self>, uid: &QString, other: &QString, wait: bool, gap_minutes: i32, gap_months: i32) -> QString {
+        // Calendar months, when given, say the wait; else its minutes.
+        let gap = match u32::try_from(gap_months).ok().filter(|m| *m > 0) {
+            Some(months) => sioul_core::tasks::Gap::months(months),
+            None => sioul_core::tasks::Gap::minutes(i64::from(gap_minutes)),
+        };
+        QString::from(&work::set_waits(&self.qt_thread(), &self.shared(), &uid.to_string(), &other.to_string(), wait, gap))
     }
 
     fn not_now(self: Pin<&mut Self>, uid: &QString) {
@@ -9166,13 +9177,35 @@ impl qobject::Sioul {
     }
 
     fn person_sheet_change(mut self: Pin<&mut Self>, key: &QString, addresses: &QString, verb: &QString, value: &QString) -> QString {
-        let answer = crate::reaches::person_change(&key.to_string(), &addresses.to_string(), &verb.to_string(), &value.to_string());
+        let (key, addresses, verb, value) = (key.to_string(), addresses.to_string(), verb.to_string(), value.to_string());
+        // Blocking someone from their sheet: one click, and Undo for ten seconds (decided
+        // 26 November 2026), which puts their lists and Always through back as they were.
+        let before = (verb == "list" && value == "blocked").then(|| crate::reaches::BlockUndo::before(&key, &addresses));
+        let answer = crate::reaches::person_change(&key, &addresses, &verb, &value);
         let line = serde_json::from_str::<serde_json::Value>(&answer).ok().and_then(|a| a["line"].as_str().map(str::to_string)).unwrap_or_default();
-        if !line.is_empty() {
-            self.as_mut().set_status(QString::from(&line));
+        let (qt, shared) = (self.qt_thread(), self.shared());
+        match before {
+            Some(before) if !line.is_empty() => {
+                let undo = before.taken();
+                crate::mail::offer_back(&qt, &shared, line, move |qt, shared| {
+                    let problem = undo.put_back();
+                    // An open sheet follows, whatever the status line says then (review R4).
+                    let _ = qt.queue(|mut sioul| sioul.as_mut().person_put_back());
+                    show(qt, shared);
+                    pim::show_pim(qt, shared);
+                    let (qt, shared) = (qt.clone(), Arc::clone(shared));
+                    std::thread::spawn(move || {
+                        crate::calls::refresh(true);
+                        crate::everywhere::apply();
+                        crate::share::exchange(&qt, &shared);
+                    });
+                    problem
+                });
+            }
+            _ if !line.is_empty() => self.as_mut().set_status(QString::from(&line)),
+            _ => {}
         }
         // The lists and the Always through list travel: your other devices told, the pages shown again.
-        let (qt, shared) = (self.qt_thread(), self.shared());
         show(&qt, &shared);
         pim::show_pim(&qt, &shared);
         std::thread::spawn(move || {
@@ -9639,9 +9672,16 @@ impl qobject::Sioul {
         if key == "spam.train_here" {
             crate::spam::train_here_turned(load_config().spam.trains_here());
         }
-        // GitHub: started, brought again, or stopped.
+        // GitHub: started, brought again, or stopped. Turned on here by hand: its list made here
+        // (the one list Sioul makes on this device, as the switch says).
         if key.starts_with("github") {
             if load_config().github.enabled {
+                if key == "github.enabled" {
+                    let problem = crate::github::make_list();
+                    if !problem.is_empty() {
+                        self.as_mut().set_status(QString::from(&problem));
+                    }
+                }
                 crate::github::start(&qt, &shared);
             } else {
                 crate::github::stop(&shared);

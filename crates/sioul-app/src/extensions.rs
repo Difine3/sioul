@@ -683,7 +683,7 @@ impl Calendars {
         let mut choices: Vec<Value> = accounts
             .iter()
             .filter(|account| id_of(account) != sioul_core::vdir::LOCAL)
-            .map(|account| json!({ "choice": format!("new:{}", id_of(account)), "label": say("extension-calendar-new", &[("account", account["name"].as_str().unwrap_or_default().to_string())]), "whose": "", "closed": false, "why": "" }))
+            .map(|account| json!({ "choice": format!("new:{}", id_of(account)), "label": say("extension-calendar-new", &[("account", account["name"].as_str().unwrap_or_default().to_string())]), "whose": "", "closed": false, "why": "", "kept": sioul_core::vdir::kept_on_account(&config, &id_of(account), tr()) }))
             .collect();
         let mut closed: Vec<Value> = Vec::new();
         let (mut labels, mut whose, mut kept) = (BTreeMap::new(), BTreeMap::new(), BTreeMap::new());
@@ -694,10 +694,10 @@ impl Calendars {
             let label = calendar.label(&config, tr());
             let agenda = sioul_core::agendas::agenda_of(&calendar, &config);
             if let Some(why) = door::closed(&calendar, &config) {
-                closed.push(json!({ "choice": format!("place:{place}"), "label": label, "whose": whose_short(&agenda), "closed": true, "why": closed_words(why) }));
+                closed.push(json!({ "choice": format!("place:{place}"), "label": label, "whose": whose_short(&agenda), "closed": true, "why": closed_words(why), "kept": calendar.kept(&config, tr()) }));
                 continue;
             }
-            choices.push(json!({ "choice": format!("place:{place}"), "label": label, "whose": whose_short(&agenda), "closed": false, "why": "" }));
+            choices.push(json!({ "choice": format!("place:{place}"), "label": label, "whose": whose_short(&agenda), "closed": false, "why": "", "kept": calendar.kept(&config, tr()) }));
             whose.insert(place.clone(), (whose_line(&agenda, &calendar.name), agenda.whose.another_person()));
             if let Some(access) = door::kept_from_writers(&calendar, &config) {
                 let words = if access == sioul_core::agendas::Access::Availability { "agenda-access-availability" } else { "agenda-access-read" };
@@ -705,7 +705,9 @@ impl Calendars {
             }
             labels.insert(place, label);
         }
-        choices.push(json!({ "choice": format!("new:{}", sioul_core::vdir::LOCAL), "label": say("extension-calendar-new-here", &[]), "whose": "", "closed": false, "why": "" }));
+        // A new calendar on this device alone, by hand (decided 27 November 2026: a collection on this
+        // device is added by hand only): one choice among the others, never made unasked.
+        choices.push(json!({ "choice": format!("new:{}", sioul_core::vdir::LOCAL), "label": say("extension-calendar-new-here", &[]), "whose": "", "closed": false, "why": "", "kept": sioul_core::vdir::kept_on_account(&config, sioul_core::vdir::LOCAL, tr()) }));
         let settings = crate::backend::config_read().map(|c| c.extensions);
         // A calendar chosen on another device that this one does not hold: shown, never chosen from here.
         for place in settings.iter().flat_map(|e| e.calendars.values()).collect::<BTreeSet<_>>() {
@@ -800,16 +802,16 @@ impl Books {
         let mut choices: Vec<Value> = sioul_core::addressbooks::homes(&config, tr())
             .into_iter()
             .filter(|home| home.id != sioul_core::vdir::LOCAL)
-            .map(|home| json!({ "choice": format!("new:{}", home.id), "label": say("extension-book-new", &[("account", home.name)]) }))
+            .map(|home| json!({ "choice": format!("new:{}", home.id), "label": say("extension-book-new", &[("account", home.name)]), "kept": sioul_core::vdir::kept_on_account(&config, &home.id, tr()) }))
             .collect();
         let mut labels = BTreeMap::new();
         for book in sioul_core::vdir::collections(sioul_core::vdir::Kind::Contacts).into_iter().filter(cards::writable) {
             let place = format!("{}/{}", book.account, book.id);
             let label = book.label(&config, tr());
-            choices.push(json!({ "choice": format!("place:{place}"), "label": label }));
+            choices.push(json!({ "choice": format!("place:{place}"), "label": label, "kept": book.kept(&config, tr()) }));
             labels.insert(place, label);
         }
-        choices.push(json!({ "choice": format!("new:{}", sioul_core::vdir::LOCAL), "label": say("extension-book-new-here", &[]) }));
+        choices.push(json!({ "choice": format!("new:{}", sioul_core::vdir::LOCAL), "label": say("extension-book-new-here", &[]), "kept": sioul_core::vdir::kept_on_account(&config, sioul_core::vdir::LOCAL, tr()) }));
         Self { choices, labels, chosen: crate::backend::config_read().map(|c| c.extensions.addressbooks) }
     }
 }

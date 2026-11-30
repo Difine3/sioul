@@ -515,15 +515,9 @@ pub(crate) fn upkeep(qt: &QtThread, shared: &Arc<Shared>, tasks: &[Task]) {
         eprintln!("sioul: supplies: {e}");
     }
     let config = load_config();
-    // No list at all: one on this device, as Health's errands get theirs.
-    let list = match supplies::resupply_list(&config) {
-        Some(list) => list,
-        None if supplies::List::load(&root).is_ok_and(|l| l.supplies.iter().any(|s| s.low_at.is_some())) => match sioul_core::vdir::create(sioul_core::vdir::Kind::Calendars, sioul_core::vdir::LOCAL, &tr().text("supplies-list-name", None), None, &["VTODO"]) {
-            Ok(list) => list,
-            Err(_) => return,
-        },
-        None => return,
-    };
+    // No list at all: none is made for it (decided 27 November 2026: lists are added by hand only);
+    // the tasks to resupply are made once a list is.
+    let Some(list) = supplies::resupply_list(&config) else { return };
     let title = |supply: &Supply| say("supplies-resupply-title", &[("name", supply.name_shown().to_string())]);
     match supplies::make_resupplies(&root, &device, tasks, &list, &title, &sioul_core::zone::current(), &now) {
         Ok(made) if !made.is_empty() => {

@@ -200,6 +200,15 @@ pub struct Entry {
     /// field unknown to it passed over.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub rules: u32,
+    /// Whether its Sioul has the store of cards not one person
+    /// (`share::APART`, `sioul_core::duplicates::NotTheSame`): 1 from a
+    /// build that has it (28 November 2026), 0 from an older one (0.1.0, up
+    /// to 084af8f1), which keeps its pairs on itself. The store travels only
+    /// once every other device that counts says 1 (`share::apart_shared`),
+    /// as the rules do. An older Sioul reads the entry as before, the field
+    /// unknown to it passed over.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub apart: u32,
     /// Whether its Sioul reads the others' notes sealed (`share::NOTES_SEALED`:
     /// how far each read, sealed with the records' key, `share::Seen::sealed`):
     /// 1 from a build that does (27 November 2026), 0 from an older one, which

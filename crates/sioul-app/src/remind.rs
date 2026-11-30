@@ -203,7 +203,7 @@ pub(crate) fn of_event(key: &str, start: i64) -> String {
         }
         None => tr().text("event-reminds-none", None),
     };
-    serde_json::json!({ "line": line, "remind": remind_word(&event.remind), "writable": !calendar.read_only, "free": event.transparent }).to_string()
+    serde_json::json!({ "line": line, "remind": remind_word(&event.remind), "writable": !calendar.read_only, "free": reminders::leaves_free(event) }).to_string()
 }
 
 /// Said once on each device, at the first start of a Sioul that has them

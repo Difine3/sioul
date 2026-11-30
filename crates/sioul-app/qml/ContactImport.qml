@@ -268,6 +268,8 @@ SafeDialog {
                 objectName: "importBook"
                 Layout.fillWidth: true
                 model: (dialog.read.books || []).map(b => dialog.theme.plain(b.name)).concat([dialog.sioul.text("import-into-new")])
+                // Where each is kept, its icon beside it: this device only, or a server.
+                whereKept: (dialog.read.books || []).map(b => b.kept || null).concat([null])
                 Accessible.name: dialog.sioul.text("import-into")
                 onActivated: dialog.edited = true
             }

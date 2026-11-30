@@ -47,6 +47,12 @@ pub(crate) fn start(qt: &QtThread, shared: &Arc<Shared>) {
             if !config.github.enabled {
                 break;
             }
+            // Its list is made by turning GitHub on (`make_list`), never by this loop: gone
+            // (taken away by hand, or GitHub turned on on another device), it is said, once a start.
+            if list().is_none() {
+                set_status(&qt, tr().text("github-no-list", None));
+                break;
+            }
             match bring(&config) {
                 Ok(0) => {}
                 Ok(_) => crate::work::show_work(&qt, &shared),
@@ -80,14 +86,22 @@ fn list() -> Option<Collection> {
     vdir::collections(Kind::Calendars).into_iter().find(|c| c.account == vdir::LOCAL && c.id == github::LIST_ID)
 }
 
+/// The "GitHub" list made on this device, when GitHub is turned on here by
+/// hand (Tasks ⚙, "Code"): the one list Sioul makes on this device, as that
+/// switch says (decided 27 November 2026: lists on this device are added by
+/// hand only). One there already is kept. Returns what went wrong, else "".
+pub(crate) fn make_list() -> String {
+    if list().is_some() {
+        return String::new();
+    }
+    vdir::create_as(Kind::Calendars, vdir::LOCAL, github::LIST_ID, github::LIST_NAME, None, &["VTODO"]).err().unwrap_or_default()
+}
+
 /// Brings GitHub's open issues that are yours into the list, and lets go of
 /// those it no longer lists: closed, or no longer yours. Returns how many
-/// tasks changed.
+/// tasks changed; nothing without the list (`make_list`).
 fn bring(config: &Config) -> Result<usize, SyncError> {
-    let list = match list() {
-        Some(list) => list,
-        None => vdir::create(Kind::Calendars, vdir::LOCAL, github::LIST_NAME, None, &["VTODO"]).map_err(SyncError::Disk)?,
-    };
+    let Some(list) = list() else { return Ok(0) };
     let wanted = Wanted { assigned: config.github.assigned, reviews: config.github.reviews, created: config.github.created, mentioned: config.github.mentioned };
     let open = sioul_sync::github::open_issues(wanted)?;
     // Your projects' routes say which project an issue belongs to, as they do for mail.

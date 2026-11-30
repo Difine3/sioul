@@ -28,7 +28,10 @@ Button {
     required property var sioul
     required property var theme
     // The filter as its list shows it (`agenda::FilterShown`): {chosen, until,
-    // groups: [{key, title, agendas: [{id, name, colour, on, usual}]}]}.
+    // groups: [{key, title, agendas: [{id, name, colour, on, usual, place}]}]};
+    // `place`: where it is kept ({here, words}, its icon: PlaceMark.qml). The
+    // Agenda's Day, Week and What comes list the lists of tasks too, whose
+    // steps an untick takes off (agenda.rs, `shown_with_lists`).
     property var shown: ({ chosen: false, groups: [] })
     // A phone: the list a sheet from the bottom, the button its icon alone.
     property bool narrow: false
@@ -362,11 +365,18 @@ Button {
                                             Layout.preferredWidth: 0
                                             // Kept hidden on this device: unticked whatever the hours; ticked, shown until they change.
                                             text: filter.theme.plain(line.modelData.name) + (line.modelData.kept === true ? " · " + filter.sioul.text("agendas-kept-hidden") : "")
+                                            // Where it is kept, for a screen reader (its icon beside it).
+                                            Accessible.description: line.modelData.place ? line.modelData.place.words : ""
                                             checked: line.modelData.on === true
                                             onToggled: {
                                                 filter.turn([line.modelData.id], checked)
                                                 checked = Qt.binding(() => line.modelData.on === true)
                                             }
+                                        }
+                                        // Where it is kept: this device only, or a server (28 November 2026).
+                                        PlaceMark {
+                                            objectName: "agendaLinePlace"
+                                            kept: line.modelData.place || null
                                         }
                                         // A child's agenda: its week, who does what (part 4).
                                         ToolButton {

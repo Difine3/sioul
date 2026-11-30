@@ -196,6 +196,8 @@ SafeDialog {
                 visible: (dialog.shown.events || []).length > 0
                 Layout.fillWidth: true
                 model: (dialog.shown.calendars || []).map(c => dialog.theme.plain(c.name))
+                // Where each is kept, its icon beside it: this device only, or a server.
+                whereKept: (dialog.shown.calendars || []).map(c => c.kept || null)
                 Accessible.name: dialog.sioul.text("calendar-file-agenda")
                 onActivated: dialog.readKnown()
             }

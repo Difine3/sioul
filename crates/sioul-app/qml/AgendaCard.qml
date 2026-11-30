@@ -160,6 +160,30 @@ SafeDialog {
                 }
             }
 
+            // A list of tasks: its tasks in your plan, or kept out of it, staying on the Tasks
+            // page (review R7, decision 25): your word, whatever your hours.
+            Section {
+                visible: !card.mirror && card.agenda.tasks === true
+                Layout.fillWidth: true
+                theme: card.setup.theme
+                title: card.setup.sioul.text("agenda-plan")
+
+                WrapCheckBox {
+                    objectName: "agendaInPlan"
+                    Layout.fillWidth: true
+                    text: card.setup.sioul.text("agenda-in-plan")
+                    checked: card.agenda.in_plan !== false
+                    onToggled: card.setup.save(card.agendaId, "plan", checked ? "" : "no")
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: card.setup.sioul.text("agenda-in-plan-help")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: card.setup.theme.muted
+                }
+            }
+
             // What you may do with it, chosen on its row: here, for its availability only, what its
             // events say shown; and why its server lets you read it only.
             Section {

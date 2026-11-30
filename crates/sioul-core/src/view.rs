@@ -1944,6 +1944,8 @@ pub struct BookChoice {
     pub read_only: bool,
     /// Its groups decide who may reach the person (`addressbooks::groups_count`).
     pub groups: bool,
+    /// Where it is kept: this device only, or a server (its icon, 28 November 2026).
+    pub kept: crate::vdir::Kept,
 }
 
 #[derive(Debug, Serialize)]
@@ -1980,7 +1982,7 @@ pub fn contacts(all: &[crate::contacts::Contact], query: &str, category: &str, t
 /// filters as they apply now and how many show of how many.
 pub fn contacts_filtered(all: &[crate::contacts::Contact], filter: &crate::contactfilter::Filter, config: &Config, tr: &Translator) -> ContactsView {
     let collections = crate::vdir::collections(crate::vdir::Kind::Contacts);
-    let books: Vec<BookChoice> = collections.iter().map(|c| BookChoice { place: format!("{}/{}", c.account, c.id), name: c.label(config, tr), read_only: c.read_only, groups: crate::addressbooks::groups_count(c, config).count }).collect();
+    let books: Vec<BookChoice> = collections.iter().map(|c| BookChoice { place: format!("{}/{}", c.account, c.id), name: c.label(config, tr), read_only: c.read_only, groups: crate::addressbooks::groups_count(c, config).count, kept: c.kept(config, tr) }).collect();
     let categories = crate::contacts::categories_in_use(all);
     let filter = filter.fitted(&books.iter().map(|b| b.place.clone()).collect::<Vec<_>>(), &categories);
     let category = filter.group.clone();

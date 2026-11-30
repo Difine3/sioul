@@ -327,6 +327,8 @@ pub(crate) struct ListChoice {
     pending: bool,
     /// It keeps tasks; a calendar that does not is shown, greyed, with why.
     pub(crate) tasks: bool,
+    /// Where it is kept: this device only, or a server (its icon, PlaceMark.qml).
+    kept: sioul_core::vdir::Kept,
 }
 
 #[derive(Serialize)]
@@ -732,7 +734,7 @@ pub(crate) fn remove_routine(id: &str) -> String {
 /// The lists a task can go into.
 pub(crate) fn writable_lists() -> Vec<ListChoice> {
     let config = load_config();
-    let choice = |c: Collection, tasks: bool| ListChoice { pending: vdir::State::load(&c.state_path()).pending, id: format!("{}/{}", c.account, c.id), name: c.label(&config, tr()), color: c.color, tasks };
+    let choice = |c: Collection, tasks: bool| ListChoice { pending: vdir::State::load(&c.state_path()).pending, id: format!("{}/{}", c.account, c.id), name: c.label(&config, tr()), kept: c.kept(&config, tr()), color: c.color, tasks };
     let mut lists: Vec<ListChoice> = tasks::lists().into_iter().filter(|c| !c.read_only).map(|c| choice(c, true)).collect();
     // The calendars that keep no task (Google's, event-only ones): greyed, never hidden.
     lists.extend(vdir::collections(Kind::Calendars).into_iter().filter(|c| !c.read_only && !c.holds("VTODO")).map(|c| choice(c, false)));
@@ -1384,20 +1386,16 @@ fn write_gaps(qt: &QtThread, shared: &Arc<Shared>, uid: &str, edit: &TaskEdit) {
     }
 }
 
-/// A task in a list kept on this computer only, made the first time with
-/// `list_name`: what must never reach a server (health errands). Returns its UID.
 /// A task made in a list ("account/id"); returns its UID.
 pub(crate) fn create_task(qt: &QtThread, shared: &Arc<Shared>, edit: &TaskEdit, list: &str) -> Result<String, String> {
     create(qt, shared, edit, list)
 }
 
-pub(crate) fn local_task(qt: &QtThread, shared: &Arc<Shared>, list_name: &str, edit: &TaskEdit) -> Result<String, String> {
-    let local = tasks::lists().into_iter().find(|c| c.account == vdir::LOCAL && !c.read_only);
-    let list = match local {
-        Some(list) => list,
-        None => vdir::create(Kind::Calendars, vdir::LOCAL, list_name, None, &["VTODO"])?,
-    };
-    create(qt, shared, edit, &format!("{}/{}", list.account, list.id))
+/// What a task Sioul makes by itself (a health errand, a paper's renewal, a
+/// letter's answer) says when no list can take it: no list is made for it
+/// (decided 27 November 2026: lists are added by hand only); it is made once one is.
+pub(crate) fn no_list() -> Result<String, String> {
+    Err(tr().text("task-no-list-yet", None))
 }
 
 fn find(shared: &Shared, uid: &str) -> Result<Task, String> {
@@ -2086,19 +2084,19 @@ pub(crate) fn set_felt(qt: &QtThread, shared: &Arc<Shared>, uid: &str, felt: &st
 }
 
 /// Waits for `other`, or no longer. Without a gap, DEPENDS-ON in the task
-/// that waits. With one (`gap_minutes`: "the answer comes within two
-/// weeks"), FINISHTOSTART with its GAP in `other`, the one that comes first,
+/// that waits. With one (`gap`: "the answer comes within two weeks", "two
+/// months' silence is a refusal", in calendar months), FINISHTOSTART with its GAP in `other`, the one that comes first,
 /// as `sioul tasks import` writes it (`tasks::set_gap`, RFC 9253 §4), and no
 /// DEPENDS-ON beside it. No longer: both taken away, and a FINISHTOSTART or
 /// NEXT that another application wrote in `other` for the pair.
-pub(crate) fn set_waits(qt: &QtThread, shared: &Arc<Shared>, uid: &str, other: &str, wait: bool, gap_minutes: i64) -> String {
+pub(crate) fn set_waits(qt: &QtThread, shared: &Arc<Shared>, uid: &str, other: &str, wait: bool, gap: tasks::Gap) -> String {
     let now = sioul_core::zone::now();
     let mine = |l: &str| lines::name(l) == "RELATED-TO" && tasks::relation_of(l).kind == "DEPENDS-ON" && tasks::relation_of(l).uid == other;
     let theirs = |l: &str| lines::name(l) == "RELATED-TO" && matches!(tasks::relation_of(l).kind.as_str(), "FINISHTOSTART" | "NEXT") && tasks::relation_of(l).uid == uid;
     let result = if !wait {
         change(qt, shared, uid, |text| tasks::remove_lines(text, mine, &now)).and_then(|()| change(qt, shared, other, |text| tasks::remove_lines(text, theirs, &now)))
-    } else if gap_minutes > 0 {
-        change(qt, shared, other, |text| tasks::set_gap(text, uid, gap_minutes, &now)).and_then(|()| change(qt, shared, uid, |text| tasks::remove_lines(text, mine, &now)))
+    } else if gap.minutes > 0 {
+        change(qt, shared, other, |text| tasks::set_gap(text, uid, gap, &now)).and_then(|()| change(qt, shared, uid, |text| tasks::remove_lines(text, mine, &now)))
     } else {
         change(qt, shared, uid, |text| tasks::add_lines(text, &[tasks::relation_line("DEPENDS-ON", other, 0)], &now))
     };
@@ -3231,7 +3229,7 @@ mod tests {
         let task = |uid: &str, parent: &str, busy: bool| Task {
             uid: uid.into(),
             busy,
-            relations: if parent.is_empty() { Vec::new() } else { vec![sioul_core::tasks::Relation { kind: "PARENT".into(), uid: parent.into(), gap: 0 }] },
+            relations: if parent.is_empty() { Vec::new() } else { vec![sioul_core::tasks::Relation { kind: "PARENT".into(), uid: parent.into(), gap: 0, months: 0 }] },
             ..Task::default()
         };
         let tasks = vec![task("audit", "", false), task("gather", "audit", false), task("other", "", true)];

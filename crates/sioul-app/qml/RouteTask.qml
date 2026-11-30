@@ -333,6 +333,8 @@ SafeDialog {
                         objectName: "routeTaskList"
                         Layout.fillWidth: true
                         model: form.shown ? form.shown.lists.map(l => form.theme.plain(l.title)) : []
+                        // Where each is kept, its icon beside it: this device only, or a server.
+                        whereKept: form.shown ? form.shown.lists.map(l => l.kept || null) : []
                     }
                     Label {
                         text: form.sioul.text("routetasks-asked")

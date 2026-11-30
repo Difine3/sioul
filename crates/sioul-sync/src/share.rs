@@ -799,6 +799,30 @@ fn rules_shared(sharing: &Sharing, memory: &Memory, now_ms: i64) -> bool {
     !present.is_empty() && present.iter().all(|(_, entry, _)| entry.as_ref().is_some_and(|e| e.rules >= RULES_SHARED))
 }
 
+/// Two cards you marked as not one person (Contacts ▸ Duplicates, "Not the
+/// same", `sioul_core::duplicates::NotTheSame`), so that no device offers
+/// the pair again (decided 26 November 2026): each pair an entry, by
+/// itself, so that two pairs marked on two devices both stay.
+static APART_RULES: Rules = Rules { keyed: &[keyed("pairs", &[])], whole: &[], local: &[], next: None };
+
+/// The pairs of cards not one person, in the state folder, with the settings.
+pub const APART: &str = "state/contacts-not-the-same.toml";
+
+/// What a device's entry says once its Sioul has the store of cards not one
+/// person (`devices::Entry::apart`).
+pub const APART_SHARED: u32 = 1;
+
+/// Whether the pairs of cards not one person travel: at least one other
+/// device counts (`present`), and every one of them says in its sealed entry
+/// that its Sioul has the store (`devices::Entry::apart`), as your rules
+/// wait (`rules_shared`): until then each device keeps its pairs to itself,
+/// as before, and an older Sioul (0.1.0, up to 084af8f1), which has no such
+/// store, never holds a record it would keep waiting.
+fn apart_shared(sharing: &Sharing, memory: &Memory, now_ms: i64) -> bool {
+    let present = present(sharing.folder, sharing.key, sharing.computer, memory, now_ms);
+    !present.is_empty() && present.iter().all(|(_, entry, _)| entry.as_ref().is_some_and(|e| e.apart >= APART_SHARED))
+}
+
 /// What a device's entry says of the shared tables (`devices::Entry::learns`,
 /// docs/spam-filter.md, "Every device trains its own"): its Sioul keeps its
 /// own table file whatever another device's record says of it. A take-out of
@@ -1311,6 +1335,9 @@ pub fn stores_of(config: &Config, roots: &Roots, shares: &dyn Fn(&str) -> bool) 
         folder("lists", "data/calendars/local/", d.join("calendars").join(local), Shape::Whole, &[]),
         folder("lists", "data/contacts/local/", d.join("contacts").join(local), Shape::Whole, &[]),
         file("settings", "state/porch.toml", s.join("porch.toml"), Shape::Toml(&PORCH_RULES)),
+        // Two cards not one person, said on any device: travels once every other device says it
+        // has the store (`apart_shared`).
+        file("settings", APART, s.join(sioul_core::duplicates::NOT_THE_SAME_FILE), Shape::Toml(&APART_RULES)),
         // The notices' words, each device's own log, a line each, every device's read
         // (`notices_shared`: once every device has the store).
         folder("settings", NOTICES, s.join(sioul_core::notices::FOLDER), Shape::Lines, &[]),
@@ -3624,6 +3651,12 @@ struct Memory {
     /// with it and writes it back without it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     rules_open: bool,
+    /// The pairs of cards not one person (`APART`) travelled from here once
+    /// every device said it has the store (`apart_shared`): from then on they
+    /// stay in this device's exchanges, as `rules_open` keeps your rules.
+    /// Missing: not yet. An older Sioul reads a memory with it and writes it back without it.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    apart_open: bool,
     /// Sioul's own lines of meetings with others (`MEETING_LINES`) travelled
     /// from here once every device said it has the store
     /// (`meeting_lines_shared`): from then on it stays in this device's
@@ -6905,6 +6938,10 @@ pub fn exchange(sharing: &Sharing, stores: &[Store], now_ms: i64) -> Result<Outc
     if rules && !memory.rules_open && rules_shared(sharing, &memory, now_ms) {
         memory.rules_open = true;
     }
+    let apart = stores.iter().any(|s| s.name == APART);
+    if apart && !memory.apart_open && apart_shared(sharing, &memory, now_ms) {
+        memory.apart_open = true;
+    }
     let meeting_lines = stores.iter().any(|s| s.name == MEETING_LINES);
     if meeting_lines && !memory.meeting_lines_open && meeting_lines_shared(sharing, &memory, now_ms) {
         // What opens is in its present form: an older form's file would travel as lists of a
@@ -6922,6 +6959,7 @@ pub fn exchange(sharing: &Sharing, stores: &[Store], now_ms: i64) -> Result<Outc
             || ((s.name == TOPICS || s.name == TOPICS_TABLE) && !memory.topics_open)
             || ((s.name == RULES || s.name == RULES_ACTS) && !memory.rules_open)
             || (s.name == CLIENT_FILES_STORE && (!memory.client_files_open || !client_files_here(s)))
+            || (s.name == APART && !memory.apart_open)
     };
     let stores: &[Store] = if stores.iter().any(left_out) {
         gated = stores.iter().filter(|s| !left_out(s)).cloned().collect();

@@ -259,6 +259,8 @@ ColumnLayout {
         Layout.maximumWidth: 360
         Accessible.name: form.sioul.text("contact-book")
         model: form.books.map(b => form.theme.plain(b.name))
+        // Where each is kept, its icon beside it: this device only, or a server.
+        whereKept: form.books.map(b => b.kept || null)
         currentIndex: form.books.findIndex(b => b.id === form.bookPlace)
         onActivated: index => form.bookPlace = form.books[index].id
     }

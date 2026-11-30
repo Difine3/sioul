@@ -201,14 +201,25 @@ ColumnLayout {
                         elide: Text.ElideRight
                         color: setup.theme.text
                     }
-                    Label {
+                    // Where it is kept: its icon (this device only, or a server), then its line.
+                    RowLayout {
                         Layout.fillWidth: true
                         Layout.leftMargin: 18
-                        text: [line.modelData.kept, line.modelData.counted, line.modelData.whose, line.modelData.access].join(" · ")
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        font.pixelSize: 13
-                        color: setup.theme.muted
+                        spacing: 4
+
+                        PlaceMark {
+                            objectName: "bookPlaceMark"
+                            Layout.alignment: Qt.AlignTop
+                            kept: line.modelData.mark || null
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: [line.modelData.kept, line.modelData.counted, line.modelData.whose, line.modelData.access].join(" · ")
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 13
+                            color: setup.theme.muted
+                        }
                     }
                     // Made here and waiting, refused by its server, or kept because its server
                     // holds more; its groups no longer counting: said on the line itself, open or not.

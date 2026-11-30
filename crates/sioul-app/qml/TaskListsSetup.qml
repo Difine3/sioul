@@ -115,15 +115,26 @@ ColumnLayout {
                     color: lists.theme.text
                 }
             }
-            Label {
+            // Where it is kept: its icon (this device only, or a server), beside its place.
+            RowLayout {
                 visible: (one.modelData.place || "") !== ""
                 Layout.fillWidth: true
                 Layout.leftMargin: lists.theme.indent
-                text: one.modelData.place || ""
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                font.pixelSize: 13
-                color: lists.theme.muted
+                spacing: 4
+
+                PlaceMark {
+                    objectName: "taskListPlaceMark"
+                    Layout.alignment: Qt.AlignTop
+                    kept: one.modelData.kept || null
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: one.modelData.place || ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 13
+                    color: lists.theme.muted
+                }
             }
             Button {
                 objectName: "taskListRemove"

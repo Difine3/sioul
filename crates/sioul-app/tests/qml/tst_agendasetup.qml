@@ -374,6 +374,36 @@ Item {
             closeCard(setup)
         }
 
+        // A list's tasks kept out of the plan from its card (review R7, decision 25):
+        // the switch shown for an agenda that takes tasks, never for events alone;
+        // unticked it writes `plan = "no"`, ticked again it takes the word back.
+        function test_a_list_s_tasks_are_kept_out_of_the_plan_from_its_card() {
+            const setup = make()
+            setup.view = Object.assign({}, root.view, { agendas: [
+                Object.assign({}, root.row, { id: "local/github", name: "GitHub", place: "agenda-server-here", events: false, tasks: true, in_plan: true }),
+                Object.assign({}, root.row, { id: "cloud/swimming", name: "Swimming", events: true, tasks: false })
+            ] })
+            test.waitForRendering(setup)
+            mock.calls = []
+            const github = card(setup, "local/github")
+            const box = shownIn(github, "agendaInPlan")
+            compare(box.length, 1, "a list of tasks: its switch")
+            verify(box[0].checked, "in the plan unless said")
+            mouseClick(box[0])
+            compare(mock.calls.filter(c => c[0] === "field"), [["field", "local/github", "plan", "no"]])
+            // Read again as kept out: ticked again, the word taken back.
+            setup.view = Object.assign({}, root.view, { agendas: [Object.assign({}, root.row, { id: "local/github", name: "GitHub", place: "agenda-server-here", events: false, tasks: true, in_plan: false })] })
+            const out = shownIn(card(setup, "local/github"), "agendaInPlan")[0]
+            verify(!out.checked, "kept out: unticked")
+            mock.calls = []
+            mouseClick(out)
+            compare(mock.calls.filter(c => c[0] === "field"), [["field", "local/github", "plan", ""]])
+            setup.view = Object.assign({}, root.view, { agendas: [Object.assign({}, root.row, { id: "cloud/swimming", name: "Swimming", events: true, tasks: false })] })
+            const swimming = card(setup, "cloud/swimming")
+            compare(shownIn(swimming, "agendaInPlan").length, 0, "events alone: no such switch")
+            closeCard(setup)
+        }
+
         // Someone else's: nothing to change, "Stop showing…" asked the same
         // way; its sharing read but not changed. This computer's: no server asked.
         function test_someone_elses_and_this_computers() {

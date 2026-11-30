@@ -1342,9 +1342,12 @@ pub fn completions(contacts: &[Contact], typed: &str, limit: usize) -> Vec<Strin
         .collect()
 }
 
-/// Where a new contact goes: the first address book that can be written to.
+/// Where a new contact goes: the address book chosen in Contacts ⚙
+/// (`contacts.book`) while it can be written, else the first that can.
 pub fn default_book() -> Option<Collection> {
-    writable_books().into_iter().next()
+    let chosen = crate::config::Config::load(&crate::config::default_path()).ok().and_then(|c| c.contacts.book).filter(|b| !b.trim().is_empty());
+    let books = writable_books();
+    chosen.and_then(|place| books.iter().find(|b| format!("{}/{}", b.account, b.id) == place).cloned()).or_else(|| books.into_iter().next())
 }
 
 /// The address books a contact can go into, in the order Contacts ⚙ lists
@@ -1355,14 +1358,20 @@ pub fn writable_books() -> Vec<Collection> {
 }
 
 /// The address book Sioul chooses first for a new card, by place
-/// ("account/id"), among `writable` (in their order): the one the list is
+/// ("account/id"), among `writable` (in their order): the one chosen in
+/// Contacts ⚙ (`chosen`, "New contacts go into"), while it can be written;
+/// else the one the list is
 /// filtered on when it shows one book alone (`shown`, the filter's books
 /// that exist) and it can be written; else the book of the last card made on
 /// this device (`last`), while it can be written; else the first. None when
 /// no book can be written. What it chooses counts until the person chooses
 /// another in the form, asked nothing more.
-pub fn book_for_new(writable: &[String], shown: &[String], last: &str) -> Option<String> {
+pub fn book_for_new(writable: &[String], shown: &[String], last: &str, chosen: &str) -> Option<String> {
     let takes = |place: &str| writable.iter().any(|w| w == place);
+    // The book chosen in Contacts ⚙ (`contacts.book`, 28 November 2026), while it can be written.
+    if !chosen.is_empty() && takes(chosen) {
+        return Some(chosen.to_string());
+    }
     if let [one] = shown
         && takes(one)
     {
@@ -1910,13 +1919,16 @@ mod tests {
     #[test]
     fn the_book_a_new_card_goes_into() {
         let writable = ["cloud/contacts".to_string(), "cloud/team".to_string(), "local/family".to_string()];
-        assert_eq!(book_for_new(&writable, &[], "").as_deref(), Some("cloud/contacts"), "the first");
-        assert_eq!(book_for_new(&writable, &[], "local/family").as_deref(), Some("local/family"), "the last one used");
-        assert_eq!(book_for_new(&writable, &["cloud/team".into()], "local/family").as_deref(), Some("cloud/team"), "the filter's, before the last");
-        assert_eq!(book_for_new(&writable, &["cloud/team".into(), "local/family".into()], "").as_deref(), Some("cloud/contacts"), "two books shown: neither");
-        assert_eq!(book_for_new(&writable, &["google/shared".into()], "local/family").as_deref(), Some("local/family"), "a book shown that cannot be written: the last");
-        assert_eq!(book_for_new(&writable, &[], "cloud/gone").as_deref(), Some("cloud/contacts"), "the last one gone: the first");
-        assert_eq!(book_for_new(&[], &["cloud/team".into()], "cloud/team"), None, "nothing to write into");
+        assert_eq!(book_for_new(&writable, &[], "", "").as_deref(), Some("cloud/contacts"), "the first");
+        assert_eq!(book_for_new(&writable, &[], "local/family", "").as_deref(), Some("local/family"), "the last one used");
+        assert_eq!(book_for_new(&writable, &["cloud/team".into()], "local/family", "").as_deref(), Some("cloud/team"), "the filter's, before the last");
+        assert_eq!(book_for_new(&writable, &["cloud/team".into(), "local/family".into()], "", "").as_deref(), Some("cloud/contacts"), "two books shown: neither");
+        assert_eq!(book_for_new(&writable, &["google/shared".into()], "local/family", "").as_deref(), Some("local/family"), "a book shown that cannot be written: the last");
+        assert_eq!(book_for_new(&writable, &[], "cloud/gone", "").as_deref(), Some("cloud/contacts"), "the last one gone: the first");
+        assert_eq!(book_for_new(&[], &["cloud/team".into()], "cloud/team", ""), None, "nothing to write into");
+        // Chosen in Contacts ⚙: that one first, while it can be written; else as before.
+        assert_eq!(book_for_new(&writable, &["cloud/team".into()], "local/family", "cloud/contacts").as_deref(), Some("cloud/contacts"), "the book chosen");
+        assert_eq!(book_for_new(&writable, &[], "local/family", "cloud/gone").as_deref(), Some("local/family"), "the book chosen gone: as before");
         let chosen: ContactEdit = serde_json::from_str(r#"{"name": "Ada Exemple", "book": "cloud/team"}"#).unwrap();
         assert_eq!(chosen.book.as_deref(), Some("cloud/team"));
         let older: ContactEdit = serde_json::from_str(r#"{"name": "Ada Exemple"}"#).unwrap();

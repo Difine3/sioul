@@ -426,14 +426,15 @@ fn write_contact(shared: &Shared, key: &str, edit: &str) -> Result<PathBuf, Stri
 }
 
 /// The address book a new card's form proposes, "account/id" ("" when none
-/// can be written): the one the list is filtered on when it is one, else
-/// the book of the last card made on this device, else the first
-/// (`contacts::book_for_new`).
+/// can be written): the one chosen in Contacts ⚙ ("New contacts go into"),
+/// else the one the list is filtered on when it is one, else the book of
+/// the last card made on this device, else the first (`contacts::book_for_new`).
 pub(crate) fn new_contact_book(shared: &Shared) -> String {
     let writable: Vec<String> = contacts::writable_books().iter().map(|b| format!("{}/{}", b.account, b.id)).collect();
     let existing: Vec<String> = vdir::collections(Kind::Contacts).iter().map(|b| format!("{}/{}", b.account, b.id)).collect();
     let shown: Vec<String> = shared.pim.lock().map(|state| state.filter.books.clone()).unwrap_or_default().into_iter().filter(|b| existing.contains(b)).collect();
-    contacts::book_for_new(&writable, &shown, &crate::work::contact_book(shared)).unwrap_or_default()
+    let chosen = load_config().contacts.book.unwrap_or_default();
+    contacts::book_for_new(&writable, &shown, &crate::work::contact_book(shared), &chosen).unwrap_or_default()
 }
 
 /// A contact's photo that its card names on the web, loaded because you
@@ -464,7 +465,7 @@ pub(crate) fn load_contact_photo(qt: &QtThread, shared: &Arc<Shared>, url: &str)
 pub(crate) fn books() -> String {
     let config = load_config();
     // A book its server refused to make is never offered: its cards would stay on this device alone (review V9).
-    let rows: Vec<serde_json::Value> = contacts::writable_books().into_iter().map(|c| serde_json::json!({ "id": format!("{}/{}", c.account, c.id), "name": c.label(&config, tr()) })).collect();
+    let rows: Vec<serde_json::Value> = contacts::writable_books().into_iter().map(|c| serde_json::json!({ "id": format!("{}/{}", c.account, c.id), "name": c.label(&config, tr()), "kept": c.kept(&config, tr()) })).collect();
     json(&rows)
 }
 
@@ -523,6 +524,8 @@ struct CalendarChoice {
     id: String,
     name: String,
     color: Option<String>,
+    /// Where it is kept: this device only, or a server (its icon, PlaceMark.qml).
+    kept: sioul_core::vdir::Kept,
 }
 
 /// The calendars an event can go into.
@@ -534,7 +537,7 @@ pub(crate) fn calendars() -> String {
     // the one chosen in Agenda ⚙ first.
     let default = agenda::default_calendar().map(|c| format!("{}/{}", c.account, c.id));
     writable.sort_by_key(|c| (default.as_deref() != Some(format!("{}/{}", c.account, c.id).as_str()), c.id == sioul_core::blocks::CALENDAR));
-    let choices: Vec<CalendarChoice> = writable.into_iter().map(|c| CalendarChoice { id: format!("{}/{}", c.account, c.id), name: c.label(&config, tr()), color: c.color }).collect();
+    let choices: Vec<CalendarChoice> = writable.into_iter().map(|c| CalendarChoice { id: format!("{}/{}", c.account, c.id), name: c.label(&config, tr()), kept: c.kept(&config, tr()), color: c.color }).collect();
     json(&choices)
 }
 

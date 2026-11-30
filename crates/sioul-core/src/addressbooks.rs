@@ -39,6 +39,9 @@ pub struct BookLine {
     pub name: String,
     /// Where it is kept: "example.org", "Google", "on this device alone".
     pub kept: String,
+    /// The same as its icon beside it: this device only, or a server, with
+    /// its words for a screen reader (`vdir::Kept`, 28 November 2026).
+    pub mark: vdir::Kept,
     pub count: usize,
     /// "42 contacts".
     pub counted: String,
@@ -112,6 +115,7 @@ pub fn line(collection: &Collection, config: &Config, tr: &Translator) -> BookLi
         account: collection.account.clone(),
         name: collection.name.clone(),
         kept: if local { tr.text("book-kept-here", None) } else { place },
+        mark: collection.kept(config, tr),
         count,
         counted: tr.text("book-count", Some(&args)),
         whose,

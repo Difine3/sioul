@@ -1840,6 +1840,7 @@ pub(crate) fn setting(group: &str, section: &str, on: bool) -> sioul_core::setti
         help: tr().text("set-home-card-details-help", None),
         value: sioul_core::config::SettingValue::Bool(on),
         choices: Vec::new(),
+        places: Vec::new(),
         rows: Vec::new(),
         min: 0.0,
         max: 0.0,

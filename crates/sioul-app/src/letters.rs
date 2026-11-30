@@ -654,7 +654,7 @@ pub(crate) fn make_task(qt: &QtThread, shared: &Arc<Shared>, id: &str) -> String
         let list = sioul_core::tasks::default_list().map(|l| format!("{}/{}", l.account, l.id));
         let uid = match list {
             Some(list) => crate::work::create_task(qt, shared, &edit, &list)?,
-            None => crate::work::local_task(qt, shared, &tr().text("papers-list", None), &edit)?,
+            None => crate::work::no_list()?,
         };
         letter.task = uid;
         Ok(String::new())

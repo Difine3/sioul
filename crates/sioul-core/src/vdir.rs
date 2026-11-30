@@ -87,10 +87,15 @@ impl Collection {
         if matches!(crate::capabilities::provider_of_collection(account, self), crate::capabilities::Provider::Google | crate::capabilities::Provider::GoogleTasks) {
             return "Google".into();
         }
-        let address = account.and_then(|a| a.url.clone().or_else(|| a.host.clone())).unwrap_or_default();
-        let host = crate::sites::host_of(&if address.contains("://") { address } else { format!("https://{address}") });
-        let domain = crate::sites::domain_of(&host);
-        if domain.is_empty() { self.account.clone() } else { domain }
+        account_domain(account, &self.account)
+    }
+
+    /// Where it is kept, for the icon beside it wherever a calendar, a list or
+    /// an address book is listed (28 November 2026): on this device only, or
+    /// on a server, with the words a screen reader says and a tip shows
+    /// ("On this device only", "On example.org").
+    pub fn kept(&self, config: &crate::config::Config, tr: &crate::i18n::Translator) -> Kept {
+        Kept::of(&self.place(config), tr)
     }
 
     /// Its name and where it lives: "Agenda · example.org", "Maison · on this computer only";
@@ -111,6 +116,50 @@ impl Collection {
     /// and among the task lists, and says so (`label`).
     pub fn takes_both(&self) -> bool {
         self.kind == Kind::Calendars && self.holds("VEVENT") && self.holds("VTODO")
+    }
+}
+
+/// An account's server's domain ("example.org"), its id when it says none.
+fn account_domain(account: Option<&crate::config::Account>, id: &str) -> String {
+    let address = account.and_then(|a| a.url.clone().or_else(|| a.host.clone())).unwrap_or_default();
+    let host = crate::sites::host_of(&if address.contains("://") { address } else { format!("https://{address}") });
+    let domain = crate::sites::domain_of(&host);
+    if domain.is_empty() { id.to_string() } else { domain }
+}
+
+/// Where a collection made on the account `id` would be kept ("local": this
+/// device), for the icon beside a choice that makes one (an extension's "A
+/// new calendar on …", 28 November 2026).
+pub fn kept_on_account(config: &crate::config::Config, id: &str, tr: &crate::i18n::Translator) -> Kept {
+    if id == LOCAL {
+        return Kept::of("", tr);
+    }
+    let account = config.account(id);
+    let place = if account.is_some_and(|a| a.auth.as_deref() == Some("google")) { "Google".to_string() } else { account_domain(account, id) };
+    Kept::of(&place, tr)
+}
+
+/// Where a calendar, a list or an address book is kept, as the window marks
+/// it (`Collection::kept`): an icon, and these words for screen readers and
+/// in its tip (PlaceMark.qml, PlainComboBox.qml's `whereKept`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize)]
+pub struct Kept {
+    /// On this device only; otherwise on a server.
+    pub here: bool,
+    /// "On this device only", "On example.org".
+    pub words: String,
+}
+
+impl Kept {
+    /// Where something is kept by its place in a word (`Collection::place`:
+    /// "" for this device, else its server's domain or "Google").
+    pub fn of(place: &str, tr: &crate::i18n::Translator) -> Kept {
+        if place.is_empty() {
+            return Kept { here: true, words: tr.text("collection-kept-here", None) };
+        }
+        let mut args = crate::i18n::args();
+        args.set("server", place.to_string());
+        Kept { here: false, words: tr.text("collection-kept-on", Some(&args)) }
     }
 }
 

@@ -1266,9 +1266,7 @@ pub fn event_to_task(s: &Session, args: &Args) -> Result<Answer, String> {
         None => tasks::default_list().ok_or_else(|| s.tr.text("task-no-list-yet", None))?,
     };
     let now = sioul_core::zone::now();
-    let name = s.tr.text("blocks-calendar", None);
-    let config = s.config.clone();
-    let place = move |task: &Task| sioul_core::blocks::calendar_of(&config, task, &name);
+    let place = |task: &Task| sioul_core::blocks::calendar_of(&s.config, task, &s.tr);
     let plan = appointments::event_to_task(&found.path, &list, &place, s.config.tasks.block_alarms, &now).map_err(|r| r.said(&s.tr))?;
     let mut before = before_of(&plan);
     let tied = naming(&loaded.tasks, &found.uid);

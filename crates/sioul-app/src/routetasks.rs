@@ -113,6 +113,9 @@ pub(crate) fn models(project: &str) -> String {
 struct Choice {
     id: String,
     title: String,
+    /// A list's: where it is kept, this device only or a server (its icon, PlaceMark.qml).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    kept: Option<sioul_core::vdir::Kept>,
 }
 
 /// A supply to choose, as `SupplyLines.qml` takes them.
@@ -171,7 +174,7 @@ pub(crate) fn form(project: &str, route: &str, key: &str) -> String {
     let config = load_config();
     let mut form = Form::default();
     if let Some(kept) = &kept {
-        form.projects = kept.projects.iter().filter(|p| p.status.as_deref() != Some("closed")).map(|p| Choice { id: p.id.clone(), title: p.title.clone() }).collect();
+        form.projects = kept.projects.iter().filter(|p| p.status.as_deref() != Some("closed")).map(|p| Choice { id: p.id.clone(), title: p.title.clone(), kept: None }).collect();
     }
     if !key.is_empty() {
         let Some(card) = sioul_core::maildir::read_one(Path::new(key)) else {
@@ -201,8 +204,8 @@ pub(crate) fn form(project: &str, route: &str, key: &str) -> String {
     if form.model.id.is_empty() {
         form.model.business_days = routetasks::BUSINESS_DAYS;
     }
-    form.lists = std::iter::once(Choice { id: String::new(), title: tr().text("routetasks-list-usual", None) })
-        .chain(sioul_core::tasks::lists().into_iter().filter(|c| !c.read_only).map(|c| Choice { id: format!("{}/{}", c.account, c.id), title: c.name }))
+    form.lists = std::iter::once(Choice { id: String::new(), title: tr().text("routetasks-list-usual", None), kept: None })
+        .chain(sioul_core::tasks::lists().into_iter().filter(|c| !c.read_only).map(|c| Choice { id: format!("{}/{}", c.account, c.id), kept: Some(c.kept(&config, tr())), title: c.name }))
         .collect();
     let supplies = config.records_root().and_then(|root| sioul_core::supplies::List::load(&root).ok()).unwrap_or_default();
     form.keeps = !supplies.supplies.is_empty();

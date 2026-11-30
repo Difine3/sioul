@@ -94,6 +94,13 @@ pub struct AgendaReply {
     /// door writes; this is only the default for that choice (Planity true,
     /// Skolengo false). Interface stays version 1 (additive).
     pub busy: bool,
+    /// What becomes of an event the service cancelled (`STATUS:CANCELLED`),
+    /// as the extension says of this agenda (`"cancelled": "remove"`, 28
+    /// November 2026): kept, said cancelled in its title (absent, as a Sioul
+    /// before wrote it: a salon's bookings keep their history), or taken out
+    /// of the calendar (a lesson that will not happen). Interface stays
+    /// version 1 (additive: a Sioul before keeps every cancelled event).
+    pub cancelled: Cancelled,
     /// The person each event is with, by the event's own UID (as the
     /// extension wrote it): a person of a set of contacts this same reply
     /// hands back, named on the event by `PERSON_LINE`. The door ties the
@@ -101,6 +108,18 @@ pub struct AgendaReply {
     /// person the reply's sets do not hold is tied to nobody. Interface stays
     /// version 1 (additive: a Sioul before it drops the line with every `X-` line).
     pub ties: BTreeMap<String, Tied>,
+}
+
+/// What the door does with an agenda's cancelled events (`AgendaReply::cancelled`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Cancelled {
+    /// Kept in the calendar, "Cancelled: …" in its title and `STATUS:CANCELLED`:
+    /// a record of what was booked (Planity's appointments).
+    #[default]
+    Keep,
+    /// Never written, and taken out of the calendar when it is there: what was
+    /// cancelled no longer is (a pupil's lesson: decided 26 November 2026).
+    Remove,
 }
 
 /// The person an event is with: the set and the person's own id in it, as
@@ -317,7 +336,9 @@ pub fn refresh_reply(text: &str) -> Result<RefreshReply, Nonsense> {
         }
         // The extension's suggestion, parsed leniently: anything but `true` reads false.
         let busy = agenda["busy"].as_bool().unwrap_or(false);
-        agendas.push((AgendaReply { id: id.to_string(), name, calendar, events, read, unread, busy, ties: BTreeMap::new() }, named));
+        // What becomes of its cancelled events, leniently too: anything but "remove" keeps them.
+        let cancelled = if agenda["cancelled"].as_str() == Some("remove") { Cancelled::Remove } else { Cancelled::Keep };
+        agendas.push((AgendaReply { id: id.to_string(), name, calendar, events, read, unread, busy, cancelled, ties: BTreeMap::new() }, named));
     }
     let contacts = contact_sets(reply.get("contacts"))?;
     // Each event's person, when a set of this reply holds them: with their name as the service writes it.

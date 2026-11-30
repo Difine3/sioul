@@ -672,6 +672,8 @@ ColumnLayout {
             PlainComboBox {
                 model: field.setting.kind === "choice" ? field.setting.choices.map(c => field.theme.plain(c.label)) : []
                 currentIndex: field.setting.kind === "choice" ? Math.max(0, field.setting.choices.findIndex(c => field.same(c.value, field.setting.value))) : -1
+                // Calendars, lists and address books: where each is kept, its icon beside it.
+                whereKept: field.setting.places || []
                 Accessible.name: field.setting.label
                 onActivated: index => field.save(field.setting.key, field.setting.choices[index].value, field.setting.value)
             }

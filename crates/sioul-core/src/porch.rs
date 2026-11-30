@@ -1363,8 +1363,7 @@ pub fn set_category(config: &crate::config::Config, name: &str, standing: Option
 /// them. A card without a UID gets its addresses and numbers written one by
 /// one instead.
 pub fn set_person(config: &crate::config::Config, uid: &str, addresses: &[String], numbers: &[String], standing: Option<Standing>) -> Result<(), String> {
-    let region = crate::reach::region(config);
-    let entries: Vec<String> = addresses.iter().filter_map(|a| Entry::read(a.trim().strip_prefix("mailto:").unwrap_or(a.trim()), region)).filter(|e| matches!(e, Entry::Address(_))).chain(numbers.iter().filter_map(|n| number_key(n, region)).filter(|k| !k.contains('*')).map(Entry::Number)).map(|e| e.line()).collect();
+    let entries = own_entries(config, addresses, numbers);
     let card = uid.trim();
     if card.is_empty() {
         for entry in &entries {
@@ -1383,6 +1382,53 @@ pub fn set_person(config: &crate::config::Config, uid: &str, addresses: &[String
         Some(standing) => set_standing(config, &line, standing),
         None => clear_standing(config, &line),
     }
+}
+
+/// The lists' lines of a person's own addresses and numbers, as
+/// `set_person` writes and clears them: each address, each number's key.
+fn own_entries(config: &crate::config::Config, addresses: &[String], numbers: &[String]) -> Vec<String> {
+    let region = crate::reach::region(config);
+    addresses.iter().filter_map(|a| Entry::read(a.trim().strip_prefix("mailto:").unwrap_or(a.trim()), region)).filter(|e| matches!(e, Entry::Address(_))).chain(numbers.iter().filter_map(|n| number_key(n, region)).filter(|k| !k.contains('*')).map(Entry::Number)).map(|e| e.line()).collect()
+}
+
+/// Every line `set_person` may write or clear for this person: their card's
+/// (`contact:<UID>`, when it has one) and their addresses' and numbers' own.
+pub fn person_entries(config: &crate::config::Config, uid: &str, addresses: &[String], numbers: &[String]) -> Vec<String> {
+    let mut entries = own_entries(config, addresses, numbers);
+    if !uid.trim().is_empty() {
+        entries.push(format!("{CONTACT}{}", uid.trim()));
+    }
+    entries
+}
+
+/// What the lists say of each of these lines now: the standing of the list
+/// that holds it, none when no list does. Taken before a change of standing,
+/// it is what `put_standings_back` writes again (the Undo of a block from a
+/// card, decided 26 November 2026). A line that is no entry is left out.
+pub fn standings_of(config: &crate::config::Config, entries: &[String]) -> Vec<(String, Option<Standing>)> {
+    let region = crate::reach::region(config);
+    entries
+        .iter()
+        .filter_map(|line| {
+            let entry = Entry::read(line, region)?;
+            let held = list_paths(config).into_iter().find(|(_, path)| {
+                let text = crate::files::read_to_string(path).unwrap_or_default();
+                text.lines().filter(|l| !l.trim().starts_with('#')).any(|l| Entry::read(l, region).is_some_and(|e| e.same(&entry)))
+            });
+            Some((line.clone(), held.map(|(standing, _)| standing)))
+        })
+        .collect()
+}
+
+/// Each line put back on the list it was on (`standings_of`), or on none.
+pub fn put_standings_back(config: &crate::config::Config, before: &[(String, Option<Standing>)]) -> Result<(), String> {
+    for (line, standing) in before {
+        match standing {
+            Some(standing) => set_standing(config, line, *standing)?,
+            None => clear_standing(config, line)?,
+        }
+    }
+    Ok(())
 }
 
 /// What the triage needs to know beyond the message.
@@ -3000,6 +3046,31 @@ mod tests {
         let senders = Senders { safe: list, ..Senders::default() };
         assert_eq!(senders.judge_number("+33 4 65 71 12 34").who, Who::Safe);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A block from a card put back as it was (decided 26 November 2026: one
+    /// click, Undo for ten seconds): what the lists said of the card and of
+    /// each of its addresses and numbers before (`standings_of`) is written
+    /// again (`put_standings_back`), an address that was Safe on its own
+    /// Safe again, the card off the blocked list.
+    #[test]
+    fn a_block_from_a_card_is_put_back_as_it_was() {
+        crate::config::stand_ins_only();
+        let config = crate::config::Config::default();
+        let (uid, address, number) = ("undo-card-7f3c", "undo-ann@example.org", "+33 1 99 00 00 31");
+        set_standing(&config, address, Standing::Safe).unwrap();
+        let entries = person_entries(&config, uid, &[address.to_string()], &[number.to_string()]);
+        assert_eq!(entries.len(), 3, "{entries:?}");
+        let before = standings_of(&config, &entries);
+        let said = |all: &[(String, Option<Standing>)], line: &str| all.iter().find(|(l, _)| l == line).map(|(_, s)| *s);
+        assert_eq!(said(&before, address), Some(Some(Standing::Safe)));
+        assert_eq!(said(&before, &format!("{CONTACT}{uid}")), Some(None));
+        set_person(&config, uid, &[address.to_string()], &[number.to_string()], Some(Standing::Blocked)).unwrap();
+        let blocked = standings_of(&config, &entries);
+        assert_eq!((said(&blocked, address), said(&blocked, &format!("{CONTACT}{uid}"))), (Some(None), Some(Some(Standing::Blocked))), "the card decides for all");
+        put_standings_back(&config, &before).unwrap();
+        assert_eq!(standings_of(&config, &entries), before, "as it was");
+        put_standings_back(&config, &before.iter().map(|(l, _)| (l.clone(), None)).collect::<Vec<_>>()).unwrap();
     }
 
     #[test]

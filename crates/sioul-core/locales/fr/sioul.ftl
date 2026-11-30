@@ -2308,6 +2308,7 @@ task-pinned-day = { $day }, { $from } – { $to }
 task-pinned-read-only = Son agenda est en lecture seule ici : déplacez-le dans l’application d’où il vient.
 task-pin-before-now = Une étape reçoit une heure à partir de maintenant.
 blocks-calendar = Tâches planifiées
+blocks-no-calendar = Aucun agenda ne peut prendre ce moment : choisissez où vont les créneaux dans les réglages des tâches, ou ajoutez un agenda dans Agenda ⚙.
 # Le temps que prennent les choses de ce genre, comparé à la première estimation, montré sur demande (ratio_line).
 task-ratio-ask = Combien de temps ça prend, d’habitude
 task-hard = Qu’est-ce qui rend cela difficile ?
@@ -2400,7 +2401,7 @@ task-waits-title = Attend
 task-waits-add = Attend… (le titre d’une tâche)
 task-waits-remove = Ne l’attend plus
 task-waits-gap = Puis attendre
-task-waits-gap-help = Pour la prochaine attente ajoutée : cette tâche attend ce temps-là une fois l’autre faite (« la réponse arrive sous deux semaines »). 0 : dès qu’elle est faite.
+task-waits-gap-help = Pour la prochaine attente ajoutée : cette tâche attend ce temps-là une fois l’autre faite (« la réponse arrive sous deux semaines », « deux mois de silence valent refus »). Les mois se comptent sur le calendrier. 0 : dès qu’elle est faite.
 task-waits-gap-days = { $n ->
     [one] jour
    *[other] jours
@@ -2408,6 +2409,10 @@ task-waits-gap-days = { $n ->
 task-waits-gap-weeks = { $n ->
     [one] semaine
    *[other] semaines
+}
+task-waits-gap-months = { $n ->
+    [one] mois
+   *[other] mois
 }
 task-waits-after-days = { $n ->
     [one] un jour après elle
@@ -2420,6 +2425,10 @@ task-waits-after-weeks = { $n ->
 task-waits-after-hours = { $n ->
     [one] une heure après elle
    *[other] { $countf } heures après elle
+}
+task-waits-after-months = { $n ->
+    [one] un mois après elle
+   *[other] { $count } mois après elle
 }
 task-frees-one = Libère : { $title }
 task-field-start = Peut commencer le
@@ -2551,7 +2560,7 @@ set-task-list = Les nouvelles tâches vont dans
 set-task-list-help = La liste où va une tâche tapée en une ligne.
 set-task-list-first = La première liste faite pour les tâches
 set-task-blocks = Les créneaux vont dans
-set-task-blocks-help = Où s’écrit une tâche fixée à une heure : un événement, que tout agenda montre, celui de votre téléphone aussi. « Tâches planifiées » est créé au premier besoin, sur le compte de la liste de la tâche, ou sur cet appareil.
+set-task-blocks-help = Où s’écrit une tâche fixée à une heure : un événement, que tout agenda montre, celui de votre téléphone aussi. « Tâches planifiées » est créé au premier besoin, sur le serveur de la liste de la tâche. Une liste sur Google le met dans l’agenda où vont les nouveaux événements. Une liste sur cet appareil seulement n’envoie jamais son moment vers un serveur que vous n’avez pas choisi ici : un agenda de cet appareil le prend, sinon le moment reste sur la tâche. Sioul n’ajoute jamais d’agenda sur cet appareil de lui-même.
 set-task-blocks-own = « Tâches planifiées », avec la liste de chaque tâche
 set-task-block-alarms = Une alarme dans chaque créneau
 set-task-block-alarms-help = Cinq minutes avant lui, pour les agendas de vos autres appareils ; dans les créneaux faits ou déplacés désormais. Sans elle, Sioul vous rappelle un créneau comme tout événement, et un téléphone ne vous le rappelle pas deux fois.
@@ -3573,6 +3582,9 @@ set-task-lists = Listes de tâches
 set-task-lists-help = Chaque liste qui ne contient que des tâches : les vôtres renommées ici et sur leur serveur à la prochaine synchronisation, ou supprimées une fois qu’une phrase a dit ce qui part, une copie datée gardée d’abord ; celles des autres, plus montrées.
 set-address-books = Carnets d’adresses
 set-address-books-help = Où vos contacts sont gardés, et avec qui chaque carnet est partagé. Qui peut vous joindre dépend des groupes d’un contact, jamais de son carnet d’adresses ; les groupes d’un carnet que quelqu’un d’autre peut modifier ne comptent qu’une fois que vous le dites sur sa ligne.
+set-contacts-book = Les nouveaux contacts vont dans
+set-contacts-book-help = Le carnet où va un nouveau contact ; le formulaire du contact peut en choisir un autre. Sioul n’ajoute jamais de carnet de lui-même : c’est vous qui le faites, ici.
+set-contacts-book-usual = Le carnet que montre la liste, sinon le dernier utilisé ici
 set-contacts-batches = Changements de nombreux contacts
 set-contacts-batches-help = Chacun peut être annulé en entier pendant trente jours : ce qui a changé depuis reste tel quel.
 set-contacts-more-group = Carte et numéros
@@ -3649,7 +3661,6 @@ health-unreadable = Vos médicaments n’ont pas pu être lus ici : leurs pris
 health-card-unread = Vos médicaments n’ont pas pu être lus ici : vérifiez avant d’en prendre un.
 health-last-known = Vos médicaments n’ont pas pu être lus ici : les prises montrées sont celles connues en dernier. Vérifiez avant d’en prendre une.
 health-not-written = Vos médicaments n’ont pas pu être lus ici : rien n’a été écrit par-dessus.
-health-list = Santé
 ui-health = Santé
 health-local = Vos médicaments, ordonnances et prises restent sur cet appareil. Les passages à la pharmacie et les renouvellements deviennent des tâches dans la liste choisie plus bas, pour que votre téléphone les ait : leur titre nomme le médicament.
 health-taken-at = Pris à { $time }
@@ -4049,7 +4060,8 @@ task-limited = Cette liste est sur Google Tasks : ce que Google ne garde pas e
 # GitHub, une fois demandé : tickets et pull requests en tâches.
 set-code-group = Code
 set-github = Tickets et pull requests GitHub en tâches
-set-github-help = Pour qui travaille sur GitHub : ce qui vous revient arrive dans une liste « GitHub » sur cet appareil, toutes les trente minutes, et les courriels de notification de GitHub y sont liés. Rien n’est écrit sur GitHub.
+set-github-help = Pour qui travaille sur GitHub : ce qui vous revient arrive dans une liste « GitHub » sur cet appareil, toutes les trente minutes, et les courriels de notification de GitHub y sont liés. L’activer crée cette liste ici ; Sioul ne crée de lui-même aucune autre liste sur cet appareil. Rien n’est écrit sur GitHub.
+github-no-list = La liste de GitHub n’est pas sur cet appareil : désactivez puis réactivez GitHub dans les réglages des tâches pour la créer ici.
 set-github-token = Jeton GitHub
 set-github-token-help = Un jeton à droits fins qui lit les tickets et les pull requests, rien de plus, gardé dans le trousseau du système. « Créer un jeton sur GitHub » ouvre la page de GitHub avec ses droits remplis : choisissez les dépôts (tous les vôtres, ou certains), créez-le, et collez-le ici.
 set-github-token-kept = Un jeton est gardé.
@@ -5009,7 +5021,6 @@ papers-no-title = Un nom, s’il vous plaît : « Passeport », « Quitt
 papers-bad-date = « { $date } » ne se lit pas comme une date.
 papers-no-file = { $path } est introuvable.
 papers-gone = Ce papier n’est plus dans le portefeuille.
-papers-list = Papiers
 paper-valid = valable jusqu’au { $date }
 paper-renew = valable jusqu’au { $date } : le moment de le renouveler
 paper-ended = fini le { $date }
@@ -5129,6 +5140,7 @@ day-now = maintenant
 # Déplacer en faisant glisser : la frise de la page Santé, le jour et la semaine de l’agenda, la journée des Tâches.
 drag-done = { $what } : { $time }.
 drag-done-plain = C’est fait.
+task-time-kept-here = { $what } : { $time }, gardé sur la tâche, sur cet appareil seulement : sa liste reste hors de vos serveurs, et aucun agenda d’ici ne prend son moment.
 drag-need-today = { $what } passe à { $time } aujourd’hui.
 drag-need-day = { $what } passe à { $time }, { $day }.
 drag-bed-moved = Coucher à { $time }.
@@ -5527,6 +5539,9 @@ holder-previous-week = Semaine précédente
 holder-next-week = Semaine suivante
 holder-nothing-this-week = Rien pour les enfants cette semaine.
 agenda-titles = Montrer ce que disent ses événements
+agenda-plan = Votre plan
+agenda-in-plan = Ses tâches dans votre plan
+agenda-in-plan-help = Décoché, ses tâches restent sur la page Tâches, et ne prennent aucun temps dans votre plan, Maintenant, le Jour ni la Semaine, quelles que soient vos heures.
 agendas-set-now = maintenant
 agendas-set-forget = Oublier « { $name } »
 agendas-set-save = Garder ces agendas comme un ensemble…
@@ -6268,6 +6283,8 @@ folder-new-button = Nouveau dossier
 folder-new-title = Nouveau dossier dans { $account }
 folder-new-make = Le créer
 collection-here = sur cet appareil seulement
+collection-kept-here = Sur cet appareil seulement
+collection-kept-on = Sur { $server }
 health-move = Un moment pour bouger
 health-move-body = Levez-vous, étirez-vous, regardez au loin une minute.
 site-presets = Sites courants
@@ -10883,7 +10900,6 @@ supplies-moves-unreadable = Les mouvements de stocks de cet appareil n’ont pas
 supplies-name-needed = Un article a besoin d’un nom.
 supplies-gone = Cet article n’est plus là : { $what }
 supplies-number-unreadable = « { $what } » n’est pas un nombre.
-supplies-list-name = Stocks
 supplies-resupply-title = Réapprovisionner : { $name }
 supplies-resupply-made = « { $title } » est dans { $list }.
 set-supplies-list = Les tâches pour réapprovisionner vont dans

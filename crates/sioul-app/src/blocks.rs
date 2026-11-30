@@ -22,7 +22,7 @@ use crate::backend::{QtThread, Shared, load_config, say, tr};
 use crate::{mail, pim, work};
 use jiff::{Timestamp, Zoned};
 use sioul_core::agenda::Occurrence;
-use sioul_core::blocks::{self, Blocks, Closing, Fix, Pin, Place};
+use sioul_core::blocks::{self, Blocks, Closing, Fix, Pin};
 use sioul_core::tasks::Task;
 use sioul_core::vdir::{self, Collection, Kind};
 use std::collections::BTreeSet;
@@ -132,16 +132,11 @@ fn when(start: i64, end: i64) -> String {
 }
 
 /// The calendar a task's blocks go into, made when it is the calendar for
-/// blocks and not there yet (`blocks::place_for`).
+/// blocks on a server and not there yet (`blocks::calendar_of`); never one
+/// made on this device by itself: the calendar new events go into, else
+/// none, said.
 pub(crate) fn calendar_for(task: &Task) -> Result<Collection, String> {
-    let config = load_config();
-    let chosen = config.tasks.blocks.clone().unwrap_or_default();
-    let account = task.list_id.split('/').next().unwrap_or("").to_string();
-    let makes = sioul_core::capabilities::makes_collections(sioul_core::capabilities::provider_of(config.account(&account)));
-    match blocks::place_for(&chosen, &account, &vdir::collections(Kind::Calendars), makes) {
-        Place::Found(calendar) => Ok(calendar),
-        Place::Make(account) => blocks::make_calendar(&account, &tr().text("blocks-calendar", None)),
-    }
+    blocks::calendar_of(&load_config(), task, tr())
 }
 
 /// A new block for `task`, `start` to `end`: written, its account told; its file and its UID.
@@ -228,6 +223,11 @@ pub(crate) fn pin(qt: &QtThread, shared: &Arc<Shared>, uid: &str, at: &str, minu
     }
     .max(blocks::SHORTEST);
     let end = start + i64::from(minutes) * 60;
+    // A task of a list kept on this device that no calendar of its own can take (review R3):
+    // its time kept on the task itself, never sent to a server's calendar, no calendar made.
+    if current.is_none() && blocks::kept_here(&task) && matches!(blocks::place_of(&load_config(), &task), blocks::Place::Nowhere) {
+        return given_here(qt, shared, &task, start, end, &now);
+    }
     let mut written = Vec::new();
     let block_uid = match &current {
         Some(pin) => {
@@ -264,6 +264,33 @@ pub(crate) fn pin(qt: &QtThread, shared: &Arc<Shared>, uid: &str, at: &str, minu
         written.push(Written { path: task_path, before: Some(before), after: Some(text) });
     }
     let line = say("drag-done", &[("what", task.title.clone()), ("time", when(start, end))]);
+    mail::offer_back(qt, shared, line, move |qt, shared| {
+        let problem = put_back(shared, &written);
+        work::show_work(qt, shared);
+        pim::show_pim(qt, shared);
+        problem
+    });
+    work::show_work(qt, shared);
+    pim::show_pim(qt, shared);
+    String::new()
+}
+
+/// A task's time kept on the task itself (`blocks::given_at`): its list is
+/// kept on this device and no calendar there takes its block (review R3).
+/// The day lays it at that time, that day; "Undo" for ten seconds puts the
+/// task back as it was. Returns what went wrong, else "".
+fn given_here(qt: &QtThread, shared: &Arc<Shared>, task: &Task, start: i64, end: i64, now: &Zoned) -> String {
+    let path = PathBuf::from(&task.key);
+    let Ok(before) = crate::files::read_to_string(&path) else { return tr().text("agenda-gone", None) };
+    let text = match blocks::given_at(&before, start, now) {
+        Ok(text) => text,
+        Err(e) => return e,
+    };
+    if let Err(e) = write(shared, &path, &text) {
+        return e;
+    }
+    let written = vec![Written { path, before: Some(before), after: Some(text) }];
+    let line = say("task-time-kept-here", &[("what", task.title.clone()), ("time", when(start, end))]);
     mail::offer_back(qt, shared, line, move |qt, shared| {
         let problem = put_back(shared, &written);
         work::show_work(qt, shared);

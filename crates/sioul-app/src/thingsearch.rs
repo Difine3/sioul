@@ -50,6 +50,8 @@ struct Place {
     label: String,
     tasks: bool,
     events: bool,
+    /// Where it is kept: this device only, or a server (its icon, PlaceMark.qml).
+    kept: sioul_core::vdir::Kept,
 }
 
 #[derive(Serialize)]
@@ -114,7 +116,7 @@ fn places(config: &sioul_core::config::Config) -> Vec<Place> {
         }
         let (tasks, events) = (c.holds("VTODO"), c.holds("VEVENT"));
         if tasks || events {
-            out.push(Place { id, label: c.label(config, tr()), tasks, events });
+            out.push(Place { id, label: c.label(config, tr()), kept: c.kept(config, tr()), tasks, events });
         }
     }
     out

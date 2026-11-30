@@ -69,7 +69,7 @@
 
 use crate::agenda::Occurrence;
 use crate::areas::{Area, TaskAreas, Time, Week, in_view};
-use crate::tasks::{Status, Task};
+use crate::tasks::{Gap, Status, Task};
 use crate::window::AdminWindow;
 use jiff::civil::Date;
 use jiff::tz::TimeZone;
@@ -263,6 +263,10 @@ pub struct Settings {
     /// The events there are, by UID (`pairs::appointments_of`): what a task
     /// that prepares one waits for. None: unknown, nothing waits for a date.
     pub appointments: Option<BTreeMap<String, crate::pairs::Appointment>>,
+    /// The lists whose tasks you keep out of your plan, by place
+    /// (`agendas::out_of_plan`, review R7): none of their tasks is laid or
+    /// proposed; the Tasks page still lists them, each in its column.
+    pub out_of_plan: BTreeSet<String>,
 }
 
 impl Default for Settings {
@@ -309,6 +313,7 @@ impl Settings {
             pins: BTreeMap::new(),
             records: BTreeMap::new(),
             appointments: None,
+            out_of_plan: BTreeSet::new(),
         }
     }
 
@@ -537,6 +542,8 @@ pub fn settings_from(inputs: Inputs) -> Settings {
     settings.cards = situation.offices.cards.clone();
     settings.holidays = situation.offices.holidays.clone();
     settings.appointments = appointments;
+    // The lists you keep out of your plan (review R7): your word, whatever your hours.
+    settings.out_of_plan = crate::agendas::out_of_plan(config);
     settings
 }
 
@@ -703,10 +710,6 @@ fn add_days(date: Date, days: i64) -> Date {
     Span::new().try_days(days).ok().and_then(|span| date.checked_add(span).ok()).unwrap_or(date)
 }
 
-/// Whole days of a gap: "P14D" waits fourteen days; less than a day, none.
-fn gap_days(minutes: i64) -> i64 {
-    minutes / 1440
-}
 
 /// A day as a number, to rank by.
 fn day_number(date: Date) -> i64 {
@@ -715,8 +718,8 @@ fn day_number(date: Date) -> i64 {
 
 /// The ties between tasks, by index: who waits for whom, and who is a step of whom.
 struct Graph {
-    /// predecessor → (successor, gap in minutes): dependencies only.
-    after: Vec<Vec<(usize, i64)>>,
+    /// predecessor → (successor, its wait): dependencies only.
+    after: Vec<Vec<(usize, Gap)>>,
     /// The bigger task of each.
     parent: Vec<Option<usize>>,
     children: Vec<Vec<usize>>,
@@ -726,7 +729,7 @@ impl Graph {
     fn new(tasks: &[&Task], index: &BTreeMap<&str, usize>) -> Graph {
         let n = tasks.len();
         let mut graph = Graph { after: vec![Vec::new(); n], parent: vec![None; n], children: vec![Vec::new(); n] };
-        let edge = |from: usize, to: usize, gap: i64, graph: &mut Graph| {
+        let edge = |from: usize, to: usize, gap: Gap, graph: &mut Graph| {
             if from != to && !graph.after[from].iter().any(|(t, _)| *t == to) {
                 graph.after[from].push((to, gap));
             }
@@ -736,9 +739,9 @@ impl Graph {
                 let Some(&other) = index.get(relation.uid.as_str()) else { continue };
                 match relation.kind.as_str() {
                     // In the one that waits.
-                    "DEPENDS-ON" => edge(other, i, relation.gap, &mut graph),
+                    "DEPENDS-ON" => edge(other, i, relation.wait(), &mut graph),
                     // In the one that comes first (RFC 9253 §4).
-                    "FINISHTOSTART" | "NEXT" => edge(i, other, relation.gap, &mut graph),
+                    "FINISHTOSTART" | "NEXT" => edge(i, other, relation.wait(), &mut graph),
                     "PARENT" if graph.parent[i].is_none() && other != i => graph.parent[i] = Some(other),
                     "CHILD" if graph.parent[other].is_none() && other != i => graph.parent[other] = Some(i),
                     _ => {}
@@ -776,7 +779,7 @@ impl Graph {
     }
 
     /// What a task waits for: its own predecessors and those of its bigger tasks.
-    fn predecessors(&self, i: usize) -> Vec<(usize, i64)> {
+    fn predecessors(&self, i: usize) -> Vec<(usize, Gap)> {
         let mut out = Vec::new();
         for holder in std::iter::once(i).chain(self.ancestors(i)) {
             for (from, list) in self.after.iter().enumerate() {
@@ -875,7 +878,8 @@ pub fn plan(tasks: &[Task], today: Date, settings: &Settings, spent: &BTreeMap<S
     let n = tasks.len();
     let graph = Graph::new(&tasks, &index);
     // A child's task someone else takes, or nobody yet, is not yours to plan (`holders::mark_tasks`).
-    let open: Vec<bool> = tasks.iter().map(|t| t.status.is_open() && !t.elsewhere).collect();
+    // Nor a task of a list you keep out of your plan (review R7): it keeps its column, for the Tasks page.
+    let open: Vec<bool> = tasks.iter().map(|t| t.status.is_open() && !t.elsewhere && !settings.out_of_plan.contains(&t.list_id)).collect();
     let open_steps: Vec<usize> = (0..n).map(|i| graph.children[i].iter().filter(|&&c| open[c]).count()).collect();
     let optional: Vec<bool> = (0..n).map(|i| is_optional(tasks[i]) || graph.ancestors(i).iter().any(|&a| is_optional(tasks[a]))).collect();
     // The appointment each task prepares, when the plan knows the events (`pairs`): here, with its
@@ -891,7 +895,7 @@ pub fn plan(tasks: &[Task], today: Date, settings: &Settings, spent: &BTreeMap<S
     };
     let appointment: Vec<Option<Option<Option<Date>>>> = (0..n).map(|i| std::iter::once(i).chain(graph.ancestors(i)).find_map(appointment_of)).collect();
     let parked: Vec<bool> = appointment.iter().map(|a| matches!(a, Some(None))).collect();
-    let preds: Vec<Vec<(usize, i64)>> = (0..n).map(|i| graph.predecessors(i)).collect();
+    let preds: Vec<Vec<(usize, Gap)>> = (0..n).map(|i| graph.predecessors(i)).collect();
 
     // The order's ties, among open tasks: what each waits for, and a step before its bigger task.
     let mut order_edges: Vec<Vec<usize>> = vec![Vec::new(); n];
@@ -970,7 +974,8 @@ pub fn plan(tasks: &[Task], today: Date, settings: &Settings, spent: &BTreeMap<S
                 if tasks[p].status == Status::Completed
                     && let Some(done) = done_on
                 {
-                    let free = add_days(done, gap_days(gap));
+                    // Whole days ("P14D" waits fourteen; less than a day, none), or calendar months.
+                    let free = gap.after(done);
                     if free > today && day.is_none_or(|d| free > d) {
                         day = Some(free);
                     }
@@ -994,9 +999,9 @@ pub fn plan(tasks: &[Task], today: Date, settings: &Settings, spent: &BTreeMap<S
     for &i in topological.iter().rev() {
         let mut finish = due_by[i];
         for &s in &order_edges[i] {
-            let gap = preds[s].iter().find(|(p, _)| *p == i).map_or(0, |(_, g)| gap_days(*g));
+            let gap = preds[s].iter().find(|(p, _)| *p == i).map_or(Gap::default(), |(_, g)| *g);
             if let Some(start) = latest[s] {
-                let bound = add_days(start, -gap);
+                let bound = gap.before(start);
                 finish = Some(finish.map_or(bound, |f| f.min(bound)));
             }
         }
@@ -1183,7 +1188,7 @@ pub fn plan(tasks: &[Task], today: Date, settings: &Settings, spent: &BTreeMap<S
             let mut earliest = not_before[i].unwrap_or(today).max(today);
             for &(p, gap) in &preds[i] {
                 if let Some(end) = out.finish[p] {
-                    earliest = earliest.max(add_days(end, gap_days(gap)));
+                    earliest = earliest.max(gap.after(end));
                 }
             }
             // Pinned (laid above): a bigger task spans its block and its steps; what its block does not hold of
@@ -1576,10 +1581,10 @@ mod tests {
         let task = |uid: &str| Task { uid: uid.into(), title: uid.into(), estimate: 15, ..Task::default() };
         // A request with two steps: one free, one waiting for a certificate, which waits for a call.
         let call = Task { due: "2026-10-20".into(), ..task("call") };
-        let arrives = Task { relations: vec![Relation { kind: "DEPENDS-ON".into(), uid: "call".into(), gap: 0 }], ..task("arrives") };
+        let arrives = Task { relations: vec![Relation { kind: "DEPENDS-ON".into(), uid: "call".into(), gap: 0, months: 0 }], ..task("arrives") };
         let request = Task { due: "2026-10-30".into(), ..task("request") };
-        let form = Task { relations: vec![Relation { kind: "PARENT".into(), uid: "request".into(), gap: 0 }], ..task("form") };
-        let send = Task { relations: vec![Relation { kind: "PARENT".into(), uid: "request".into(), gap: 0 }, Relation { kind: "DEPENDS-ON".into(), uid: "arrives".into(), gap: 0 }], ..task("send") };
+        let form = Task { relations: vec![Relation { kind: "PARENT".into(), uid: "request".into(), gap: 0, months: 0 }], ..task("form") };
+        let send = Task { relations: vec![Relation { kind: "PARENT".into(), uid: "request".into(), gap: 0, months: 0 }, Relation { kind: "DEPENDS-ON".into(), uid: "arrives".into(), gap: 0, months: 0 }], ..task("send") };
         // Something else entirely.
         let shelf = task("shelf");
         let tasks = vec![call, arrives, request, form, send, shelf];
@@ -1602,7 +1607,7 @@ mod tests {
     }
 
     fn waits(mut t: Task, on: &str) -> Task {
-        t.relations.push(Relation { kind: "DEPENDS-ON".into(), uid: on.into(), gap: 0 });
+        t.relations.push(Relation { kind: "DEPENDS-ON".into(), uid: on.into(), gap: 0, months: 0 });
         t
     }
 
@@ -1651,7 +1656,7 @@ mod tests {
         letter.status = Status::Completed;
         letter.completed = Some(day("2026-10-01").to_zoned(jiff::tz::TimeZone::system()).unwrap().timestamp().as_second());
         let mut answer = task("answer", 15);
-        answer.relations.push(Relation { kind: "DEPENDS-ON".into(), uid: "letter".into(), gap: 14 * 1440 });
+        answer.relations.push(Relation { kind: "DEPENDS-ON".into(), uid: "letter".into(), gap: 14 * 1440, months: 0 });
         let mut late = task("late", 45);
         late.due = "2026-10-05".into();
         let tasks = vec![task("one", 45), waits(task("two", 30), "one"), letter, answer, late];
@@ -1668,6 +1673,40 @@ mod tests {
         assert_eq!((plan.items["answer"].column, days("answer").0), (Column::Waiting, "2026-10-15".to_string()));
     }
 
+    /// A list you keep out of your plan (review R7, decision 25): none of its
+    /// tasks is laid nor proposed, each keeps its column for the Tasks page;
+    /// the other lists' tasks are planned as before.
+    #[test]
+    fn a_list_kept_out_of_the_plan_lays_nothing() {
+        let issue = Task { list_id: "local/github".into(), ..task("issue", 30) };
+        let letter = Task { list_id: "cloud/plan".into(), ..task("letter", 30) };
+        let mut settings = Settings::flat([60, 60, 60, 60, 60, 0, 0]);
+        let both = plan(&[issue.clone(), letter.clone()], today(), &settings, &BTreeMap::new(), &BTreeSet::new());
+        assert!(both.items["issue"].start.is_some() && both.ready.contains(&"issue".to_string()), "in the plan by default");
+        settings.out_of_plan.insert("local/github".into());
+        let kept = plan(&[issue, letter], today(), &settings, &BTreeMap::new(), &BTreeSet::new());
+        assert_eq!((kept.items["issue"].start, kept.items["issue"].column), (None, Column::Ready), "out of the plan, in its column");
+        assert!(!kept.ready.contains(&"issue".to_string()) && kept.items["letter"].start.is_some() && kept.ready.contains(&"letter".to_string()));
+    }
+
+    /// A wait in calendar months (28 November 2026): two months after the
+    /// letter went on 1 October, not before 1 December, whatever the days of
+    /// the months between; an older reader's 62 days would say 2 December.
+    #[test]
+    fn a_wait_in_months_counts_the_calendar() {
+        let mut letter = task("letter", 15);
+        letter.status = Status::Completed;
+        letter.completed = Some(day("2026-10-01").to_zoned(jiff::tz::TimeZone::system()).unwrap().timestamp().as_second());
+        let mut answer = task("answer", 15);
+        answer.relations.push(Relation { kind: "DEPENDS-ON".into(), uid: "letter".into(), gap: 62 * 1440, months: 2 });
+        let planned = plan(&[letter.clone(), answer], today(), &Settings::flat([60, 60, 60, 60, 60, 0, 0]), &BTreeMap::new(), &BTreeSet::new());
+        assert_eq!(planned.items["answer"].not_before, Some(day("2026-12-01")));
+        let mut older = task("answer", 15);
+        older.relations.push(Relation { kind: "DEPENDS-ON".into(), uid: "letter".into(), gap: 62 * 1440, months: 0 });
+        let read_as_days = plan(&[letter, older], today(), &Settings::flat([60, 60, 60, 60, 60, 0, 0]), &BTreeMap::new(), &BTreeSet::new());
+        assert_eq!(read_as_days.items["answer"].not_before, Some(day("2026-12-02")), "never before the months");
+    }
+
     #[test]
     fn optional_tasks_are_never_proposed() {
         let mut music = task("music", 30);
@@ -1675,7 +1714,7 @@ mod tests {
         let mut parked = task("parked", 15);
         parked.categories = vec!["someday".into()];
         let mut step = task("parked-step", 5);
-        step.relations.push(Relation { kind: "PARENT".into(), uid: "parked".into(), gap: 0 });
+        step.relations.push(Relation { kind: "PARENT".into(), uid: "parked".into(), gap: 0, months: 0 });
         let tasks = vec![music, parked, step, task("letter", 15)];
         let plan = plan(&tasks, today(), &Settings::default(), &BTreeMap::new(), &BTreeSet::new());
         assert_eq!(plan.ready, vec!["letter"]);
@@ -1686,9 +1725,9 @@ mod tests {
     #[test]
     fn steps_of_a_bigger_task() {
         let mut step_one = task("step-one", 20);
-        step_one.relations.push(Relation { kind: "PARENT".into(), uid: "big".into(), gap: 0 });
+        step_one.relations.push(Relation { kind: "PARENT".into(), uid: "big".into(), gap: 0, months: 0 });
         let mut step_two = waits(task("step-two", 20), "step-one");
-        step_two.relations.push(Relation { kind: "PARENT".into(), uid: "big".into(), gap: 0 });
+        step_two.relations.push(Relation { kind: "PARENT".into(), uid: "big".into(), gap: 0, months: 0 });
         let big = waits(task("big", 0), "papers");
         let tasks = vec![big, step_one, step_two, task("papers", 10), waits(task("then", 10), "big")];
         let plan = plan(&tasks, today(), &Settings::default(), &BTreeMap::new(), &BTreeSet::new());
@@ -1702,7 +1741,7 @@ mod tests {
     }
     /// A step of "doctor", at its place in the sequence, without an estimate.
     fn step_of(uid: &str, place: i64) -> Task {
-        Task { uid: uid.into(), title: uid.into(), relations: vec![Relation { kind: "PARENT".into(), uid: "doctor".into(), gap: 0 }], sort_order: Some(place), ..Task::default() }
+        Task { uid: uid.into(), title: uid.into(), relations: vec![Relation { kind: "PARENT".into(), uid: "doctor".into(), gap: 0, months: 0 }], sort_order: Some(place), ..Task::default() }
     }
 
     fn doctor_visit() -> Vec<Task> {
@@ -1785,7 +1824,7 @@ mod tests {
         assert_eq!(flags, [(true, true), (true, false), (false, false), (false, false)]);
         assert_eq!(planned.days[&today()].iter().find(|(u, _)| u == "d").map(|(_, m)| *m), Some(SHORTEST));
         // Steps of two bigger tasks never make one run.
-        let other = Task { relations: vec![Relation { kind: "PARENT".into(), uid: "other".into(), gap: 0 }], ..step_of("x", 2) };
+        let other = Task { relations: vec![Relation { kind: "PARENT".into(), uid: "other".into(), gap: 0, months: 0 }], ..step_of("x", 2) };
         let tasks = vec![task("doctor", 0), task("other", 0), step_of("a", 1), other];
         let planned = plan(&tasks, today(), &Settings::flat([480; 7]), &BTreeMap::new(), &BTreeSet::new());
         assert!(!planned.items["a"].run_next && !planned.items["x"].run_next);
@@ -1885,7 +1924,7 @@ mod tests {
         assert_eq!((planned.items["book-transport"].not_before, planned.items["book-transport"].column), (None, Column::Ready));
         // Check of 96b3cd8, item 8: the nearest date of its own up the chain decides. A dateless
         // step of a step due the 6th is free now; a step due after the appointment waits for its day.
-        let sub_step = |uid: &str, of: &str| Task { relations: vec![Relation { kind: "PARENT".into(), uid: of.into(), gap: 0 }], ..task(uid, 0) };
+        let sub_step = |uid: &str, of: &str| Task { relations: vec![Relation { kind: "PARENT".into(), uid: of.into(), gap: 0, months: 0 }], ..task(uid, 0) };
         let mut chain = tasks.clone();
         chain.extend([Task { due: "2026-10-06".into(), ..step_of("papers", 5) }, sub_step("copy-papers", "papers"), Task { due: "2026-10-12".into(), ..step_of("thank-you", 6) }, sub_step("write-it", "thank-you")]);
         let planned = plan(&chain, today(), &on("2026-10-08", false), &BTreeMap::new(), &none);
@@ -1910,8 +1949,8 @@ mod tests {
     #[test]
     fn steps_of_each_other_with_a_sequence_are_still_planned() {
         // A file from elsewhere: two tasks steps of each other, each with a place.
-        let a = Task { relations: vec![Relation { kind: "PARENT".into(), uid: "b".into(), gap: 0 }], sort_order: Some(1), ..task("a", 10) };
-        let b = Task { relations: vec![Relation { kind: "PARENT".into(), uid: "a".into(), gap: 0 }], sort_order: Some(2), ..task("b", 10) };
+        let a = Task { relations: vec![Relation { kind: "PARENT".into(), uid: "b".into(), gap: 0, months: 0 }], sort_order: Some(1), ..task("a", 10) };
+        let b = Task { relations: vec![Relation { kind: "PARENT".into(), uid: "a".into(), gap: 0, months: 0 }], sort_order: Some(2), ..task("b", 10) };
         let planned = plan(&[a, b], today(), &Settings::default(), &BTreeMap::new(), &BTreeSet::new());
         assert_eq!(planned.order.len(), 2, "{:?}", planned.order);
         assert!(planned.next.is_some());
@@ -1923,13 +1962,13 @@ mod tests {
         let task = |uid: &str, estimate: u32, due: &str| Task { uid: uid.into(), title: uid.into(), estimate, due: due.into(), ..Task::default() };
         // Asked for Wednesday: a form (1 h) that waits for a scan (30 min), and two steps of a letter (20 min each, the letter's own time not counted).
         let mut form = task("form", 60, "2026-10-07");
-        form.relations = vec![Relation { kind: "DEPENDS-ON".into(), uid: "scan".into(), gap: 0 }];
+        form.relations = vec![Relation { kind: "DEPENDS-ON".into(), uid: "scan".into(), gap: 0, months: 0 }];
         let scan = task("scan", 30, "");
         let letter = task("letter", 90, "2026-10-06");
         let mut step_a = task("a", 20, "");
-        step_a.relations = vec![Relation { kind: "PARENT".into(), uid: "letter".into(), gap: 0 }];
+        step_a.relations = vec![Relation { kind: "PARENT".into(), uid: "letter".into(), gap: 0, months: 0 }];
         let mut step_b = task("b", 20, "");
-        step_b.relations = vec![Relation { kind: "PARENT".into(), uid: "letter".into(), gap: 0 }];
+        step_b.relations = vec![Relation { kind: "PARENT".into(), uid: "letter".into(), gap: 0, months: 0 }];
         // Asked later, and a joy: neither counts.
         let later = task("later", 120, "2026-10-20");
         let mut joy = task("joy", 60, "2026-10-06");
@@ -2285,7 +2324,7 @@ mod tests {
         let mut sent = task("sent", 15);
         sent.status = Status::Completed;
         sent.completed = Some(now.timestamp().as_second());
-        let answer = Task { relations: vec![Relation { kind: "DEPENDS-ON".into(), uid: "sent".into(), gap: i64::MAX / 2 }], ..task("answer", 15) };
+        let answer = Task { relations: vec![Relation { kind: "DEPENDS-ON".into(), uid: "sent".into(), gap: i64::MAX / 2, months: 0 }], ..task("answer", 15) };
         let huge = Task { due: "2026-10-30".into(), ..task("huge", u32::MAX) };
         let made = plan(&[sent, answer, huge], now.date(), &Settings::flat([1, 1, 1, 1, 1, 0, 0]), &BTreeMap::new(), &BTreeSet::new());
         assert!(made.items["answer"].start.is_some() && made.items["huge"].latest_start.is_some());

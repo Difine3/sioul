@@ -1128,7 +1128,7 @@ Item {
                                 projects: page.shown ? page.shown.projects.map(p => ({ id: p.id, label: p.title })) : []
                                 kinds: page.shown ? page.shown.kinds : []
                                 categories: page.shown ? page.shown.categories : []
-                                lists: page.shown ? page.shown.lists.filter(l => l.tasks).map(l => ({ id: l.id, label: l.name, tasks: true, events: false })) : []
+                                lists: page.shown ? page.shown.lists.filter(l => l.tasks).map(l => ({ id: l.id, label: l.name, tasks: true, events: false, kept: l.kept || null })) : []
                                 onCleared: page.stopChoosing()
                             }
                             // A task added, changed, done or deleted: the list keeps its place (ListPlace.qml),

@@ -684,6 +684,20 @@ impl FilterNow {
     /// The filter as the full lists show it (`full`): each agenda on unless
     /// your word leaves it out, whatever the hours; else as `shown`.
     pub(crate) fn shown_as(&self, tasks: bool, full: bool) -> FilterShown {
+        self.shown_where(tasks, full, &|a| if tasks { a.tasks } else { a.events })
+    }
+
+    /// The Agenda's filter where the plan's steps are drawn (the Day, the
+    /// Week, What comes): the agendas that take events and the lists that
+    /// take tasks, so that a list unticked takes its steps off (28 November
+    /// 2026); else as `shown_as` for the Agenda.
+    pub(crate) fn shown_with_lists(&self, full: bool) -> FilterShown {
+        // A list you keep out of your plan draws no step here: not listed (review R7).
+        self.shown_where(false, full, &|a| a.events || (a.tasks && a.in_plan))
+    }
+
+    /// The filter of the agendas `listed` keeps; `tasks`: the Tasks page's.
+    fn shown_where(&self, tasks: bool, full: bool, listed: &dyn Fn(&sioul_core::agendas::Agenda) -> bool) -> FilterShown {
         use sioul_core::agendas::{Whose, default_on, shown};
         // The Agenda's full views (`!tasks`) show a set chosen by its button alone; the Tasks page's, your turns alone.
         let set_alone = full && !tasks;
@@ -693,7 +707,10 @@ impl FilterNow {
             (true, false) => self.hidden_in_agenda_full(),
         };
         let mut groups: Vec<GroupShown> = Vec::new();
-        let mut sorted: Vec<&sioul_core::agendas::Agenda> = self.agendas.iter().filter(|a| if tasks { a.tasks } else { a.events }).collect();
+        // Where each is kept, for the icon beside it (28 November 2026).
+        let config = load_config();
+        let kept: std::collections::BTreeMap<String, sioul_core::vdir::Kept> = sioul_core::vdir::collections(sioul_core::vdir::Kind::Calendars).iter().map(|c| (sioul_core::agendas::place(c), c.kept(&config, tr()))).collect();
+        let mut sorted: Vec<&sioul_core::agendas::Agenda> = self.agendas.iter().filter(|a| listed(a)).collect();
         sorted.sort_by(|a, b| (a.whose, a.person.to_lowercase(), a.name.to_lowercase(), &a.id).cmp(&(b.whose, b.person.to_lowercase(), b.name.to_lowercase(), &b.id)));
         for agenda in sorted {
             let (whose, person) = agenda.group();
@@ -718,6 +735,7 @@ impl FilterNow {
                     on: if full { !by_hand.contains(&agenda.id) } else { shown(agenda, self.hours, self.over.as_ref(), &self.out, self.now) },
                     usual: if full { !self.kept.contains(&agenda.id) } else { default_on(agenda, self.hours, &self.out) },
                     kept: self.kept.contains(&agenda.id),
+                    place: kept.get(&agenda.id).cloned(),
                 });
             }
         }
@@ -787,6 +805,9 @@ struct AgendaShown {
     /// Kept hidden on this device, for good.
     #[serde(skip_serializing_if = "is_false")]
     kept: bool,
+    /// Where it is kept: this device only, or a server (`vdir::Kept`, PlaceMark.qml).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    place: Option<sioul_core::vdir::Kept>,
 }
 
 /// Agendas turned on or off by hand (`ids`, their places): your word until
@@ -865,8 +886,12 @@ pub(crate) fn setup(problems: &std::collections::BTreeSet<String>) -> String {
                 "name": a.name,
                 "colour": a.colour,
                 "place": if place.is_empty() { tr().text("collection-here", None) } else { place },
+                // Its icon: this device only, or a server (PlaceMark.qml, 28 November 2026).
+                "kept": collection.map(|c| c.kept(&config, tr())),
                 "events": a.events,
                 "tasks": a.tasks,
+                // Its tasks in your plan, unless you keep them out (review R7).
+                "in_plan": a.in_plan,
                 "whose": a.whose.id(),
                 "person": a.person,
                 // Whose it is, and a child's other parent, as persons (docs/persons.md): their ids, "" none.
@@ -1205,6 +1230,13 @@ fn made(shared: &Shared) -> (String, std::time::Duration) {
     let by_hand = mode != Mode::Comes;
     let filtered = if by_hand { filter.hidden_in_agenda_full() } else { filter.hidden() };
     let left_out = |source: &timeline::Source| matches!(source, timeline::Source::Calendar { collection, .. } if filtered.contains(collection));
+    // Where the plan's steps are drawn (the Day, the Week, What comes), a list
+    // the filter leaves out takes its tasks' steps, time blocks and tasks done
+    // with it (28 November 2026), as the steps' filter by area does.
+    let steps_drawn = drawn || mode == Mode::Comes;
+    if steps_drawn && !filtered.is_empty() {
+        items.retain(|item| !list_left_out(item, &tasks, &filtered));
+    }
     // What comes' next day past its days: its next event the filter shows, or its next date asked.
     let next = if mode == Mode::Comes {
         let event = occurrences.iter().chain(&beyond).filter(|o| o.start >= days_end && !filtered.contains(&timeline::collection_of(&o.key))).map(|o| o.start).min();
@@ -1319,7 +1351,7 @@ fn made(shared: &Shared) -> (String, std::time::Duration) {
         spans: spans.events.iter().cloned().map(|placed| Row { detail: detail(&placed), spans: false, placed }).collect(),
         bars: spans.bars.clone(),
         bars_more: spans.bars_more.clone(),
-        filter: filter.shown_as(false, by_hand),
+        filter: if steps_drawn { filter.shown_with_lists(by_hand) } else { filter.shown_as(false, by_hand) },
         steps_areas: drawn.then(|| steps_filter(steps_ticked, &crate::hours::mode_at(&now))),
         hidden: filtered.clone(),
     };
@@ -1563,6 +1595,13 @@ fn hidden_now(plan: &work::PlanShown, uid: &str) -> bool {
 /// night and doses are never its.
 fn step_left_out(item: &timeline::Item, tasks: &[sioul_core::tasks::Task], areas: &sioul_core::areas::TaskAreas, ticked: sioul_core::areas::Area) -> bool {
     matches!(item.kind, timeline::Kind::Step | timeline::Kind::Done | timeline::Kind::Block) && !item.owner.is_empty() && tasks.iter().find(|t| t.uid == item.owner).is_some_and(|t| !areas.of(t).meets(ticked))
+}
+
+/// Whether the agenda filter leaves out `item` by its task's list (`off`,
+/// the places the filter leaves out): a task's step, its time block and its
+/// done mark go with the list unticked, wherever the block itself lies.
+fn list_left_out(item: &timeline::Item, tasks: &[sioul_core::tasks::Task], off: &std::collections::BTreeSet<String>) -> bool {
+    matches!(item.kind, timeline::Kind::Step | timeline::Kind::Done | timeline::Kind::Block) && !item.owner.is_empty() && tasks.iter().find(|t| t.uid == item.owner).is_some_and(|t| off.contains(&t.list_id))
 }
 
 /// Whether a task (by UID) is a health errand among `tasks`: its block and
@@ -2723,6 +2762,60 @@ pub(crate) mod tests {
         assert!(comes.get("steps_areas").is_none(), "What comes: no such filter");
         assert_eq!(set_step_areas(None), "");
         assert_eq!(owners(&ask(1, false)), ["area-joy", "area-work"], "Everything");
+        let _ = std::fs::remove_file(view_path());
+        work::forget_plan();
+    }
+
+    /// Unticking a list in the Agenda's filter takes its tasks' steps, their
+    /// time blocks and their tasks done off the Day and the Week (decided 26
+    /// November 2026), the other list's staying; the filter of the Day, the
+    /// Week and What comes lists the lists that take tasks only, the Month's
+    /// does not (it draws no step). Ticked again, they come back.
+    #[test]
+    fn a_list_unticked_takes_its_steps_off_the_day_and_the_week() {
+        let _health_tests = crate::health::health_files_held();
+        let _view = view_held();
+        sioul_core::config::stand_ins_only();
+        let kept = vdir::create(Kind::Calendars, vdir::LOCAL, "List kept", None, &["VEVENT", "VTODO"]).unwrap();
+        let _kept_gone = Gone(kept.dir.clone());
+        let off = vdir::create(Kind::Calendars, vdir::LOCAL, "List unticked", None, &["VEVENT", "VTODO"]).unwrap();
+        let _off_gone = Gone(off.dir.clone());
+        let only_tasks = vdir::create(Kind::Calendars, vdir::LOCAL, "Only tasks", None, &["VTODO"]).unwrap();
+        let _only_gone = Gone(only_tasks.dir.clone());
+        if !work::task_pinned_today(&kept.dir, "list-kept", "Letter", "joy", 600) || !work::task_pinned_today(&off.dir, "list-off", "Issue", "joy", 3000) {
+            // Too close to midnight for blocks today: nothing to lay.
+            return;
+        }
+        let shared = Arc::new(Shared::default());
+        work::publish_now_with(&shared, None);
+        let ask = |days: i64, comes: bool| {
+            if let Ok(mut state) = shared.pim.lock() {
+                state.from = Zoned::now().date();
+                state.days = days;
+                state.upcoming = comes;
+                state.comes = comes;
+            }
+            serde_json::from_str::<serde_json::Value>(&made(&shared).0).unwrap()
+        };
+        let owners = |shown: &serde_json::Value| {
+            let mut found: Vec<String> = shown["days"][0]["timed"].as_array().cloned().unwrap_or_default().into_iter().filter(|r| matches!(r["item"]["kind"].as_str(), Some("step" | "block" | "done"))).filter_map(|r| r["item"]["owner"].as_str().map(str::to_string)).filter(|o| o.starts_with("list-")).collect();
+            found.sort();
+            found.dedup();
+            found
+        };
+        let listed = |shown: &serde_json::Value, id: &str| shown["filter"]["groups"].as_array().into_iter().flatten().flat_map(|g| g["agendas"].as_array().cloned().unwrap_or_default()).any(|a| a["id"] == id);
+        let place = |c: &sioul_core::vdir::Collection| format!("{}/{}", c.account, c.id);
+        let _ = std::fs::remove_file(view_path());
+        let day = ask(1, false);
+        assert_eq!(owners(&day), ["list-kept", "list-off"], "both lists' steps");
+        assert!(listed(&day, &place(&only_tasks)), "the Day's filter lists a list of tasks only: {}", day["filter"]);
+        assert!(listed(&ask(COMES_FIRST_DAYS, true), &place(&only_tasks)), "What comes' too");
+        assert!(!listed(&ask(42, false), &place(&only_tasks)), "the Month's does not");
+        assert_eq!(turn_by_hand(&[place(&off)], false), "");
+        assert_eq!(owners(&ask(1, false)), ["list-kept"], "unticked: its step, its block and its task done not drawn");
+        assert_eq!(owners(&ask(7, false)), ["list-kept"], "the Week alike");
+        assert_eq!(turn_by_hand(&[place(&off)], true), "");
+        assert_eq!(owners(&ask(1, false)), ["list-kept", "list-off"], "ticked again");
         let _ = std::fs::remove_file(view_path());
         work::forget_plan();
     }

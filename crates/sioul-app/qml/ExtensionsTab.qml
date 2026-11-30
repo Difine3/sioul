@@ -264,6 +264,8 @@ Item {
                             Layout.maximumWidth: 460
                             textRole: "label"
                             model: agenda.choices.map(c => Object.assign({}, c, { label: tab.theme.plain(c.label) }))
+                            // Where each is kept, its icon beside it: this device only, or a server.
+                            whereKept: agenda.choices.map(c => c.kept || null)
                             currentIndex: calendarChoice.chosenAt
                             Accessible.name: tab.sioul.textWith("extension-calendar-for", "name", agenda.modelData.name)
                             onActivated: index => {
@@ -285,18 +287,28 @@ Item {
                                 width: ListView.view.width
                                 enabled: !calendarLine.modelData.closed
                                 highlighted: calendarChoice.highlightedIndex === calendarLine.index
-                                Accessible.name: [calendarLine.modelData.label, calendarLine.modelData.whose, calendarLine.modelData.why].filter(t => t).join(", ")
+                                Accessible.name: [calendarLine.modelData.label, calendarLine.modelData.kept ? calendarLine.modelData.kept.words : "", calendarLine.modelData.whose, calendarLine.modelData.why].filter(t => t).join(", ")
 
                                 contentItem: ColumnLayout {
                                     spacing: 0
 
-                                    Label {
+                                    RowLayout {
                                         Layout.fillWidth: true
-                                        text: calendarLine.modelData.label
-                                        textFormat: Text.PlainText
-                                        elide: Text.ElideRight
-                                        font.weight: calendarChoice.currentIndex === calendarLine.index ? Font.DemiBold : Font.Normal
-                                        color: calendarLine.enabled ? tab.theme.text : tab.theme.muted
+                                        spacing: 6
+
+                                        // Where it is kept: this device only, or a server (28 November 2026).
+                                        PlaceMark {
+                                            objectName: "extensionCalendarPlace:" + calendarLine.index
+                                            kept: calendarLine.modelData.kept || null
+                                        }
+                                        Label {
+                                            Layout.fillWidth: true
+                                            text: calendarLine.modelData.label
+                                            textFormat: Text.PlainText
+                                            elide: Text.ElideRight
+                                            font.weight: calendarChoice.currentIndex === calendarLine.index ? Font.DemiBold : Font.Normal
+                                            color: calendarLine.enabled ? tab.theme.text : tab.theme.muted
+                                        }
                                     }
                                     Label {
                                         objectName: "extensionCalendarWhose:" + calendarLine.index
@@ -395,11 +407,13 @@ Item {
                             wrapMode: Text.Wrap
                             color: contactSet.modelData.warn ? tab.theme.warm : tab.theme.muted
                         }
-                        ComboBox {
+                        PlainComboBox {
                             objectName: "extensionBook:" + contactSet.modelData.id
                             Layout.fillWidth: true
                             Layout.maximumWidth: 460
                             model: contactSet.choices.map(c => tab.theme.plain(c.label))
+                            // Where each is kept, its icon beside it: this device only, or a server.
+                            whereKept: contactSet.choices.map(c => c.kept || null)
                             currentIndex: Math.max(0, contactSet.choices.findIndex(c => c.choice === "place:" + contactSet.modelData.place))
                             Accessible.name: tab.sioul.textWith("extension-book-for", "name", contactSet.modelData.name)
                             onActivated: index => tab.chooseBook(offer.modelData.id, contactSet.modelData, contactSet.choices[index].choice)

@@ -2275,6 +2275,7 @@ task-pinned-day = { $day }, { $from } – { $to }
 task-pinned-read-only = Its calendar can only be read here: move it in the application it comes from.
 task-pin-before-now = A step is given a time from now on.
 blocks-calendar = Planned tasks
+blocks-no-calendar = No calendar can take this time: choose where time blocks go in the tasks' settings, or add an agenda in Agenda ⚙.
 # The time things like it take, against the first guess, shown when asked (ratio_line).
 task-ratio-ask = How long things like this take
 task-hard = What makes it hard?
@@ -2367,7 +2368,7 @@ task-waits-title = Waits for
 task-waits-add = Waits for… (a task's title)
 task-waits-remove = No longer waits for it
 task-waits-gap = Then wait
-task-waits-gap-help = For the next wait you add: this task waits that long after the other is done (“the answer comes within two weeks”). 0: as soon as it is done.
+task-waits-gap-help = For the next wait you add: this task waits that long after the other is done (“the answer comes within two weeks”, “two months' silence is a refusal”). Months are counted on the calendar. 0: as soon as it is done.
 task-waits-gap-days = { $n ->
     [one] day
    *[other] days
@@ -2375,6 +2376,10 @@ task-waits-gap-days = { $n ->
 task-waits-gap-weeks = { $n ->
     [one] week
    *[other] weeks
+}
+task-waits-gap-months = { $n ->
+    [one] month
+   *[other] months
 }
 task-waits-after-days = { $n ->
     [one] a day after it
@@ -2387,6 +2392,10 @@ task-waits-after-weeks = { $n ->
 task-waits-after-hours = { $n ->
     [one] an hour after it
    *[other] { $count } hours after it
+}
+task-waits-after-months = { $n ->
+    [one] a month after it
+   *[other] { $count } months after it
 }
 task-frees-one = Frees: { $title }
 task-field-start = Can start from
@@ -2518,7 +2527,7 @@ set-task-list = New tasks go into
 set-task-list-help = The list a task typed in one line goes into.
 set-task-list-first = The first list made for tasks
 set-task-blocks = Time blocks go into
-set-task-blocks-help = Where a task pinned to a time is written: an event, which every calendar shows, your phone's too. “Planned tasks” is made the first time it is needed, on the account of the task's list, or on this device.
+set-task-blocks-help = Where a task pinned to a time is written: an event, which every calendar shows, your phone's too. “Planned tasks” is made the first time it is needed, on the server of the task's list. A list on Google puts it in the calendar new events go into. A list on this device only never sends its time to a server you did not choose here: a calendar on this device takes it, else the time stays on the task. Sioul never adds a calendar on this device by itself.
 set-task-blocks-own = “Planned tasks”, with each task's list
 set-task-block-alarms = An alarm in each block
 set-task-block-alarms-help = Five minutes before it, for the calendars of your other devices; in the blocks made or moved from now on. Without it, Sioul reminds you of a block as of any event, and a phone does not remind you twice.
@@ -3540,6 +3549,9 @@ set-task-lists = Task lists
 set-task-lists-help = Each list that holds only tasks: yours renamed here and on its server at the next sync, or removed once one sentence has said what goes, a dated copy of it kept first; someone else's no longer shown.
 set-address-books = Address books
 set-address-books-help = Where your contacts are kept, and with whom each book is shared. Who may reach you is decided by a contact's groups, never by its address book; the groups of a book someone else can write count only once you say so on its line.
+set-contacts-book = New contacts go into
+set-contacts-book-help = The address book a new contact is put in; the contact's form can choose another. Sioul never adds an address book by itself: only you do, here.
+set-contacts-book-usual = The book the list shows, else the last one used here
 set-contacts-batches = Changes to many contacts
 set-contacts-batches-help = Each can be undone as a whole for thirty days: what changed since stays as it is.
 set-contacts-more-group = Map and numbers
@@ -3616,7 +3628,6 @@ health-unreadable = Your medicines could not be read here: their doses are not s
 health-card-unread = Your medicines could not be read here: check before taking one.
 health-last-known = Your medicines could not be read here: the doses shown are as last known. Check before taking one.
 health-not-written = Your medicines could not be read here: nothing was written over them.
-health-list = Health
 ui-health = Health
 health-local = Your medicines, prescriptions and doses stay on this device. The pharmacy and renewal errands become tasks in the list chosen below, so your phone has them: their titles name the medicine.
 health-taken-at = Taken at { $time }
@@ -4016,7 +4027,8 @@ task-limited = This list is on Google Tasks: what Google does not keep is greyed
 # GitHub, once asked: issues and pull requests as tasks.
 set-code-group = Code
 set-github = GitHub issues and pull requests as tasks
-set-github-help = For those who work on GitHub: what is yours comes into a “GitHub” list on this device, every thirty minutes, and GitHub's notification mail is tied to it. Nothing is written to GitHub.
+set-github-help = For those who work on GitHub: what is yours comes into a “GitHub” list on this device, every thirty minutes, and GitHub's notification mail is tied to it. Turning this on makes that list here; Sioul makes no other list on this device by itself. Nothing is written to GitHub.
+github-no-list = GitHub's list is not on this device: turn GitHub off and on again in the tasks' settings to make it here.
 set-github-token = GitHub token
 set-github-token-help = A fine-grained token that reads issues and pull requests, nothing more, kept in the system keyring. “Make a token on GitHub” opens GitHub's page with its rights filled in: choose the repositories (all of yours, or some), make it, and paste it here.
 set-github-token-kept = A token is kept.
@@ -4978,7 +4990,6 @@ papers-no-title = A name, please: “Passport”, “Rent receipt September”.
 papers-bad-date = “{ $date }” does not read as a date.
 papers-no-file = { $path } cannot be found.
 papers-gone = This paper is no longer in the wallet.
-papers-list = Papers
 paper-valid = valid until { $date }
 paper-renew = valid until { $date }: time to renew it
 paper-ended = ended on { $date }
@@ -5098,6 +5109,7 @@ day-now = now
 # Moving by dragging: the Health page's timeline, the agenda's day and week, the Tasks page's day.
 drag-done = { $what }: { $time }.
 drag-done-plain = Moved.
+task-time-kept-here = { $what }: { $time }, kept on the task, on this device only: its list stays off your servers, and no calendar here takes its time.
 drag-need-today = { $what } moved to { $time } today.
 drag-need-day = { $what } moved to { $time }, { $day }.
 drag-bed-moved = Bedtime moved to { $time }.
@@ -5493,6 +5505,9 @@ holder-previous-week = Previous week
 holder-next-week = Next week
 holder-nothing-this-week = Nothing for the children this week.
 agenda-titles = Show what its events say
+agenda-plan = Your plan
+agenda-in-plan = Its tasks in your plan
+agenda-in-plan-help = Unticked, its tasks stay on the Tasks page, and take no time in your plan, Now, the Day or the Week, whatever your hours.
 agendas-set-now = now
 agendas-set-forget = Forget “{ $name }”
 agendas-set-save = Keep these as a set…
@@ -6234,6 +6249,8 @@ folder-new-button = New folder
 folder-new-title = New folder in { $account }
 folder-new-make = Make it
 collection-here = on this device only
+collection-kept-here = On this device only
+collection-kept-on = On { $server }
 health-move = Time to move
 health-move-body = Stand up, stretch, look far away for a minute.
 site-presets = Usual sites
@@ -10461,7 +10478,6 @@ supplies-moves-unreadable = This device's movements of supplies could not be rea
 supplies-name-needed = A supply needs a name.
 supplies-gone = This supply is no longer there: { $what }
 supplies-number-unreadable = “{ $what }” is not a number.
-supplies-list-name = Supplies
 supplies-resupply-title = Resupply: { $name }
 supplies-resupply-made = “{ $title }” is in { $list }.
 set-supplies-list = Tasks to resupply go to

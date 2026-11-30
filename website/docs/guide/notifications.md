@@ -437,7 +437,7 @@ Its card says why ("Turned on from your phone.", "While you are busy."). A compu
 From a contact's card in [Contacts](contacts.md), **How … reaches you**; from a message, in its menu (⋮), **How they reach you…**:
 
 - **Who they are to you, and why**: "Safe, as the group Friends says.", "Your contacts: in your address book, on no list.", "On Your people, because Léa is one of your people."
-- **Their list**: **As their groups say** (for one of your people, **As one of your people**), **Safe**, **Your contacts**, **Restricted** or **Blocked**, for all their addresses and numbers. A list chosen here wins over Your people. An address or a number of theirs with a list of its own is said under it: it comes first.
+- **Their list**: **As their groups say** (for one of your people, **As one of your people**), **Safe**, **Your contacts**, **Restricted** or **Blocked**, for all their addresses and numbers. A list chosen here wins over Your people. An address or a number of theirs with a list of its own is said under it: it comes first. **Blocked** takes one click, and the status line offers **Undo** for ten seconds: it puts back the lists they were on, each address and number as it was, and Always through if the block took them off it.
 - **Always through**: on or off. Blocked and Always through exclude each other: choosing one takes them off the other, and the sheet says so.
 - **What reaches you from them**: a sentence per channel, from their row, at each time: "Their calls ring during work, admin, leisure, meals and free time. They go to voicemail during sleep and a pause. Under do-not-disturb, their calls go to voicemail." What is missing is said too: "No number of theirs is known: their calls cannot be told apart."
 

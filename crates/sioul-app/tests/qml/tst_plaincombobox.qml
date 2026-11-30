@@ -5,8 +5,11 @@
 // "&" as it is written. Qt's own list draws each choice on a button, which
 // takes "&" for the mark of a shortcut and leaves it out: "R&D" was drawn
 // "RD" (the review of 5 October 2026). What a line draws is told by its
-// width, against the same words in a plain Text of the same font. Run by
-// tools/qml-test.sh.
+// width, against the same words in a plain Text of the same font. Its
+// choices that are calendars, lists or address books carry where each is
+// kept (`whereKept`, 28 November 2026): an icon before each line and before the
+// one shown, a disk for this device only, a cloud for a server, its words for
+// a screen reader. Run by tools/qml-test.sh.
 
 import QtQuick
 import QtQuick.Controls.Basic
@@ -37,6 +40,14 @@ Item {
         x: 200
         textRole: "name"
         model: [{ name: "Ponts & Chaussées" }]
+    }
+
+    PlainComboBox {
+        id: kept
+
+        y: 300
+        model: ["The first calendar that takes events", "Personal · example.org", "Home · on this device only"]
+        whereKept: [null, { here: false, words: "On example.org" }, { here: true, words: "On this device only" }]
     }
 
     Text {
@@ -94,6 +105,32 @@ Item {
         function test_qt_s_own_list_leaves_it_out() {
             const line = drawn(bare, 0)
             compare(line.width, widthOf("RD", line.item))
+        }
+
+        // Where each choice is kept: its icon and its words, none for a choice that is no collection.
+        function test_each_place_shows_where_it_is_kept() {
+            kept.popup.open()
+            tryCompare(kept.popup, "opened", true)
+            const lines = [0, 1, 2].map(i => kept.popup.contentItem.itemAtIndex(i))
+            compare(lines.map(l => l.icon.name), ["", "folder-cloud", "drive-harddisk"])
+            compare(lines.map(l => l.Accessible.description), ["", "On example.org", "On this device only"])
+            kept.popup.close()
+            tryCompare(kept.popup, "visible", false)
+            // The one shown: none at first, then the icon before its text and its words for a screen reader.
+            const bare = kept.leftPadding
+            compare(kept.shownPlace, null)
+            compare(kept.Accessible.description, "")
+            kept.currentIndex = 2
+            compare(kept.shownPlace.words, "On this device only")
+            compare(kept.Accessible.description, "On this device only")
+            verify(kept.leftPadding > bare, "room for the icon")
+            const mark = kept.children.filter(c => String(c).indexOf("PlaceMark") >= 0)[0]
+            verify(mark !== undefined && mark.visible && mark.iconName === "drive-harddisk" && mark.tip === "On this device only")
+            kept.currentIndex = 1
+            compare(mark.iconName, "folder-cloud")
+            // Without whereKept, a box is as before.
+            compare(plain.shownPlace, null)
+            compare(plain.leftPadding, bare)
         }
 
         function test_a_role_is_read_the_same_way() {

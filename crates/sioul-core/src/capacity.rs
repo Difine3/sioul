@@ -1457,7 +1457,7 @@ mod tests {
             task.status = Status::NeedsAction;
             task.completed = None;
         }
-        task.relations.push(crate::tasks::Relation { kind: "PARENT".into(), uid: of.into(), gap: 0 });
+        task.relations.push(crate::tasks::Relation { kind: "PARENT".into(), uid: of.into(), gap: 0, months: 0 });
         task
     }
 
@@ -1557,7 +1557,7 @@ mod tests {
         assert_eq!(unknown[0].weight, TYPED_WEIGHT);
         // A step of a bigger task teaches nothing: parts are guessed otherwise than wholes (Forsyth & Burt 2008).
         let mut step = done("step", 5, Some(5), "2026-10-05", "admin");
-        step.relations.push(crate::tasks::Relation { kind: "PARENT".into(), uid: "whole".into(), gap: 0 });
+        step.relations.push(crate::tasks::Relation { kind: "PARENT".into(), uid: "whole".into(), gap: 0, months: 0 });
         assert!(finished(&[step], &[session("step", "2026-10-05", 20, Some(Kind::Measured))], &area, &TimeZone::UTC).is_empty());
     }
 

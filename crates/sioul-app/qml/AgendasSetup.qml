@@ -708,14 +708,24 @@ ColumnLayout {
                                         onTapped: setup.openCard(one.modelData.id)
                                     }
                                 }
-                                Label {
-                                    objectName: "agendaAccount"
+                                // Where it is kept: its icon (this device only, or a server), then its place.
+                                RowLayout {
                                     Layout.fillWidth: true
-                                    text: one.modelData.place
-                                    textFormat: Text.PlainText
-                                    elide: Text.ElideRight
-                                    font.pixelSize: 13
-                                    color: setup.theme.muted
+                                    spacing: 4
+
+                                    PlaceMark {
+                                        objectName: "agendaPlaceMark"
+                                        kept: one.modelData.kept || null
+                                    }
+                                    Label {
+                                        objectName: "agendaAccount"
+                                        Layout.fillWidth: true
+                                        text: one.modelData.place
+                                        textFormat: Text.PlainText
+                                        elide: Text.ElideRight
+                                        font.pixelSize: 13
+                                        color: setup.theme.muted
+                                    }
                                 }
                             }
                             Button {

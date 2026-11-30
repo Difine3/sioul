@@ -117,6 +117,10 @@ Flow {
                         objectName: "contactFiltersBook"
                         // "&" marks a shortcut in a menu: "&&" is one.
                         text: row.theme.plain(bookLine.modelData.name.replace(/&/g, "&&"))
+                        // Where it is kept, its icon before it: this device only, or a server.
+                        icon.name: bookLine.modelData.kept ? (bookLine.modelData.kept.here ? "drive-harddisk" : "folder-cloud") : ""
+                        icon.color: row.theme.text
+                        Accessible.description: bookLine.modelData.kept ? bookLine.modelData.kept.words : ""
                         checkable: true
                         checked: (row.filter.books || []).indexOf(bookLine.modelData.place) >= 0
                         onTriggered: row.turnBook(bookLine.modelData.place, bookLine.checked)

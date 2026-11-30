@@ -376,7 +376,14 @@ pub fn pairs(contacts: &[Contact], region: Option<&Region>, apart: &NotTheSame) 
     pairs.into_iter().map(|(_, pair)| pair).collect()
 }
 
-/// Pairs of cards said not to be one person: never offered again on this computer.
+/// The file of the pairs of cards not one person, in the state folder.
+pub const NOT_THE_SAME_FILE: &str = "contacts-not-the-same.toml";
+
+/// Pairs of cards said not to be one person: never offered again on any of
+/// your devices (decided 26 November 2026). The file travels with the
+/// settings, sealed, each pair an entry (sioul-sync's `share::APART`), once
+/// every device sharing has a Sioul that knows it; until then, and on a
+/// device that does not share, on this device alone, as before.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct NotTheSame {
     /// By UID (by file for a card without one), each pair in order.
@@ -387,23 +394,33 @@ pub struct NotTheSame {
 impl NotTheSame {
     /// `$XDG_STATE_HOME/sioul/contacts-not-the-same.toml`.
     pub fn default_path() -> PathBuf {
-        crate::config::state_dir().join("contacts-not-the-same.toml")
+        crate::config::state_dir().join(NOT_THE_SAME_FILE)
     }
 
     pub fn load(path: &Path) -> NotTheSame {
         crate::files::read_to_string(path).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default()
     }
 
-    /// Written next to its place, then moved: never half a file.
+    /// Written whole in its place, never half a file (`filelock::replace`).
     pub fn save(&self, path: &Path) -> Result<(), String> {
         let fail = |e: std::io::Error| format!("{}: {e}", path.display());
         if let Some(parent) = path.parent() {
             crate::files::create_dir_all(parent).map_err(fail)?;
         }
         let text = toml::to_string(self).map_err(|e| e.to_string())?;
-        let temporary = path.with_extension("toml.new");
-        crate::files::write(&temporary, text).map_err(fail)?;
-        crate::files::rename(&temporary, path).map_err(fail)
+        crate::filelock::replace(path, text.as_bytes()).map_err(fail)
+    }
+
+    /// The pair of `first` and `second` added to the file at `path`, read and
+    /// written under its lock, which the sharing takes too: a pair another
+    /// device's exchange brought meanwhile stays.
+    pub fn remember_in(path: &Path, first: &Contact, second: &Contact) -> Result<(), String> {
+        crate::filelock::with_lock(path, || {
+            let mut apart = NotTheSame::load(path);
+            let before = apart.clone();
+            apart.remember(first, second);
+            if apart == before { Ok(()) } else { apart.save(path) }
+        })
     }
 
     fn ordered(a: &str, b: &str) -> [String; 2] {

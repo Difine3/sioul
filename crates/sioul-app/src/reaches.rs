@@ -1459,6 +1459,90 @@ fn person_with(someone: &Someone, note: String) -> String {
     .to_string()
 }
 
+/// What blocking someone from their sheet changes, taken just before, so
+/// that one click blocks and Undo puts back for ten seconds (decided 26
+/// November 2026): the list each of their lines was on (their card's, their
+/// addresses' and numbers' own: `porch::standings_of`), and Always through
+/// as it was; once blocked (`taken`), what the block took off it: a person
+/// gone whole, or the addresses and numbers taken off a person who stays
+/// (one written by hand sharing an address with the card: review R8).
+pub(crate) struct BlockUndo {
+    lines: Vec<(String, Option<sioul_core::porch::Standing>)>,
+    people: Vec<sioul_core::everywhere::Person>,
+}
+
+impl BlockUndo {
+    /// The lists and Always through as they stand, for the person of this sheet.
+    pub(crate) fn before(key: &str, addresses: &str) -> BlockUndo {
+        let someone = Someone::of(key, addresses);
+        let config = load_config();
+        let entries = match &someone.card {
+            Some(card) => {
+                let emails: Vec<String> = card.emails.iter().map(|e| e.value.clone()).collect();
+                let numbers: Vec<String> = card.phones.iter().map(|p| p.value.clone()).collect();
+                sioul_core::porch::person_entries(&config, &card.uid, &emails, &numbers)
+            }
+            None => someone.addresses.clone(),
+        };
+        BlockUndo { lines: sioul_core::porch::standings_of(&config, &entries), people: People::load(&People::default_path()).people }
+    }
+
+    /// Once blocked: what the block took off Always through, kept to put
+    /// back: each person gone whole, and of each person still there the
+    /// addresses and numbers no longer on them (`everywhere::take_off` takes
+    /// the blocked person's lines off everyone on the list).
+    pub(crate) fn taken(mut self) -> BlockUndo {
+        let now = People::load(&People::default_path());
+        self.people = self
+            .people
+            .into_iter()
+            .filter_map(|before| match now.people.iter().find(|p| p.id == before.id) {
+                None => Some(before),
+                Some(still) => {
+                    let emails: Vec<String> = before.emails.iter().filter(|e| !still.emails.contains(e)).cloned().collect();
+                    let phones: Vec<String> = before.phones.iter().filter(|n| !still.phones.contains(n)).cloned().collect();
+                    (!emails.is_empty() || !phones.is_empty()).then(|| sioul_core::everywhere::Person { emails, phones, ..before })
+                }
+            })
+            .collect();
+        self
+    }
+
+    /// Each line put back on its list, and what the block took off Always
+    /// through put back on it, under the list's lock: a person gone comes back
+    /// whole, a person still there gets back the addresses and numbers taken
+    /// off them, what another device changed meanwhile kept. Returns what
+    /// went wrong, else "".
+    pub(crate) fn put_back(&self) -> String {
+        if let Err(e) = sioul_core::porch::put_standings_back(&load_config(), &self.lines) {
+            return e;
+        }
+        if self.people.is_empty() {
+            return String::new();
+        }
+        let back = sioul_core::everywhere::change_people(&People::default_path(), |list| {
+            for taken in &self.people {
+                match list.people.iter_mut().find(|p| p.id == taken.id) {
+                    Some(person) => {
+                        for email in &taken.emails {
+                            if !person.emails.contains(email) {
+                                person.emails.push(email.clone());
+                            }
+                        }
+                        for phone in &taken.phones {
+                            if !person.phones.contains(phone) {
+                                person.phones.push(phone.clone());
+                            }
+                        }
+                    }
+                    None => list.people.push(taken.clone()),
+                }
+            }
+        });
+        back.err().unwrap_or_default()
+    }
+}
+
 /// A change made on a person's sheet (`verb`: "list", `value` a list's name
 /// or "" for their categories; "always", `value` "on" or "off"). Blocked and
 /// Always through exclude each other (Q3): choosing one takes them off the
@@ -1574,6 +1658,51 @@ mod tests {
         let read = Attention::of(&Config::load(&path).unwrap());
         assert_eq!(own_times(&read, &someone, false, Who::Neutral)["cells"][0]["level"], "later");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Undo of a block puts back what it took off Always through (review R8
+    /// of 28 November 2026). Someone written there by hand with two
+    /// addresses: a sender with no card, blocked by one of them from their
+    /// sheet, takes that address off them, and they stay with the other; a
+    /// card holding it, blocked, takes them off whole. Undo gives back the address, or the person, and
+    /// takes the block back.
+    #[test]
+    fn undo_of_a_block_gives_back_what_it_took_off_always_through() {
+        sioul_core::config::stand_ins_only();
+        speak("en");
+        let book = sioul_core::vdir::create(sioul_core::vdir::Kind::Contacts, sioul_core::vdir::LOCAL, "R8 book", None, &[]).unwrap();
+        let card_path = book.dir.join("r8-ann.vcf");
+        let people = People::default_path();
+        let ann = sioul_core::everywhere::Person { id: "r8-person".into(), name: "Ann".into(), emails: vec!["ann@work.example.org".into(), "ann@home.example.org".into()], ..Default::default() };
+        let put = |person: Option<&sioul_core::everywhere::Person>| {
+            let mut list = People::load(&people);
+            list.people.retain(|p| p.id != "r8-person");
+            list.people.extend(person.cloned());
+            list.save(&people).unwrap();
+        };
+        let held = || People::load(&people).people.into_iter().find(|p| p.id == "r8-person");
+        let both = |person: Option<sioul_core::everywhere::Person>| person.is_some_and(|p| p.emails.contains(&"ann@work.example.org".to_string()) && p.emails.contains(&"ann@home.example.org".to_string()));
+        // A sender, by their work address: taken off Ann, who stays with the home one.
+        put(Some(&ann));
+        let sender = "[\"ann@work.example.org\"]";
+        let undo = BlockUndo::before("", sender);
+        person_change("", sender, "list", "blocked");
+        assert_eq!(held().map(|p| p.emails), Some(vec!["ann@home.example.org".to_string()]), "the address taken off Ann, who stays");
+        assert_eq!(sioul_core::porch::standings_of(&load_config(), &["ann@work.example.org".to_string()])[0].1, Some(sioul_core::porch::Standing::Blocked));
+        assert_eq!(undo.taken().put_back(), "");
+        assert!(both(held()), "the address back on Ann: {:?}", held());
+        assert_eq!(sioul_core::porch::standings_of(&load_config(), &["ann@work.example.org".to_string()])[0].1, None, "off the blocked list");
+        // Ann's card (made now: a sender with a card is their card): Ann taken off whole, put back whole.
+        std::fs::write(&card_path, "BEGIN:VCARD\r\nVERSION:3.0\r\nUID:r8-ann\r\nFN:Ann Sample\r\nEMAIL:ann@work.example.org\r\nEND:VCARD\r\n").unwrap();
+        let key = card_path.display().to_string();
+        let undo = BlockUndo::before(&key, "");
+        person_change(&key, "", "list", "blocked");
+        assert!(held().is_none_or(|p| !p.emails.contains(&"ann@work.example.org".to_string())), "no longer through by the card's address");
+        assert_eq!(undo.taken().put_back(), "");
+        assert!(both(held()), "Ann back: {:?}", held());
+        assert_eq!(sioul_core::porch::standings_of(&load_config(), &["contact:r8-ann".to_string()])[0].1, None, "the card off the blocked list");
+        put(None);
+        let _ = std::fs::remove_dir_all(&book.dir);
     }
 
     /// The card's call screening in a sentence, for each rule and both hours, in both languages.

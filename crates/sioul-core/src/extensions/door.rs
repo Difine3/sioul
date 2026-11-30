@@ -26,7 +26,10 @@
 //!   added (one deleted by hand comes back); one whose hash changed is
 //!   written again; one unchanged is left as it is, edits made by someone
 //!   else included; a cancelled one stays, said cancelled in its title and by
-//!   `STATUS:CANCELLED`; a marked event of that period no longer in the
+//!   `STATUS:CANCELLED`, unless the extension says its agenda's cancelled
+//!   events are taken out (`reply::Cancelled::Remove`, a pupil's lessons):
+//!   then it is never written, and taken out when it is there, the answer
+//!   naming it; a marked event of that period no longer in the
 //!   answer is removed. A period not read, or an answer without any event,
 //!   removes nothing (absence proves nothing). Nothing is written when nothing differs.
 //! - **Busy or free**: a lesson is written `TRANSP:OPAQUE` when the person
@@ -55,7 +58,7 @@
 
 #[allow(unused_imports)]
 use crate::files::Probe as _;
-use super::reply::AgendaReply;
+use super::reply::{AgendaReply, Cancelled};
 use crate::{agenda, lines, vdir};
 use jiff::tz::TimeZone;
 use serde::{Deserialize, Serialize};
@@ -114,6 +117,79 @@ pub struct Lesson {
     pub hash: String,
     pub start: i64,
     pub end: i64,
+    /// The service cancelled it (`STATUS:CANCELLED`): kept said so, or taken
+    /// out, as the extension says of its agenda (`reply::Cancelled`).
+    pub cancelled: bool,
+}
+
+/// Whether an event's object holds `STATUS:CANCELLED` anywhere: how a
+/// cancelled lesson is said cancelled in its title (`marked`, as before).
+fn says_cancelled(object: &str) -> bool {
+    lines::unfold(object).iter().any(|l| lines::name(l) == "STATUS" && lines::value(l).trim().eq_ignore_ascii_case("CANCELLED"))
+}
+
+/// The VEVENT blocks of an unfolded object, each by its first and last line
+/// (inclusive), and whether it is a time of a series (`RECURRENCE-ID`).
+fn events_of(source: &[String]) -> Vec<(usize, usize, bool)> {
+    let mut out = Vec::new();
+    let mut open: Option<(usize, bool)> = None;
+    for (i, line) in source.iter().enumerate() {
+        match lines::name(line).as_str() {
+            "BEGIN" if lines::value(line).trim().eq_ignore_ascii_case("VEVENT") => open = Some((i, false)),
+            "RECURRENCE-ID" => open = open.map(|(at, _)| (at, true)),
+            "END" if lines::value(line).trim().eq_ignore_ascii_case("VEVENT") => {
+                if let Some((at, turn)) = open.take() {
+                    out.push((at, i, turn));
+                }
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Whether the service cancelled the event itself, its series whole when it
+/// repeats: its master (the VEVENT without `RECURRENCE-ID`) says
+/// `STATUS:CANCELLED`. One cancelled time of a series is no cancelled event
+/// (review R5 of 28 November 2026): `without_cancelled_turns` takes that
+/// time out and keeps the series.
+fn is_cancelled(object: &str) -> bool {
+    let source = lines::unfold(object);
+    let events = events_of(&source);
+    let master = events.iter().find(|(_, _, turn)| !turn).or(events.first());
+    master.is_some_and(|(from, to, _)| source[*from..=*to].iter().any(|l| lines::name(l) == "STATUS" && lines::value(l).trim().eq_ignore_ascii_case("CANCELLED")))
+}
+
+/// An object whose cancelled times of a series (an override with
+/// `RECURRENCE-ID` and `STATUS:CANCELLED`) are taken out of it, each as an
+/// `EXDATE` of the same time on its master, so that the series keeps every
+/// other time; the object as it was when it holds none, or no master.
+fn without_cancelled_turns(object: &str) -> String {
+    let source = lines::unfold(object);
+    let events = events_of(&source);
+    let Some(&(_, master_end, _)) = events.iter().find(|(_, _, turn)| !turn) else { return object.to_string() };
+    let cancelled = |from: usize, to: usize| source[from..=to].iter().any(|l| lines::name(l) == "STATUS" && lines::value(l).trim().eq_ignore_ascii_case("CANCELLED"));
+    let gone: Vec<(usize, usize)> = events.iter().filter(|(from, to, turn)| *turn && cancelled(*from, *to)).map(|(from, to, _)| (*from, *to)).collect();
+    if gone.is_empty() {
+        return object.to_string();
+    }
+    // Each gone time's RECURRENCE-ID, its parameters kept, as an EXDATE.
+    let exdates: Vec<String> = gone
+        .iter()
+        .filter_map(|(from, to, ..)| source[*from..=*to].iter().find(|l| lines::name(l) == "RECURRENCE-ID"))
+        .map(|line| format!("EXDATE{}", &line[line.find([';', ':']).unwrap_or(line.len())..]))
+        .collect();
+    let mut out = Vec::with_capacity(source.len());
+    for (i, line) in source.iter().enumerate() {
+        if gone.iter().any(|(from, to)| i >= *from && i <= *to) {
+            continue;
+        }
+        if i == master_end {
+            out.extend(exdates.iter().cloned());
+        }
+        out.push(line.clone());
+    }
+    lines::fold(&out)
 }
 
 /// The lessons of an agenda, each an event of its own with the time zones it
@@ -141,6 +217,8 @@ pub fn lessons(extension: &str, agenda: &AgendaReply, words: &Words, busy: bool,
         if own.is_empty() {
             return Err(Problem::Unreadable);
         }
+        // Cancelled times of a series taken out of it, where the agenda's cancelled events go (review R5).
+        let object = if agenda.cancelled == Cancelled::Remove { without_cancelled_turns(&object) } else { object };
         let contact = agenda.ties.get(&own).and_then(|tied| cards.get(&super::person_mark(extension, &tied.set, &tied.person)).map(|card| contact_line(card, &tied.name)));
         let hash = lesson_hash(&object, contact.as_deref());
         let uid = super::event_uid(extension, &agenda.id, &own);
@@ -149,7 +227,7 @@ pub fn lessons(extension: &str, agenda: &AgendaReply, words: &Words, busy: bool,
             return Err(Problem::TooLarge);
         }
         let Some((start, end)) = agenda::first_times(&text, &TimeZone::UTC) else { return Err(Problem::Unreadable) };
-        out.push(Lesson { file: super::event_file(&uid), uid, text, hash, start, end });
+        out.push(Lesson { file: super::event_file(&uid), uid, cancelled: is_cancelled(&object), text, hash, start, end });
     }
     Ok(out)
 }
@@ -196,8 +274,8 @@ fn lesson_hash(object: &str, contact: Option<&str>) -> String {
 /// this agenda (`busy`), its description ending with where it comes from, a
 /// cancelled one said so in its title, and its hash.
 fn marked(object: &str, uid: &str, category: &str, hash: &str, words: &Words, busy: bool, contact: Option<&str>) -> String {
+    let cancelled = says_cancelled(object);
     let source = lines::unfold(object);
-    let cancelled = source.iter().any(|l| lines::name(l) == "STATUS" && lines::value(l).trim().eq_ignore_ascii_case("CANCELLED"));
     let mut out: Vec<String> = Vec::with_capacity(source.len() + 5);
     let (mut inside, mut titled, mut described) = (false, false, false);
     // The extension's name first, then the event's own categories, each once (case and accents aside).
@@ -335,11 +413,20 @@ pub struct Plan {
 /// of this agenda (`held`) and the hashes this device noted (`noted`): see
 /// the module's rules. `read`: the period the extension says it read; none,
 /// and nothing is removed; `unread`: its days not read, never touched.
-pub fn plan(dir: &Path, lessons: &[Lesson], held: &BTreeMap<String, Held>, noted: &BTreeMap<String, String>, read: Option<(i64, i64)>, unread: &[(i64, i64)]) -> Plan {
+/// `cancelled`: what becomes of a lesson the service cancelled; taken out
+/// (`Cancelled::Remove`), it is never written and leaves the calendar when it
+/// is there, whatever the period: the answer names it, which proves it.
+pub fn plan(dir: &Path, lessons: &[Lesson], held: &BTreeMap<String, Held>, noted: &BTreeMap<String, String>, read: Option<(i64, i64)>, unread: &[(i64, i64)], cancelled: Cancelled) -> Plan {
     let mut plan = Plan::default();
     let mut answered = BTreeSet::new();
     for lesson in lessons {
         answered.insert(lesson.uid.as_str());
+        if lesson.cancelled && cancelled == Cancelled::Remove {
+            if let Some(there) = held.get(&lesson.uid) {
+                plan.remove.push((there.path.clone(), lesson.uid.clone()));
+            }
+            continue;
+        }
         match held.get(&lesson.uid) {
             Some(there) => {
                 let known = there.hash.as_deref().or_else(|| noted.get(&lesson.uid).map(String::as_str));
@@ -481,7 +568,7 @@ pub fn take(extension: &str, agenda: &AgendaReply, calendar: &vdir::Collection, 
     let lessons = lessons(extension, agenda, words, busy, &cards)?;
     let held = held(&calendar.dir, extension, &agenda.id);
     let mut noted = load_noted(extension);
-    let plan = plan(&calendar.dir, &lessons, &held, &noted.events, agenda.read, &agenda.unread);
+    let plan = plan(&calendar.dir, &lessons, &held, &noted.events, agenda.read, &agenda.unread, agenda.cancelled);
     let mut done = Done { unchanged: plan.unchanged, clash: plan.clash, lessons: lessons.len(), ..Done::default() };
     if plan.write.is_empty() && plan.remove.is_empty() {
         // The hashes found on the events stand; a note missing is not worth a write.
@@ -717,6 +804,117 @@ mod tests {
         let l9 = crate::extensions::event_uid(EXT, "pupil-1", "L9@skolengo");
         assert_eq!(take(EXT, &answer("pupil-1", &[maths], true, &[]), &calendar, &words(), false).unwrap().removed, 1, "history's day read now: it goes, Art's day is not in the period");
         assert!(!text_of(&calendar, &l9).is_empty());
+    }
+
+    /// An agenda whose extension says its cancelled events are taken out
+    /// (`"cancelled": "remove"`, a pupil's lessons): a cancelled lesson is
+    /// never written, and one written before, when it was on, leaves the
+    /// calendar, even outside the period read and when every lesson of the
+    /// answer is cancelled (the answer names it: no absence). An agenda that
+    /// says nothing keeps them said cancelled, as a salon's bookings keep
+    /// their history; anything but "remove" reads so.
+    #[test]
+    fn a_cancelled_lesson_is_taken_out_where_its_extension_says_so() {
+        const EXT: &str = "cancel-test";
+        let calendar = calendar("Door cancelled");
+        let reply = |lessons: &[String], period: bool, cancelled: Option<&str>| {
+            let calendar = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\n{}END:VCALENDAR\r\n", lessons.concat());
+            let mut json = serde_json::json!({ "agendas": [{ "id": "pupil-1", "name": "Timetable: Alex", "calendar": calendar }] });
+            if period {
+                json["agendas"][0]["period"] = serde_json::json!({ "from": "2026-11-16T00:00:00Z", "until": "2026-11-23T00:00:00Z" });
+            }
+            if let Some(word) = cancelled {
+                json["agendas"][0]["cancelled"] = serde_json::json!(word);
+            }
+            refresh_reply(&json.to_string()).unwrap().agendas.remove(0)
+        };
+        let maths = lesson("L1@skolengo", "20261117T080000Z", "20261117T090000Z", "Maths", "");
+        let history = lesson("L2@skolengo", "20261118T080000Z", "20261118T090000Z", "History", "");
+        let cancelled = |text: &str| text.replace("STATUS:CONFIRMED\r\n", "STATUS:CANCELLED\r\n");
+        let (l1, l2) = (crate::extensions::event_uid(EXT, "pupil-1", "L1@skolengo"), crate::extensions::event_uid(EXT, "pupil-1", "L2@skolengo"));
+        assert_eq!(reply(&[maths.clone()], true, None).cancelled, Cancelled::Keep, "unsaid: kept");
+        assert_eq!(reply(&[maths.clone()], true, Some("Remove")).cancelled, Cancelled::Keep, "anything but \"remove\": kept");
+        // Both on: written.
+        let done = take(EXT, &reply(&[maths.clone(), history.clone()], true, Some("remove")), &calendar, &words(), false).unwrap();
+        assert_eq!(done.written, 2);
+        // History cancelled at school: taken out of the calendar; Maths left.
+        let done = take(EXT, &reply(&[maths.clone(), cancelled(&history)], true, Some("remove")), &calendar, &words(), false).unwrap();
+        assert_eq!((done.written, done.removed), (0, 1));
+        assert!(text_of(&calendar, &l2).is_empty() && !text_of(&calendar, &l1).is_empty());
+        // Every lesson of the answer cancelled, no period said: still taken out, never written.
+        let done = take(EXT, &reply(&[cancelled(&maths), cancelled(&history)], false, Some("remove")), &calendar, &words(), false).unwrap();
+        assert_eq!((done.written, done.removed), (0, 1));
+        assert!(text_of(&calendar, &l1).is_empty() && text_of(&calendar, &l2).is_empty(), "nothing cancelled stays");
+        // Back on at school: written again.
+        assert_eq!(take(EXT, &reply(&[maths.clone()], true, Some("remove")), &calendar, &words(), false).unwrap().written, 1);
+        // An agenda that says nothing (a salon's): the cancelled one stays, said so.
+        let kept = take(EXT, &reply(&[cancelled(&maths)], true, None), &calendar, &words(), false).unwrap();
+        assert_eq!((kept.written, kept.removed), (1, 0));
+        let text = text_of(&calendar, &l1);
+        assert!(text.contains("SUMMARY:Cancelled: Maths") && text.contains("STATUS:CANCELLED"), "{text}");
+    }
+
+    /// An extension's lessons written free into an agenda of yours (its
+    /// switch off for busy time) keep Sioul's usual reminder, as your own
+    /// events there do (review R2 of 28 November 2026): the door's TRANSP is
+    /// the agenda's switch, never your own word; one of your own events you
+    /// marked free yourself still gets none.
+    #[test]
+    fn a_lesson_in_an_agenda_of_yours_keeps_the_usual_reminder() {
+        const EXT: &str = "remind-test";
+        let calendar = calendar("Door reminders");
+        let reply = answer("pupil-1", &[lesson("R1@skolengo", "20261117T080000Z", "20261117T090000Z", "Maths", "")], true, &[]);
+        take(EXT, &reply, &calendar, &words(), false).unwrap();
+        let uid = crate::extensions::event_uid(EXT, "pupil-1", "R1@skolengo");
+        let file = calendar.dir.join(crate::extensions::event_file(&uid));
+        assert!(text_of(&calendar, &uid).contains("TRANSP:TRANSPARENT"));
+        let read = |path: &Path| agenda::file_occurrences(path, &calendar, 1_794_700_000, 1_797_000_000, &TimeZone::UTC).remove(0);
+        let lesson = read(&file);
+        assert!(lesson.transparent && !lesson.own_free && lesson.authored, "{lesson:?}");
+        assert!(!lesson.holds_time(), "free still: no time of yours");
+        assert_eq!(crate::reminders::usual_minutes(&lesson, 15), 15, "the usual reminder, as your own events");
+        // Your own event in the same calendar, marked free by you: none by itself.
+        let own = calendar.dir.join("own-free.ics");
+        vdir::write_item(&own, "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:own-free\r\nDTSTAMP:20261116T000000Z\r\nDTSTART:20261118T080000Z\r\nDTEND:20261118T090000Z\r\nSUMMARY:Call\r\nTRANSP:TRANSPARENT\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n").unwrap();
+        assert_eq!(crate::reminders::usual_minutes(&read(&own), 15), 0);
+    }
+
+    /// With `"cancelled": "remove"`, one cancelled time of a series takes out
+    /// that time alone (review R5 of 28 November 2026): the series is written
+    /// with an EXDATE in its place, its other times kept; a series whose
+    /// master is cancelled goes whole. (A reply's allow-list keeps no series
+    /// today, `reply::clean`: the door holds this whatever comes.)
+    #[test]
+    fn a_cancelled_time_of_a_series_leaves_only_that_time() {
+        const EXT: &str = "series-cancel-test";
+        let calendar = calendar("Door series");
+        let mut reply = answer("pupil-1", &[lesson("W0@skolengo", "20261117T080000Z", "20261117T090000Z", "Maths", "")], true, &[]);
+        reply.cancelled = Cancelled::Remove;
+        let series = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\nBEGIN:VEVENT\r\nUID:W1@skolengo\r\nDTSTAMP:20261116T000000Z\r\nDTSTART:20261116T080000Z\r\nDTEND:20261116T090000Z\r\nRRULE:FREQ=WEEKLY;COUNT=4\r\nSUMMARY:Weekly maths\r\nSTATUS:CONFIRMED\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:W1@skolengo\r\nDTSTAMP:20261116T000000Z\r\nRECURRENCE-ID:20261123T080000Z\r\nDTSTART:20261123T080000Z\r\nDTEND:20261123T090000Z\r\nSUMMARY:Weekly maths\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        reply.calendar = series.to_string();
+        let made = lessons(EXT, &reply, &words(), false, &BTreeMap::new()).unwrap();
+        assert_eq!(made.len(), 1);
+        assert!(!made[0].cancelled, "one time cancelled is no cancelled lesson");
+        let text: String = lines::unfold(&made[0].text).iter().map(|l| format!("{l}\n")).collect();
+        assert!(text.contains("EXDATE:20261123T080000Z") && text.contains("RRULE:FREQ=WEEKLY;COUNT=4") && !text.contains("RECURRENCE-ID") && !text.contains("STATUS:CANCELLED") && !text.contains("Cancelled:"), "{text}");
+        let done = take(EXT, &reply, &calendar, &words(), false).unwrap();
+        assert_eq!((done.written, done.removed), (1, 0));
+        let uid = crate::extensions::event_uid(EXT, "pupil-1", "W1@skolengo");
+        let file = calendar.dir.join(crate::extensions::event_file(&uid));
+        let starts: Vec<i64> = agenda::file_occurrences(&file, &calendar, 1_794_700_000, 1_797_000_000, &TimeZone::UTC).iter().map(|o| o.start).collect();
+        let day = |text: &str| text.parse::<jiff::Timestamp>().unwrap().as_second();
+        assert_eq!(starts, [day("2026-11-16T08:00:00Z"), day("2026-11-30T08:00:00Z"), day("2026-12-07T08:00:00Z")], "three times of four, the 23rd's gone");
+        // Its master cancelled: the series goes whole.
+        reply.calendar = series.replacen("STATUS:CONFIRMED", "STATUS:CANCELLED", 1);
+        let done = take(EXT, &reply, &calendar, &words(), false).unwrap();
+        assert_eq!((done.written, done.removed), (0, 1));
+        assert!(!file.exists());
+        // Kept, as an agenda that says nothing keeps them: the series written, nothing taken out.
+        reply.calendar = series.to_string();
+        reply.cancelled = Cancelled::Keep;
+        let done = take(EXT, &reply, &calendar, &words(), false).unwrap();
+        assert_eq!((done.written, done.removed), (1, 0));
+        assert!(file.exists());
     }
 
     /// The person's own busy time: an agenda the person counts as busy is
@@ -979,7 +1177,7 @@ mod tests {
             reply.calendar = reply.calendar.replace("L1@skolengo", uid);
             // Every write the door plans is a file of the calendar's own folder, of a safe name.
             let lessons = lessons(EXT, &reply, &words(), false, &BTreeMap::new()).unwrap();
-            let planned = plan(&calendar.dir, &lessons, &BTreeMap::new(), &BTreeMap::new(), reply.read, &[]);
+            let planned = plan(&calendar.dir, &lessons, &BTreeMap::new(), &BTreeMap::new(), reply.read, &[], Cancelled::Keep);
             for (path, ..) in &planned.write {
                 assert_eq!(path.parent(), Some(calendar.dir.as_path()), "{agenda} {uid}");
                 let name = path.file_name().unwrap().to_string_lossy();

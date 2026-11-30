@@ -269,18 +269,19 @@ pub(crate) fn merge(qt: &QtThread, shared: &Arc<Shared>, lead: &str, other: &str
     }
 }
 
-/// Two cards are not one person: never offered again here; returns what went wrong, else "".
+/// Two cards are not one person: never offered again, here and, through the
+/// sharing, on your other devices (`NotTheSame`, decided 26 November 2026);
+/// returns what went wrong, else "".
 pub(crate) fn not_same(qt: &QtThread, shared: &Arc<Shared>, first: &str, second: &str) -> String {
     let everyone = everyone(shared);
     let (Some(a), Some(b)) = (everyone.iter().find(|c| c.key == first), everyone.iter().find(|c| c.key == second)) else { return tr().text("contact-gone", None) };
-    let path = NotTheSame::default_path();
-    let mut apart = NotTheSame::load(&path);
-    apart.remember(a, b);
-    if let Err(e) = apart.save(&path) {
+    if let Err(e) = NotTheSame::remember_in(&NotTheSame::default_path(), a, b) {
         return e;
     }
     tell(qt, shared, say("dup-kept-apart", &[("names", format!("{}, {}", a.name, b.name))]));
     find(qt, shared);
+    // Your other devices told: the pair goes with the settings.
+    crate::share::exchange(qt, shared);
     String::new()
 }
 

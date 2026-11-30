@@ -784,7 +784,7 @@ pub(crate) fn settings_view() -> String {
         movement: health.movement.clone(),
         chats: health.chats.clone(),
         errands_list: errands_list(&health).unwrap_or_default(),
-        lists: sioul_core::tasks::lists().into_iter().filter(|c| !c.read_only).map(|c| serde_json::json!({ "id": format!("{}/{}", c.account, c.id), "name": c.label(&config, tr()), "local": c.account == sioul_core::vdir::LOCAL })).collect(),
+        lists: sioul_core::tasks::lists().into_iter().filter(|c| !c.read_only).map(|c| serde_json::json!({ "id": format!("{}/{}", c.account, c.id), "name": c.label(&config, tr()), "local": c.account == sioul_core::vdir::LOCAL, "kept": c.kept(&config, tr()) })).collect(),
     })
 }
 
@@ -5334,7 +5334,7 @@ pub(crate) fn tick(qt: &QtThread, shared: &Arc<Shared>) {
         let edit = TaskEdit { title, start: errand.day.to_string(), categories: vec![tr().text("health-category", None)], estimate: 30, ..TaskEdit::default() };
         let task = match &target {
             Some(list) => work::create_task(qt, shared, &edit, list),
-            None => work::local_task(qt, shared, &tr().text("health-list", None), &edit),
+            None => work::no_list(),
         };
         if let Ok(uid) = task {
             made.push((errand.key, uid));

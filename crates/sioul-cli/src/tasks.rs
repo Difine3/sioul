@@ -1113,7 +1113,7 @@ fn import(s: &Session, file: &Path, no_sync: bool, dry_run: bool) -> Result<(), 
             let predecessor = uid_of(&plan.prefix, key);
             let Some(path) = written.get(&predecessor).filter(|p| p.present()) else { continue };
             let current = crate::files::read_to_string(path).map_err(|e| e.to_string())?;
-            let text = tasks::set_gap(&current, &successor, i64::from(*days) * 1440, &now)?;
+            let text = tasks::set_gap(&current, &successor, tasks::Gap::minutes(i64::from(*days) * 1440), &now)?;
             if text != current && !dry_run {
                 vdir::write_item(path, &text)?;
             }
@@ -1439,7 +1439,7 @@ mod tests {
         use sioul_core::ties::{Open, Sources, TieIndex};
         let s = Session { config: sioul_core::config::Config::default(), config_path: PathBuf::new(), tr: sioul_core::i18n::Translator::new("en") };
         let rent = Task { uid: "rent".into(), title: "Pay the rent".into(), links: vec![Link { uri: "mid:rent@landlord.example".into(), label: String::new(), rel: "via".into() }], projects: vec!["flat".into()], ..Task::default() };
-        let iban = Task { uid: "iban".into(), title: "Find the IBAN".into(), relations: vec![tasks::Relation { kind: "PARENT".into(), uid: "rent".into(), gap: 0 }], ..Task::default() };
+        let iban = Task { uid: "iban".into(), title: "Find the IBAN".into(), relations: vec![tasks::Relation { kind: "PARENT".into(), uid: "rent".into(), gap: 0, months: 0 }], ..Task::default() };
         let mut mail = MailIndex::default();
         mail.insert("rent@landlord.example", MailRef { subject: "Rent for November".into(), address: "mina@landlord.example".into(), ..MailRef::default() });
         let flat = sioul_core::projects::Project { id: "flat".into(), title: "Flat".into(), ..Default::default() };
