@@ -225,12 +225,12 @@ fn the_presets_follow_your_settings() {
     // Off: nothing, the ways kept for when it is on again.
     let off: Config = toml::from_str("[porch]\ncall_back = false\ncall_again = false\n[presets.missed-call-task]\non = false\nways = [\"out\"]\n").unwrap();
     assert!(run_with(&off, &[missed.clone(), unreached.clone()], &[]).is_empty());
-    assert_eq!(missed_call_preset(&off), crate::config::PresetSettings { on: Some(false), ways: Some(vec!["out".into()]) });
+    assert_eq!(missed_call_preset(&off), crate::config::PresetSettings { on: Some(false), ways: Some(vec!["out".into()]) , ..Default::default() });
     // A device before format 3 turned "A task to call back" on since: carried, theirs alone.
     let older_word: Config = toml::from_str("[porch]\ncall_back = true\ncall_again = false\n[presets.missed-call-task]\non = false\nways = [\"out\"]\n").unwrap();
-    assert_eq!(missed_call_preset(&older_word), crate::config::PresetSettings { on: Some(true), ways: Some(vec!["in".into()]) });
+    assert_eq!(missed_call_preset(&older_word), crate::config::PresetSettings { on: Some(true), ways: Some(vec!["in".into()]) , ..Default::default() });
     // Before anything was written: the old switches, both off is off with both ways.
-    assert_eq!(missed_call_preset(&older_settings(&Switches { missed: false, unreached: false, ..s })), crate::config::PresetSettings { on: Some(false), ways: Some(vec!["in".into(), "out".into()]) });
+    assert_eq!(missed_call_preset(&older_settings(&Switches { missed: false, unreached: false, ..s })), crate::config::PresetSettings { on: Some(false), ways: Some(vec!["in".into(), "out".into()]) , ..Default::default() });
     assert!(preset_on(&older_settings(&s), MISSED_CALL_TASK) && preset_on(&older_settings(&s), CALL_CLOSES_TASK), "on unless said");
     // "call-closes-task" off: you spoke, the task stays open.
     let kept = kept_after(&apply(&[missed.clone()], &[], &s, &tr(), &paris()), &[]);
@@ -252,20 +252,20 @@ fn the_switches_are_carried_into_the_presets() {
     std::fs::write(&path, "# mine\nlanguage = \"en\"\n\n[porch]\ncalls = true\ncall_again = false\n").unwrap();
     assert!(crate::config::migrate_presets(&path).unwrap());
     let config = Config::load(&path).unwrap();
-    assert_eq!(config.presets.get(MISSED_CALL_TASK), Some(&crate::config::PresetSettings { on: Some(true), ways: Some(vec!["in".into()]) }));
+    assert_eq!(config.presets.get(MISSED_CALL_TASK), Some(&crate::config::PresetSettings { on: Some(true), ways: Some(vec!["in".into()]) , ..Default::default() }));
     assert_eq!((config.porch.call_back, config.porch.call_again, config.format), (true, false, Some(crate::config::FORMAT)));
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("# mine") && !text.contains("call_back"), "an unsaid switch stays unsaid: {text}");
     assert!(!crate::config::migrate_presets(&path).unwrap(), "once");
     // Set in the Presets tab: yours only; an older phone reads "call back" off, "call again" on.
-    crate::config::set_preset(&path, MISSED_CALL_TASK, &crate::config::PresetSettings { on: Some(true), ways: Some(vec!["out".into()]) }).unwrap();
+    crate::config::set_preset(&path, MISSED_CALL_TASK, &crate::config::PresetSettings { on: Some(true), ways: Some(vec!["out".into()]) , ..Default::default() }).unwrap();
     let config = Config::load(&path).unwrap();
     assert_eq!((config.porch.call_back, config.porch.call_again), (false, true));
     assert_eq!(missed_call_preset(&config).ways, Some(vec!["out".to_string()]));
-    crate::config::set_preset(&path, MISSED_CALL_TASK, &crate::config::PresetSettings { on: Some(false), ways: Some(vec!["out".into()]) }).unwrap();
+    crate::config::set_preset(&path, MISSED_CALL_TASK, &crate::config::PresetSettings { on: Some(false), ways: Some(vec!["out".into()]) , ..Default::default() }).unwrap();
     let config = Config::load(&path).unwrap();
     assert_eq!((config.porch.call_back, config.porch.call_again, preset_on(&config, MISSED_CALL_TASK)), (false, false, false));
-    crate::config::set_preset(&path, CALL_CLOSES_TASK, &crate::config::PresetSettings { on: Some(false), ways: None }).unwrap();
+    crate::config::set_preset(&path, CALL_CLOSES_TASK, &crate::config::PresetSettings { on: Some(false), ways: None, ..Default::default() }).unwrap();
     assert!(!preset_on(&Config::load(&path).unwrap(), CALL_CLOSES_TASK));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -338,8 +338,8 @@ fn a_call_s_fields_read_as_conditions() {
     assert!(yes(when("weekday", "is", &["wed"], ""), &mine) && yes(when("weekday", "is-not", &["sat,sun"], ""), &mine));
     assert!(yes(when("hour", "after", &["14:00"], ""), &mine) && yes(when("hour", "between", &["22:00"], "10:00"), &stranger) && !yes(when("hour", "between", &["22:00"], "10:00"), &mine));
     assert!(yes(when("phone", "is", &["pocket"], ""), &mine) && yes(when("phone", "is", &["phone-1"], ""), &mine) && !yes(when("phone", "is", &["tablet"], ""), &mine));
-    assert_eq!(events(&mine.call, 90), vec!["ends", "is-answered"]);
-    assert_eq!(events(&stranger.call, 90), vec!["ends", "is-missed"]);
+    assert_eq!(events(&mine.call, 90), vec!["ends", "is-answered"], "yours: it never came in");
+    assert_eq!(events(&stranger.call, 90), vec!["ends", "comes-in", "is-missed"]);
     assert_eq!(events(&call("10:00", 2, 40, NOA), 90), vec!["ends", "is-missed"], "your short call reached their voicemail");
 }
 
@@ -400,5 +400,60 @@ fn a_call_rule_s_acts_are_recorded_and_undone() {
     assert!(go(&[call("13:00", 1, 300, NOA)], &kept, &all).writes.is_empty(), "never closed again by a call");
     // The task, changed since it was made: its Undo leaves it.
     assert!(!engine::undo(&made, &place, None, &find, 4_000).unwrap().put_back && path.exists());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A call that comes in, a missed call, a voicemail left are "when"s of
+/// their own: a voicemail (a history row of type 4) is never a missed call;
+/// your rules tell, or make a task from a model, on any of them, with
+/// someone of your address books or a stranger, once per rule and call
+/// across devices; a task made so is tied to its call as made from it; a
+/// voicemail is given to the rules once, from a file of this phone's own.
+#[test]
+fn calls_that_come_in_and_voicemails_follow_your_rules() {
+    let zone = paris();
+    let region = crate::phones::region_named("FR");
+    let missed = call("09:00", 3, 0, NOA);
+    let answered = call("10:00", 1, 120, "01 99 00 55 55");
+    assert_eq!(events(&missed, 90), ["ends", "comes-in", "is-missed"]);
+    assert_eq!(events(&answered, 90), ["ends", "comes-in", "is-answered"]);
+    // A voicemail row, kept apart and given once.
+    let dir = std::env::temp_dir().join(format!("sioul-wiring-voicemail-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    let own = dir.join("voicemails.jsonl");
+    let rows = [HistoryRow { at: at("09:01"), seconds: 30, kind: 4, number: NOA.into(), presentation: 1 }, HistoryRow { at: at("09:00"), seconds: 0, kind: 3, number: NOA.into(), presentation: 1 }];
+    let left = carry_voicemail(&own, &rows, region, &|_| false, at("12:00")).unwrap();
+    assert_eq!(left.len(), 1, "the voicemail alone, never the missed call");
+    assert!(carry_voicemail(&own, &rows, region, &|_| false, at("12:00")).unwrap().is_empty(), "given once");
+    let voicemail = Call::of(&Logged { device: "phone-1".into(), ..left[0].clone() }, Some(noa()), State::default());
+    assert_eq!(events(&voicemail, 90), ["voicemail"]);
+    assert!(!voicemail.missed(), "never a missed call");
+    // Your rules: a notice when a voicemail is left, a task from a model when a call comes in.
+    let mut tell = Rule { id: "r-tell".into(), on: true, when: When { kind: "call".into(), event: "voicemail".into(), join: Join::All, conditions: vec![Condition { field: "card".into(), test: "exists".into(), ..Condition::default() }] }, ..Rule::default() };
+    tell.then = crate::wiring::store::Then { kind: "none".into(), action: "tell".into(), with: Default::default() };
+    let mut make = Rule { id: "r-make".into(), on: true, when: When { kind: "call".into(), event: "comes-in".into(), join: Join::All, conditions: vec![Condition { field: "way".into(), test: "is".into(), value: vec!["in".into()], until: String::new() }] }, ..Rule::default() };
+    make.then = crate::wiring::store::Then { kind: "task".into(), action: "make".into(), with: [("model".to_string(), crate::wiring::store::Param::Text("note".into()))].into_iter().collect() };
+    for rule in [&tell, &make] {
+        assert!(rule.problem().is_none(), "{:?}", rule.problem());
+        assert_eq!(rule.needed(), 2, "a Sioul of phase 1 never ran these");
+    }
+    let models = vec![crate::wiring::store::ModelRef { id: "note".into(), model: crate::wiring::store::Model { id: "note".into(), name: "Note the call".into(), prefix: "Note:".into(), business_days: Some(1), ..Default::default() }, project: None, editable: true }];
+    let list = crate::vdir::Collection { kind: crate::vdir::Kind::Calendars, account: "local".into(), id: "tasks".into(), dir: dir.join("tasks"), name: "Tasks".into(), color: None, read_only: false, components: vec!["VTODO".into()] };
+    let workdays = crate::routetasks::Workdays::new(&[], crate::vacations::DaysOff::default());
+    let calls: Vec<Seen> = [missed.clone(), answered.clone(), voicemail.clone()].into_iter().map(seen).collect();
+    let more = run_more(&calls, &[tell.clone(), make.clone()], &Acts::default(), &models, &|_| Some(list.clone()), &workdays, 90, region, &tr(), &zone, at("12:00"));
+    assert_eq!(more.notices.len(), 1);
+    assert_eq!(more.notices[0].body, "Voicemail from Noa Linden");
+    assert_eq!(more.tasks.len(), 2, "a task for each call that came in, a stranger's too");
+    let texts: Vec<&str> = more.tasks.iter().map(|(_, t)| t.as_str()).collect();
+    assert!(texts.iter().any(|t| t.contains("SUMMARY:Note: Call from Noa Linden")), "{texts:?}");
+    assert!(texts.iter().all(|t| t.contains("X-SIOUL-RULE:r-make") && t.contains("X-SIOUL-ORIGIN:sioul:call/")), "{texts:?}");
+    assert_eq!(more.ties.len(), 2);
+    assert!(more.ties.iter().all(|e| e.how == "made" && e.to.starts_with("sioul:call/")));
+    assert_eq!(more.acts.len(), 3);
+    // Recorded: never again, on any device.
+    let record = Acts::of(more.acts.clone());
+    let again = run_more(&calls, &[tell, make], &record, &models, &|_| Some(list.clone()), &workdays, 90, region, &tr(), &zone, at("12:05"));
+    assert!(again.acts.is_empty() && again.tasks.is_empty() && again.notices.is_empty());
     let _ = std::fs::remove_dir_all(&dir);
 }

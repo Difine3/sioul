@@ -518,6 +518,11 @@ pub fn rename_file(root: &Path) -> Result<PathBuf, String> {
 /// A route matches when every list it fills has at least one match.
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct Route {
+    /// A rule of the list does its work now (`wiring::migrate`: a rule whose
+    /// `origin` names this route): never run as a route here, its words kept
+    /// for a device on an older Sioul, which goes on running it. Not written.
+    #[serde(skip)]
+    pub retired: bool,
     /// Its id, given when it is written (`set_routes`, `ids::new`): an edit
     /// of it names it so, and one route changed on two devices stays one
     /// (`settings::rebased_by`). "" for one written before 10 November 2026,
@@ -572,7 +577,7 @@ pub struct RouteMatch {
 impl Route {
     /// What in the card this route matched; none if it does not take the card.
     pub fn explain(&self, card: &Card) -> Option<Vec<RouteMatch>> {
-        if self.is_empty() {
+        if self.is_empty() || self.retired {
             return None;
         }
         let domain = card.sender_domain().unwrap_or("");
@@ -599,7 +604,7 @@ impl Route {
     /// they tell: a route that needs words in the text or an attachment never
     /// matches here (such mail is tied to its project when it arrives).
     pub fn takes_header(&self, address: &str, subject: &str) -> bool {
-        if self.is_empty() || !self.text_contains.is_empty() || !self.attachment_contains.is_empty() {
+        if self.is_empty() || self.retired || !self.text_contains.is_empty() || !self.attachment_contains.is_empty() {
             return false;
         }
         let domain = address.rsplit_once('@').map_or("", |(_, d)| d);
@@ -673,7 +678,29 @@ impl ProjectStore {
         let path = file_in(root);
         let text = crate::files::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
         let projects = read_projects(&text).map_err(|e| format!("{}: {e}", path.display()))?;
-        Ok(ProjectStore { root: root.to_path_buf(), notes: root.to_path_buf(), projects, ties: Default::default() })
+        let mut store = ProjectStore { root: root.to_path_buf(), notes: root.to_path_buf(), projects, ties: Default::default() };
+        store.retire_converted(&crate::wiring::store::Rules::load(&crate::wiring::store::path()).unwrap_or_default());
+        Ok(store)
+    }
+
+    /// The routes a rule of the list does the work of now, marked retired
+    /// (`Route::retired`): any rule whose `origin` names the route by its id
+    /// (`project/<project>/route/<id>`, or its task's), on, off or changed
+    /// since. Such a route never acts here; only its rule does.
+    pub fn retire_converted(&mut self, rules: &crate::wiring::store::Rules) {
+        let named: std::collections::BTreeSet<(String, String)> = rules
+            .rules
+            .iter()
+            .filter_map(|r| match r.origin.split('/').collect::<Vec<_>>().as_slice() {
+                ["project", project, "route", id] | ["project", project, "route", id, "task"] => Some(((*project).to_string(), (*id).to_string())),
+                _ => None,
+            })
+            .collect();
+        for project in &mut self.projects {
+            for route in &mut project.routes {
+                route.retired = !route.id.is_empty() && named.contains(&(project.id.clone(), route.id.clone()));
+            }
+        }
     }
 
     /// The projects where this device keeps them (`Config::places`), their notes named from its notes folder.
@@ -738,6 +765,10 @@ impl ProjectStore {
 /// A route as the settings edit it: each list may be empty.
 #[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
 pub struct RouteValue {
+    /// A rule of the list does its work now (`Route::retired`): its page shows
+    /// it read-only, with the way to its rule.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub retired: bool,
     /// Its id, when it has one (`Route::id`): the window sends it back with
     /// the route's new words, so that the edit names it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -760,6 +791,7 @@ pub struct RouteValue {
 impl From<&Route> for RouteValue {
     fn from(route: &Route) -> RouteValue {
         RouteValue {
+            retired: route.retired,
             id: route.id.clone(),
             from_domains: route.from_domains.clone(),
             from_addresses: route.from_addresses.clone(),
@@ -775,6 +807,7 @@ impl RouteValue {
     /// The route as a project's routes read it.
     pub fn route(&self) -> Route {
         Route {
+            retired: false,
             id: self.id.clone(),
             from_domains: self.from_domains.clone(),
             from_addresses: self.from_addresses.clone(),
@@ -878,6 +911,47 @@ pub fn remove_project(file: &Path, project_id: &str) -> Result<(), String> {
 /// What a route's table holds that this Sioul writes: every other key (a
 /// newer Sioul's) stays as it is when the route is written again.
 const ROUTE_KEYS: [&str; 7] = ["id", "from_domains", "from_addresses", "subject_contains", "text_contains", "attachment_contains", "makes"];
+
+/// Gives an id to every route written without one (an older Sioul's, or one
+/// written by hand), in place, its words untouched: the routes' identity
+/// before they are converted into rules (`wiring::migrate`), which name them
+/// by it alone. What it gave: each project's id and the id given.
+pub fn give_route_ids(file: &Path) -> Result<Vec<(String, String)>, String> {
+    crate::filelock::with_lock(file, || {
+        let mut doc = read_doc(file, false)?;
+        let ids: Vec<String> = [TABLE, OLD_TABLE].iter().filter_map(|name| doc.get(name).and_then(Item::as_array_of_tables)).flat_map(|l| l.iter().filter_map(id_of).map(str::to_string).collect::<Vec<_>>()).collect();
+        let mut given = Vec::new();
+        for project_id in ids {
+            let Some(project) = entry_mut(&mut doc, &project_id) else { continue };
+            let Some(routes) = project.get_mut("route").and_then(Item::as_array_of_tables_mut) else { continue };
+            for table in routes.iter_mut().filter(|t| id_of(t).is_none_or(|id| id.trim().is_empty())) {
+                let id = crate::ids::new();
+                table["id"] = toml_edit::value(id.as_str());
+                given.push((project_id.clone(), id));
+            }
+        }
+        if !given.is_empty() {
+            write_doc(file, &doc)?;
+        }
+        Ok(given)
+    })
+}
+
+/// The ids `give_route_ids` gave taken off again (its Undo): each route that
+/// still has it, its words untouched.
+pub fn take_route_ids(file: &Path, given: &[(String, String)]) -> Result<(), String> {
+    crate::filelock::with_lock(file, || {
+        let mut doc = read_doc(file, false)?;
+        for (project_id, id) in given {
+            let Some(project) = entry_mut(&mut doc, project_id) else { continue };
+            let Some(routes) = project.get_mut("route").and_then(Item::as_array_of_tables_mut) else { continue };
+            for table in routes.iter_mut().filter(|t| id_of(t) == Some(id.as_str())) {
+                table.remove("id");
+            }
+        }
+        write_doc(file, &doc)
+    })
+}
 
 /// Replaces a project's routes in its file, in place: its other fields and
 /// the file's comments stay. Routes left empty are dropped. Each keeps its

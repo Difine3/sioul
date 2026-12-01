@@ -105,7 +105,8 @@ pub fn arrived(here: &Here, files: &[PathBuf], first: bool) -> Arrived {
         Err(e) => (Rules::default(), Some(e)),
     };
     // A rule that runs, or what an Undo elsewhere took back, which this device takes back too, rules or none.
-    if engine::has_work(&rules, &record, here.device, || false) {
+    // The presets the engine runs count as rules (on unless you turned them off).
+    if engine::has_work(&rules, &record, here.device, || !engine::presets_on(config).is_empty()) {
         let mut engine = Engine::of(config, here.device, &now, rules, store, senders, Vec::new());
         engine.acts = record;
         engine.tells_here = here.tells_here;

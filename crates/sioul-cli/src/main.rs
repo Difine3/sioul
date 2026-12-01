@@ -57,6 +57,7 @@ mod mcp;
 mod money;
 mod pgp;
 mod remind;
+mod rules;
 mod store;
 // The spam filter learned on this device (sioul-learn): every device trains its own.
 mod spam;
@@ -309,6 +310,10 @@ enum Command {
     /// contacts' categories would propose, and how well a model of them sorts your mail.
     #[command(subcommand)]
     Topics(topics::TopicsCommand),
+    /// Your rules: older settings (projects' routes and their tasks, topics' senders, rules an
+    /// older Sioul saved) converted into rules of the list, `migrate --dry-run` saying what changes.
+    #[command(subcommand)]
+    Rules(rules::RulesCommand),
     /// What Sioul keeps on this device, sealed: its files read and written through the seal.
     #[command(subcommand)]
     Store(store::StoreCommand),
@@ -513,6 +518,7 @@ fn main() -> ExitCode {
         Command::Mcp => mcp::run(&session),
         Command::Spam(command) => spam::run(&session, command),
         Command::Topics(command) => topics::run(&session, command),
+        Command::Rules(command) => rules::run(&session, command),
     };
     result.map_or_else(
         |message| {

@@ -4012,6 +4012,8 @@ set-words-add = Ajouter un mot
 set-routes = Les règles de ce projet
 set-routes-help = Les courriels vont dans ce projet quand une règle correspond : chaque ligne remplie d’une règle doit correspondre. Plusieurs mots ou domaines sur une ligne : l’un d’eux suffit. Une réponse dans la conversation d’un courriel du projet le suit.
 set-route = Règle
+set-route-retired = Une règle fait maintenant le travail de cette route : changez-la dans Paramètres ▸ Règles. Ses mots restent ici pour vos appareils sur un Sioul plus ancien.
+set-route-open-rule = Ouvrir Paramètres ▸ Règles
 set-route-domains = Des domaines
 set-route-addresses = Des adresses
 set-route-subject = Mots dans le sujet
@@ -8549,6 +8551,14 @@ words-line-folders = Dossiers de courriels
 words-line-folders-help = Un dossier qui porte l’un de ces noms, quand son serveur ne dit pas à quoi il sert, est celui des envoyés, des brouillons, des indésirables, la corbeille ou les archives. Retirez un nom, et ce dossier est un dossier comme les autres.
 words-line-brands = Noms empruntés
 words-line-brands-help = Un expéditeur qui affiche l’un de ces noms hors de ses domaines est mis de côté comme l’empruntant. Un nom qui est aussi un mot courant ou un lieu ne compte que seul ou à côté des mots d’un service (« Service client Orange »), si bien que « Café de la Poste » est le nom de quelqu’un. Retirez un nom, et ses imitations vous parviennent.
+words-line-kinds = Ce qu’est un courriel
+words-line-kinds-help = Un courriel qui porte ces mots dans son objet ou ses premières lignes est reconnu comme un paiement refusé, une alerte de connexion, quelque chose qui attend sur un site, un colis, un avis de non-remise ou un renouvellement : vos règles peuvent suivre chacun de ces types (Paramètres ▸ Règles). Retirez un mot, et un tel courriel n’est plus reconnu ainsi.
+words-list-kinds-payment-refused = Un paiement refusé
+words-list-kinds-sign-in-notice = Une connexion à votre compte
+words-list-kinds-site-waits = Quelque chose attend sur un site
+words-list-kinds-parcel = Un colis
+words-list-kinds-bounce = Un message non remis (son objet)
+words-list-kinds-renewal = Un renouvellement
 words-line-payments = Factures et paiements
 words-line-payments-help = Un courriel qui porte ces mots propose une ligne pour vos budgets : une facture à payer, un paiement fait, de l’argent reçu, une commande, un remboursement. Retirez un mot, et ce courriel ne propose rien.
 words-line-bank = Les fichiers de votre banque
@@ -9726,6 +9736,8 @@ cli-spam-import--remove = Retire cette source : le prochain entraînement appr
 cli-spam-why = Pourquoi le filtre juge un courriel comme il le fait : les mots et les faits d’en-tête qui ont pesé (pour vous : il montre les mots du courriel)
 cli-topics = Les thèmes des courriels mesurés sur cet ordinateur : les thèmes que proposeraient vos dossiers, vos projets et les catégories de vos contacts, et comment un modèle de ces thèmes trie vos courriels
 cli-topics-train = Entraîne le modèle des thèmes sur chaque courriel gardé ici, vos thèmes et ce que vous en avez dit (ce que fait la tâche de chaque semaine après le filtre à indésirables) : les thèmes qui passent le seuil (20 courriels de 3 expéditeurs, ou 50 d’un seul organisme) appris, la table remplacée seulement si elle n’est pas moins bonne, puis les courriels gardés ici jugés par elle. --no-replace mesure sans rien écrire
+cli-rules = Vos règles : les anciens réglages (les routes des projets et leurs tâches, les expéditeurs des thèmes, les règles qu’un Sioul plus ancien a enregistrées) convertis en règles de la liste, `migrate --dry-run` disant ce qui change
+cli-rules-migrate = Les anciens réglages (les routes des projets et leurs tâches, les expéditeurs des thèmes, les règles qu’un Sioul plus ancien a enregistrées) deviennent des règles de la liste, chacune faisant ce qu’il faisait ; ce qui ne le peut pas reste où il est, et dit pourquoi. Rien ne change avec --dry-run
 cli-topics-seeds = Les thèmes que Sioul proposerait à partir de vos dossiers, des catégories de vos contacts et des expéditeurs des thèmes prédéfinis (presets/topics.json), parmi tous les courriels gardés ici (Envoyés et archives compris) ; les correspondances de chaque thème prédéfini, comptées
 cli-topics-eval = Entraîne le classifieur de fastText sur les thèmes proposés et le teste dans l’ordre du temps : chaque façon de dire « aucun thème », avec et sans les mots de l’expéditeur, à chaque nombre de cases ; la façon gardée, repliée et vérifiée ; ses changements
 cli-topics-eval--threads = Les fils d’exécution de fastText (les cœurs de l’ordinateur)
@@ -11070,6 +11082,7 @@ rules-test-is-not = n’est pas
 rules-test-contains = contient
 rules-test-not-contains = ne contient pas
 rules-test-has-words = a les mots
+rules-test-has-words-first = a les mots dans ses premières lignes
 rules-test-exists = existe
 rules-test-missing = n’existe pas
 rules-test-above = dépasse
@@ -11238,6 +11251,7 @@ rules-remove = Retirer cette règle
 rules-removed = Règle retirée : { $sentence }
 rules-switched-on = Règle activée : { $sentence }
 rules-switched-off = Règle éteinte : { $sentence } Elle reste dans la liste.
+rules-changed = Règle modifiée : { $sentence }
 rules-saved = Règle enregistrée : { $sentence }
 rules-saved-past = Règle enregistrée : { $sentence } { $done }
 rules-lately = { $n ->
@@ -11492,6 +11506,7 @@ rule-if-message-subject = { $test ->
        *[has-words] avec { $value } dans son objet
     }
 rule-if-message-text = { $test ->
+        [has-words-first] avec { $value } dans ses premières lignes
         [contains] dont le texte contient { $value }
         [not-contains] dont le texte ne contient pas { $value }
        *[has-words] avec { $value } dans son texte
@@ -11855,6 +11870,94 @@ rule-preset-do-not-disturb-by-reasons = Quand commence un moment pour une raison
 rule-preset-work-hours-over = Quand vos heures de travail sont finies, vous êtes prévenu une fois.
 rule-preset-books-thresholds = Quand vos factures approchent d’un seuil de vos comptes, vous êtes prévenu une fois.
 rule-preset-calls-screened = Quand un appel arrive sur un téléphone, il sonne ou va sur la messagerie comme le disent les appels de ce téléphone : le filtrage de chaque téléphone décide, avant qu’il ne sonne.
+rules-event-call-comes-in = arrive
+rules-event-call-voicemail = laisse un message vocal
+rule-heading-call-comes-in = Quand un appel arrive
+rule-heading-call-voicemail = Quand un message vocal est laissé
+rules-action-message-join-code = La ranger avec son code
+rules-action-message-tie-to-sent = Le dire sur le message que vous avez envoyé
+rules-refused-no-site = Aucun de vos sites n’est annoncé par son expéditeur.
+rules-refused-no-code = Aucun code n’est venu de son expéditeur dans les vingt minutes d’avant.
+rules-refused-no-sent = Le message dont il parle n’est pas ici.
+rules-refused-no-task = Aucune tâche ouverte n’attendait ce message.
+rules-model-payment-refused = Un paiement refusé
+rules-model-payment-refused-prefix = Paiement refusé :
+rule-act-site = { $wrote ->
+        [no] { $Subject } était déjà avec son site.
+       *[yes] { $Subject } replié dans son site.
+    }
+rule-act-code = { $wrote ->
+        [no] { $Subject } était déjà avec son code.
+       *[yes] { $Subject } rangé avec son code.
+    }
+rule-act-sent = { $wrote ->
+        [no] { $Subject } était déjà dit sur votre message.
+       *[yes] { $Subject } dit sur le message que vous avez envoyé.
+    }
+rule-act-closed = { $Subject } : envoyé, sa tâche est faite.
+rules-tell-body-item = { $event ->
+        [task-is-made] Une tâche a été créée : { $title }
+        [task-is-done] Une tâche est faite : { $title }
+        [task-comes-due] Une tâche arrive à sa date : { $title }
+        [event-is-made] Un événement a été créé : { $title }
+        [event-moves] Un événement a changé d’heure : { $title }
+       *[event-is-over] Un événement est passé : { $title }
+    }
+rules-call-said-comes-in = Appel de { $who }
+rules-call-said-is-missed = Appel manqué de { $who }
+rules-call-said-is-answered = Appel avec { $who }
+rules-call-said-voicemail = Message vocal de { $who }
+rules-call-said-ends = Appel avec { $who }
+rule-preset-payment-refused-task = Quand un courriel dit qu’un paiement a été refusé, une tâche pour payer de nouveau en est faite, pour le jour ouvré suivant.
+rule-preset-send-closes-task = Quand vous envoyez un courriel écrit depuis une tâche, cette tâche est faite.
+rule-preset-sign-in-joins-code = Quand un courriel dit que quelqu’un s’est connecté à votre compte, il est rangé avec le code que son expéditeur a envoyé juste avant, qui seul s’affiche sur le Porche.
+rule-preset-site-notice-folds = Quand un courriel dit que quelque chose vous attend sur l’un de vos sites, il est replié sur le Porche, une ligne par site.
+rule-preset-bounce-said = Quand un courriel dit que l’un des vôtres n’a pas pu être remis, c’est dit sur le message que vous avez envoyé.
+rule-do-message-join-code = { $same ->
+        [no] ranger son courriel avec son code
+       *[yes] le ranger avec le code d’avant
+    }
+rule-do-message-tie-to-sent = { $same ->
+        [no] dire son courriel sur celui que vous avez envoyé
+       *[yes] le dire sur le message que vous avez envoyé
+    }
+porch-folded-site = { $count ->
+        [one] Un avis plus ancien de { $site } est replié ici.
+       *[other] { $count } avis plus anciens de { $site } sont repliés ici.
+    }
+rules-field-message-for-task = s’il a été écrit depuis une tâche
+rule-if-message-for-task = { $test ->
+        [missing] qui n’a pas été écrit depuis une tâche
+       *[exists] écrit depuis une tâche
+    }
+rules-problem-newer = Faite par un Sioul plus récent : changez-la là-bas.
+porch-joined-notice = Rangée avec le code d’avant.
+porch-joined-code = Une alerte de connexion est venue après ce code.
+rules-refused-open-steps = Sa tâche a encore des étapes ouvertes, ou en attend une autre : elle vous est laissée.
+rule-do-task-make-list = , dans la liste { $value }
+rules-default-task-make-list = Sauf choix de votre part : la liste du modèle, sinon l’habituelle.
+rules-editor-view = Une règle de Sioul
+rules-editor-preset = Un préréglage
+rules-editor-preset-note = Ce qu’il surveille et ce qu’il fait sont à Sioul ; ses détails ci-dessous sont à vous, sur tous vos appareils, avec Annuler.
+rules-editor-view-note = Sioul le fait encore à sa façon : montré ici comme une règle. Là où c’est proposé, copiez-le pour en faire le vôtre.
+rules-voicemail-none = l’historique des appels de cet appareil n’a jamais tenu de message vocal : l’application de messagerie de votre téléphone n’en écrit pas, et une telle règle ne pourrait jamais agir.
+rules-stays-never-topic = Il reste dans Courriels ⚙ ▸ Thèmes : une règle ne sait pas encore écarter un thème.
+rules-stays-filter = Il reste dans Courriels ⚙ ▸ Filtres, appliqué à chaque relève dans son ordre : une règle ne sait pas encore déplacer un courriel.
+rules-stays-mail-rule = Elle reste avec son budget : une règle ne sait pas encore prévoir un paiement.
+rules-stays-unknown = Il reste où il est : ce Sioul ne sait pas le dire en règle.
+rules-migrate-offer = { $count ->
+        [one] Un ancien réglage peut devenir une règle.
+       *[other] { $count } anciens réglages peuvent devenir des règles.
+    }
+rules-migrate-see = Voir ce qui change
+rules-migrate-convert = Convertir
+rules-migrate-becomes = Devient une règle
+rules-migrate-stays = Reste où il est
+rules-migrate-done = { $count ->
+        [one] Un ancien réglage est maintenant une règle.
+       *[other] { $count } anciens réglages sont maintenant des règles.
+    }
+rules-migrate-nothing = Rien à convertir.
 rule-preset-missed-call-task = Quand un appel d’une personne de vos carnets d’adresses est manqué, une tâche pour la rappeler est créée ; quand un de vos appels ne la joint pas, une tâche pour réessayer. Une tâche par personne : un autre de ces appels y ajoute son heure.
 rule-preset-call-closes-task = Quand vous vous êtes parlé au téléphone, la tâche pour rappeler la personne est faite.
 rule-preset-bank-line-joined = Quand une ligne de l’export de votre banque arrive, elle est jointe au paiement qu’elle est, et une facture qu’elle règle est marquée payée.

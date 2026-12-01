@@ -83,7 +83,7 @@ fn condition(field: &str, test: &str, value: &[String]) -> Condition {
 /// subject and text, words in an attachment's name; all of them.
 fn when_of(route: &Route) -> When {
     let mut conditions = Vec::new();
-    for (field, test, list) in [("sender-domain", "is", &route.from_domains), ("sender", "is", &route.from_addresses), ("subject", "has-words", &route.subject_contains), ("text", "has-words", &route.text_contains), ("attachment", "contains", &route.attachment_contains)] {
+    for (field, test, list) in [("sender-domain", "is", &route.from_domains), ("sender", "is", &route.from_addresses), ("subject", "has-words", &route.subject_contains), ("text", "has-words-first", &route.text_contains), ("attachment", "contains", &route.attachment_contains)] {
         if list.iter().any(|v| !v.trim().is_empty()) {
             conditions.push(condition(field, test, list));
         }

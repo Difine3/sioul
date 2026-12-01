@@ -2624,6 +2624,14 @@ pub mod qobject {
         #[qinvokable]
         fn remove_rule(self: Pin<&mut Sioul>, id: &QString);
 
+        /// What converting the older settings into rules would do: {becomes, stays}, each [{kind, sentence, why}] (JSON).
+        #[qinvokable]
+        fn rules_migrate_plan(self: &Sioul) -> QString;
+
+        /// The older settings converted into rules, as one act, said with Undo.
+        #[qinvokable]
+        fn rules_migrate(self: Pin<&mut Sioul>);
+
         /// One act of a rule (JSON, as `rules_view` gave it) undone.
         #[qinvokable]
         fn undo_rule_act(self: Pin<&mut Sioul>, act: &QString);
@@ -8888,6 +8896,8 @@ impl qobject::Sioul {
         }
         // The extensions enabled here: refreshed at start and every three hours, their list read once a day (docs/extensions.md).
         crate::extensions::tick(&self.qt_thread());
+        // Your rules about tasks and events: what they show now, acted on once (docs/rules.md).
+        crate::arrivals::items_tick(&self.qt_thread(), &self.shared());
         // Mail's topic presets start once, when the mail kept here is enough to judge (docs/topics.md).
         crate::topics::day_one_by_itself(&self.qt_thread(), &self.shared());
         // The mail kept here judged by the topics' table, a table that arrived the rest at the next looks.
@@ -10349,6 +10359,14 @@ impl qobject::Sioul {
 
     fn remove_rule(self: Pin<&mut Self>, id: &QString) {
         crate::wiring::remove(&self.qt_thread(), &self.shared(), &id.to_string());
+    }
+
+    fn rules_migrate_plan(&self) -> QString {
+        QString::from(&crate::wiring::migrate_plan())
+    }
+
+    fn rules_migrate(self: Pin<&mut Self>) {
+        crate::wiring::migrate(&self.qt_thread(), &self.shared());
     }
 
     fn undo_rule_act(self: Pin<&mut Self>, act: &QString) {

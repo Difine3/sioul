@@ -46,6 +46,59 @@ use jiff::tz::TimeZone;
 /// The preset that closes a call's task once you spoke with them.
 pub const CALL_CLOSES_TASK: &str = "call-closes-task";
 
+/// What a voicemail left is, as a call's kind (`calls::Logged::kind`): a row
+/// of the phone's history of type 4, where its voicemail app writes one
+/// (`carry_voicemail`). Never written in the shared history: a Sioul before
+/// phase 2 would read it as a call nobody answered.
+pub const VOICEMAIL: &str = "voicemail";
+
+/// The voicemails this phone gave the rules already, by their id: its own
+/// file, in the rules' state folder, never shared (the rules run on the
+/// phone that has them, once).
+pub fn voicemail_file() -> std::path::PathBuf {
+    crate::config::state_dir().join("rules").join("voicemails.jsonl")
+}
+
+/// The voicemails among the rows Java read of this phone's history (type 4),
+/// those not given to the rules yet (by when and who), written in `own`
+/// under its lock, so that two processes give each once; oldest first. None
+/// older than `crate::calls::KEPT_DAYS`, nor a blocked caller's.
+pub fn carry_voicemail(own: &std::path::Path, rows: &[crate::calls::HistoryRow], region: Option<&Region>, blocked: &dyn Fn(&str) -> bool, now_ms: i64) -> Result<Vec<crate::calls::Logged>, String> {
+    let mut fresh: Vec<crate::calls::Logged> = rows
+        .iter()
+        .filter(|r| r.kind == 4 && r.at > 0 && r.at <= now_ms + 60_000 && now_ms - r.at <= crate::calls::KEPT_DAYS * 86_400_000)
+        .map(|r| {
+            let hidden = r.presentation != 1 || !r.number.chars().any(|c| c.is_ascii_digit());
+            let key = if hidden { String::new() } else { crate::phones::key(&r.number, region) };
+            crate::calls::Logged { at: r.at, key, hidden, out: false, answered: false, seconds: r.seconds.max(0), kind: VOICEMAIL.into(), device: String::new() }
+        })
+        .filter(|l| l.hidden || !blocked(&l.key))
+        .collect();
+    if fresh.is_empty() {
+        return Ok(Vec::new());
+    }
+    fresh.sort_by_key(|l| l.at);
+    crate::filelock::with_lock(own, || {
+        let known: std::collections::BTreeSet<String> = crate::files::read_to_string(own).unwrap_or_default().lines().map(str::trim).map(str::to_string).collect();
+        let mut text = String::new();
+        let mut written = Vec::new();
+        for line in fresh {
+            if !known.contains(&line.id()) && !text.contains(&format!("{}\n", line.id())) {
+                text.push_str(&line.id());
+                text.push('\n');
+                written.push(line);
+            }
+        }
+        if !written.is_empty() {
+            if let Some(parent) = own.parent() {
+                crate::files::create_dir_all(parent).map_err(|e| e.to_string())?;
+            }
+            crate::calls::append_private(own, &text)?;
+        }
+        Ok(written)
+    })
+}
+
 /// A call as a rule's conditions read it.
 #[derive(Debug, Clone)]
 pub struct Seen {
@@ -75,7 +128,14 @@ pub fn circle_of(who: crate::reach::Who) -> &'static str {
 /// `Call::not_reached`) or it `is-answered` (you spoke: `Call::spoke`).
 /// Never `rings`, the screening's moment.
 pub fn events(call: &Call, threshold: u32) -> Vec<&'static str> {
+    // A voicemail left is its own line of the phone's history, nothing else.
+    if call.kind == VOICEMAIL {
+        return vec!["voicemail"];
+    }
     let mut out = vec!["ends"];
+    if call.direction == Direction::Incoming {
+        out.push("comes-in");
+    }
     if call.missed() || call.not_reached(threshold) {
         out.push("is-missed");
     }
@@ -251,6 +311,87 @@ pub fn run(calls: &[Seen], kept: &[Kept], rules: &[Rule], acts: &Acts, threshold
         act.digest = book.text(&crate::links::id_of(&act.result)).map(|text| super::engine::digest(text.as_bytes())).unwrap_or_default();
     }
     Ran { writes: book.writes(), acts: done }
+}
+
+/// What the rules about calls make that is no call-back task: a notice
+/// (`tell`), a task from a model (`make`), each once per rule and call on
+/// every device (`Acts::touched`), the task named from the rule and the
+/// call (`engine::task_uid`) and tied to it as made from it. A task made so
+/// is kept from AI agents while calls are (`consent`), since its tie tells
+/// of a call.
+#[derive(Debug, Default)]
+pub struct More {
+    /// Each task to write: its file and its text.
+    pub tasks: Vec<(std::path::PathBuf, String)>,
+    /// Notices, for the phone to post as the moment allows.
+    pub notices: Vec<crate::notice::Notice>,
+    /// The ties to write: each task made from its call.
+    pub ties: Vec<crate::links::Edge>,
+    /// The acts to record once written (a notice's at once).
+    pub acts: Vec<Act>,
+}
+
+/// A call in words, as a task's title or a notice's text: "Missed call from
+/// Noa Linden" (their card's name, else their number, else "a hidden number").
+pub fn said(seen: &Seen, event: &str, region: Option<&Region>, tr: &Translator) -> String {
+    let call = &seen.call;
+    let who = call.contact.as_ref().map(|c| c.name.clone()).filter(|n| !n.trim().is_empty()).unwrap_or_else(|| if call.hidden { tr.text("calls-who-hidden", None) } else { crate::calls::shown_number(&call.number, region) });
+    let mut args = crate::i18n::args();
+    args.set("who", who);
+    tr.text(&format!("rules-call-said-{event}"), Some(&args))
+}
+
+/// The rules (`rules`, yours, in order) that tell or make a task from a
+/// model, over a phone's new calls (`calls`, oldest first): what to write
+/// and record (`More`). `models`: the models as the engine reads them;
+/// `list`: where a model's tasks go; `workdays`: the date asked.
+#[allow(clippy::too_many_arguments)]
+pub fn run_more(calls: &[Seen], rules: &[Rule], acts: &Acts, models: &[crate::wiring::store::ModelRef], list: &dyn Fn(&crate::wiring::store::Model) -> Option<crate::vdir::Collection>, workdays: &crate::routetasks::Workdays, threshold: u32, region: Option<&Region>, tr: &Translator, zone: &TimeZone, now_ms: i64) -> More {
+    use crate::wiring::store::Param;
+    let mut out = More::default();
+    for seen in calls {
+        let object = seen.call.address();
+        let happened = events(&seen.call, threshold);
+        for rule in rules.iter().filter(|r| matches!((r.then.kind.as_str(), r.then.action.as_str()), ("none", "tell") | ("task", "make")) && acts_on(r, seen, threshold, region, zone) && !acts.touched(&r.id, &object)) {
+            let event = happened.iter().find(|e| **e == rule.when.event).copied().unwrap_or("ends");
+            let fixed = |key: &str| rule.then.with.get(key).and_then(Param::text).filter(|t| !t.is_empty());
+            let base = Act { at: now_ms, rule: rule.id.clone(), object: object.clone(), depth: 1, same: super::engine::same(rule), ..Act::default() };
+            let words = said(seen, event, region, tr);
+            if rule.then.kind == "none" {
+                let level = fixed("level").unwrap_or_else(|| "now".into());
+                if level == "now" {
+                    let title = fixed("words").map(|w| crate::masking::text(&w)).unwrap_or_else(|| tr.text("rules-tell-title", None));
+                    out.notices.push(crate::notice::Notice::new(object.clone(), crate::notice::Kind::Minor, title, words.clone()));
+                }
+                out.acts.push(Act { act: "tell".into(), result: level.clone(), wrote: level == "now", ..base });
+                continue;
+            }
+            let Some(model) = fixed("model").and_then(|id| super::engine::builtin_model(&id, tr).or_else(|| crate::wiring::store::model(models, &id).map(|m| m.model.clone()))) else { continue };
+            let Some(target) = list(&model).filter(|l| !l.read_only) else { continue };
+            let uid = super::engine::task_uid(&rule.id, &object);
+            let path = target.dir.join(format!("{uid}.ics"));
+            let stamp = jiff::Timestamp::from_millisecond(seen.call.at).map_or_else(|_| jiff::Zoned::now().with_time_zone(zone.clone()), |t| t.to_zoned(zone.clone()));
+            let title = match fixed("title") {
+                Some(text) => format!("{} {}", model.prefix.trim(), crate::masking::text(&text)),
+                None => format!("{} {}", model.prefix.trim(), words),
+            };
+            let days = fixed("days").and_then(|d| d.parse().ok()).or(model.business_days).unwrap_or(crate::routetasks::UNSAID_DAYS);
+            let edit = crate::tasks::TaskEdit {
+                title: title.trim().to_string(),
+                due: workdays.date_asked(stamp.date(), days).to_string(),
+                estimate: model.estimate.unwrap_or(0),
+                projects: Some(model.project.clone()).filter(|p| !p.is_empty()).into_iter().collect(),
+                contacts: seen.call.contact.iter().cloned().collect(),
+                ..crate::tasks::TaskEdit::default()
+            };
+            let Ok(text) = crate::tasks::new_task(&edit, &uid, zone, &stamp).and_then(|text| crate::tasks::add_lines(&text, &[format!("{}:{}", crate::routetasks::ORIGIN, crate::lines::escape(&object)), format!("{}:{}", super::engine::RULE, crate::lines::escape(&rule.id))], &stamp)) else { continue };
+            let task = crate::links::task_uri(&uid);
+            out.ties.push(crate::links::Edge { from: task.clone(), to: object.clone(), how: super::engine::MADE.into() });
+            out.acts.push(Act { act: "task".into(), result: task, wrote: true, list: format!("{}/{}", target.account, target.id), digest: super::engine::digest(text.as_bytes()), ..base });
+            out.tasks.push((path, text));
+        }
+    }
+    out
 }
 
 /// What a rule about calls would have done with the calls given (`calls`,

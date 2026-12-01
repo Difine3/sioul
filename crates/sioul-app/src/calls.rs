@@ -574,10 +574,21 @@ fn carry_history(root: &Path, here: &str, now: i64) {
     let config = load_config();
     let senders = Senders::load(&config);
     let blocked = |key: &str| senders.judge_number(key).who == Who::Blocked;
-    match rules::carry_history(&own, &rows, senders.region(), &blocked, now) {
-        Ok(fresh) if !fresh.is_empty() => call_back(&fresh, here, &config, &senders),
-        Ok(_) => {}
+    let mut fresh = match rules::carry_history(&own, &rows, senders.region(), &blocked, now) {
+        Ok(fresh) => fresh,
+        Err(e) => {
+            eprintln!("sioul: calls: {e}");
+            Vec::new()
+        }
+    };
+    // The voicemails left, kept apart (a Sioul before phase 2 would read one as a call missed).
+    match sioul_core::wiring::call::carry_voicemail(&sioul_core::wiring::call::voicemail_file(), &rows, senders.region(), &blocked, now) {
+        Ok(left) => fresh.extend(left),
         Err(e) => eprintln!("sioul: calls: {e}"),
+    }
+    fresh.sort_by_key(|l| l.at);
+    if !fresh.is_empty() {
+        call_back(&fresh, here, &config, &senders);
     }
 }
 
@@ -618,19 +629,21 @@ fn call_back(fresh: &[rules::Logged], here: &str, config: &Config, senders: &Sen
             call::Seen { call, circle, phone_name: phone_name.clone() }
         })
         .collect();
+    let zone = sioul_core::zone::current();
+    let place = engine::Place::here(here);
+    let record = acts::Acts::read(&place.acts);
+    let now_ms = sioul_core::zone::now().timestamp().as_millisecond();
+    // Your rules that tell or make a task from a model: any call, with someone of your address books or not.
+    more_of_calls(&calls, &ruled, &record, &place, config, senders, &zone, now_ms);
     if calls.iter().all(|s| s.call.contact.is_none()) {
         return;
     }
-    let zone = sioul_core::zone::current();
     let kept: Vec<Kept> = sioul_core::tasks::lists()
         .iter()
         .filter(|list| !list.read_only)
         .flat_map(|list| list.items())
         .filter_map(|file| crate::files::read_to_string(&file).ok().and_then(|text| Kept::read(&file, &text, &zone)))
         .collect();
-    let place = engine::Place::here(here);
-    let record = acts::Acts::read(&place.acts);
-    let now_ms = sioul_core::zone::now().timestamp().as_millisecond();
     let ran = call::run(&calls, &kept, &ruled, &record, rules::threshold(config), senders.region(), tr(), &zone, now_ms);
     // Each task written, with the list a new one went to: its acts recorded only once it is.
     let mut written: std::collections::BTreeMap<String, String> = BTreeMap::new();
@@ -654,6 +667,102 @@ fn call_back(fresh: &[rules::Logged], here: &str, config: &Config, senders: &Sen
     }
     let recorded: Vec<acts::Act> = ran.acts.into_iter().filter_map(|act| written.get(&act.result).map(|list| acts::Act { list: list.clone(), ..act })).collect();
     if let Err(e) = acts::append(&place.log(), &recorded) {
+        eprintln!("sioul: calls: the record of acts: {e}");
+    }
+}
+
+/// The rules about calls that tell or make a task from a model
+/// (`wiring::call::run_more`), on this phone's new calls: each task written
+/// in its model's list, tied to its call as made from it; each notice posted
+/// as the phone's moment lets a notice to know come; each act recorded once
+/// what it says is done. A notice the moment holds is recorded as waiting,
+/// and the phone tells it at a later step (`retell`).
+#[allow(clippy::too_many_arguments)]
+fn more_of_calls(calls: &[sioul_core::wiring::call::Seen], ruled: &[sioul_core::wiring::store::Rule], record: &sioul_core::wiring::acts::Acts, place: &sioul_core::wiring::engine::Place, config: &Config, senders: &Senders, zone: &jiff::tz::TimeZone, now_ms: i64) {
+    use sioul_core::wiring::{acts, call, store};
+    if !ruled.iter().any(|r| matches!((r.then.kind.as_str(), r.then.action.as_str()), ("none", "tell") | ("task", "make"))) {
+        return;
+    }
+    let own = store::Rules::load(&store::path()).unwrap_or_default();
+    let projects = config.places().and_then(|p| sioul_core::projects::ProjectStore::open(&p).ok());
+    let models = store::models(&own, projects.as_ref());
+    let list = |model: &store::Model| sioul_core::routetasks::list_for(&model.as_project_model(), config);
+    let workdays = sioul_core::routetasks::Workdays::of(config);
+    let more = call::run_more(calls, ruled, record, &models, &list, &workdays, rules::threshold(config), senders.region(), tr(), zone, now_ms);
+    let mut written: Vec<acts::Act> = Vec::new();
+    for act in more.acts {
+        if act.act == "task" {
+            let Some((path, text)) = more.tasks.iter().find(|(path, _)| path.file_stem().is_some_and(|s| sioul_core::links::task_uri(&s.to_string_lossy()) == act.result)) else { continue };
+            if let Err(e) = sioul_core::vdir::write_item(path, text) {
+                eprintln!("sioul: calls: a rule's task: {e}");
+                continue;
+            }
+        }
+        if act.act == "tell" && act.wrote {
+            let Some(notice) = more.notices.iter().find(|n| n.about == act.object) else { continue };
+            if !post_call_notice(config, notice) {
+                written.push(acts::Act { pending: "rules-refused-moment".into(), wrote: false, ..act });
+                continue;
+            }
+        }
+        written.push(act);
+    }
+    let ties: Vec<sioul_core::links::Edge> = more.ties.into_iter().filter(|e| written.iter().any(|a| a.result == e.from)).collect();
+    if !ties.is_empty()
+        && let Err(e) = sioul_core::links::LocalLinks::add_all(&sioul_core::links::LocalLinks::default_path(), &ties)
+    {
+        eprintln!("sioul: calls: a rule's tie: {e}");
+    }
+    if let Err(e) = acts::append(&place.log(), &written) {
+        eprintln!("sioul: calls: the record of acts: {e}");
+    }
+}
+
+/// A rule's notice about a call, posted on this phone as a notice to know
+/// when its moment lets one come; false: it waits.
+fn post_call_notice(config: &Config, notice: &sioul_core::notice::Notice) -> bool {
+    let now = sioul_core::zone::now();
+    let moment = sioul_core::notice::moment_from_files(config, &now, true);
+    match sioul_core::notice::decide(notice, &sioul_core::notice::told(None), moment, config.notices.minutes(), now.timestamp().as_second()) {
+        sioul_core::notice::Decision::Post(_) => {
+            crate::eventalarms::day_note(&notice.key(), notice);
+            true
+        }
+        _ => false,
+    }
+}
+
+/// A phone's step: the notices of rules about calls that waited for their
+/// moment (a pending line, within the week), told now if it came, each once.
+pub(crate) fn retell() {
+    use sioul_core::wiring::{acts, call, engine, store};
+    let here = here_id();
+    if here.is_empty() || !phone() {
+        return;
+    }
+    let place = engine::Place::here(&here);
+    let record = acts::Acts::read(&place.acts);
+    let now_ms = sioul_core::zone::now().timestamp().as_millisecond();
+    let waiting: Vec<acts::Act> = record.pending(now_ms).into_iter().filter(|a| a.object.starts_with("sioul:call/") && a.act == "tell").cloned().collect();
+    if waiting.is_empty() {
+        return;
+    }
+    let config = load_config();
+    let own = store::Rules::load(&store::path()).unwrap_or_default();
+    let calls = seen_calls(7);
+    let region = sioul_core::reach::region(&config);
+    let mut told = Vec::new();
+    for act in waiting {
+        let Some(rule) = own.running().find(|r| r.id == act.rule) else { continue };
+        let Some(seen) = calls.iter().find(|s| s.call.address() == act.object) else { continue };
+        let event = call::events(&seen.call, rules::threshold(&config)).into_iter().find(|e| *e == rule.when.event).unwrap_or("ends");
+        let title = rule.then.with.get("words").and_then(store::Param::text).filter(|w| !w.is_empty()).map(|w| sioul_core::masking::text(&w)).unwrap_or_else(|| tr().text("rules-tell-title", None));
+        let notice = sioul_core::notice::Notice::new(act.object.clone(), sioul_core::notice::Kind::Minor, title, call::said(seen, event, region, tr()));
+        if post_call_notice(&config, &notice) {
+            told.push(acts::Act { at: now_ms, pending: String::new(), wrote: true, result: "now".into(), ..act });
+        }
+    }
+    if let Err(e) = acts::append(&place.log(), &told) {
         eprintln!("sioul: calls: the record of acts: {e}");
     }
 }

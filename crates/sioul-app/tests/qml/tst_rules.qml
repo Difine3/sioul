@@ -13,7 +13,8 @@
 // here, never written into the editor, show up with their value's control;
 // what is not available yet is greyed with "later" and never chosen; a
 // parameter fixed or taken from the message; the preview's count and "Also
-// for these messages" unticked; Save sends the rule as edited. "Add a
+// for these messages" unticked; Save sends the rule as edited; a rule of
+// yours opened by its sentence, filled in, saved with its id. "Add a
 // rule…"'s three starts (RuleStart.qml). Nothing past the screen's edge. Run
 // by tools/qml-test.sh.
 
@@ -88,7 +89,10 @@ Item {
             presets: [{ heading: "Mail", presets: [
                 { id: "codes-told", sentence: "When a message holds a code, it is shown at once and told.", off: false, open: null, openText: "", offered: false },
                 { id: "new-mail-told", sentence: "When new mail arrives, Sioul tells you of it.", off: true, open: { kind: "settings:reminders.mail" }, openText: "Change it where it is set", offered: false }] },
-                { heading: "Tasks", presets: [{ id: "first-estimate", sentence: "When a task is made, Sioul writes its first estimate.", off: false, open: null, openText: "", offered: true }] }]
+                { heading: "Tasks", presets: [{ id: "first-estimate", sentence: "When a task is made, Sioul writes its first estimate.", off: false, open: null, openText: "", offered: true,
+                    rule: { id: "preset:first-estimate", on: true, when: { type: "task", event: "is-made", if: [] }, then: { type: "task", action: "make", with: {} } } },
+                    { id: "payment-refused-task", sentence: "When a message says a payment was refused, a task to pay again is made.", off: false, open: null, openText: "", offered: true, engine: false, edit: true,
+                      rule: { id: "preset:payment-refused-task", on: true, when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "task", action: "make", with: { model: "pay", days: 1 } } } }] }]
         })
         function rulesView() {
             return JSON.stringify(mock.view)
@@ -265,6 +269,54 @@ Item {
             mouseClick(find(newer, "ruleRemoveNarrow"))
             compare(calls("removeRule").length, 1, "not yet: asked first")
             compare(tab.removing, "r3")
+        }
+
+        // A rule of yours opened by its sentence: the same editor, filled in, titled as a change;
+        // Save sends it with its id, so that it replaces the rule in its place.
+        function test_a_rule_of_yours_is_edited_in_its_place() {
+            const words = find(find(tab, "rule:r1"), "ruleWords")
+            mouseClick(words)
+            const form = editor()
+            tryVerify(() => form.opened)
+            compare(form.title, "rules-editor-edit")
+            compare([form.draft.id, form.draft.when.if[0].value[0], form.draft.then.with.project].join("|"), "r1|impots.example|taxes", "filled in")
+            const action = find(form.contentItem, "ruleAction")
+            action.activated(action.model.findIndex(m => m.text === "tell you"))
+            compare(form.problem, "")
+            form.save()
+            const sent = calls("saveRule")
+            compare(sent.length, 1)
+            compare([sent[0].rule.id, sent[0].rule.then.type, sent[0].rule.then.action].join("|"), "r1|none|tell", "the same rule, changed")
+            verify(!form.opened)
+            // A rule a newer Sioul wrote: its sentence opens nothing.
+            mouseClick(find(find(tab, "rule:r3"), "ruleWords"))
+            wait(50)
+            verify(!editor().opened)
+        }
+
+        // A preset the engine runs: its row opens the same editor on its parameters, its "when" and
+        // its action Sioul's; Save sends the preset's rule (its id `preset:<id>`). One Sioul runs its
+        // own way is shown only, nothing to save.
+        function test_a_preset_s_parameters_open_in_the_editor() {
+            tab.part = "presets"
+            waitForRendering(tab)
+            const row = find(tab, "preset:payment-refused-task")
+            mouseClick(find(row, "presetWords"))
+            const form = editor()
+            tryVerify(() => form.opened)
+            verify(form.presetMode && !form.viewOnly)
+            compare(form.title, "rules-editor-preset")
+            verify(!find(form.contentItem, "ruleWhen").enabled && !find(form.contentItem, "ruleAction").enabled, "its when and action are Sioul's")
+            form.setParam("days", 3)
+            form.save()
+            const sent = calls("saveRule")
+            compare(sent.length, 1)
+            compare([sent[0].rule.id, sent[0].rule.then.with.days].join("|"), "preset:payment-refused-task|3")
+            tab.openPreset(mock.view.presets[1].presets[0])
+            tryVerify(() => editor().opened)
+            verify(editor().viewOnly && !editor().footer.mainEnabled, "shown only")
+            editor().close()
+            tab.part = "own"
         }
 
         // What it did lately: folded, made when first opened, kept open when the list is read

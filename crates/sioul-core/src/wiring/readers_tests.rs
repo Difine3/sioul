@@ -95,7 +95,7 @@ fn the_presets_say_what_sioul_does_by_itself() {
     }
     // The engine runs the calls' two; codes told, which it could run, is never offered beside its own notice.
     let offered: Vec<&str> = presets.iter().filter(|p| p.offered).map(|p| p.id).collect();
-    assert_eq!(offered, ["missed-call-task", "call-closes-task"]);
+    assert_eq!(offered, ["missed-call-task", "call-closes-task", "payment-refused-task", "send-closes-task", "sign-in-joins-code", "site-notice-folds", "bounce-said"]);
     let codes = presets.iter().find(|p| p.id == "codes-told").unwrap();
     assert!(codes.rule.problem().is_none() && codes.phase == 1, "it could run");
     assert!(declare::from_preset("codes-told").is_none() && declare::from_preset("supplies-used").is_none(), "shown, not offered");

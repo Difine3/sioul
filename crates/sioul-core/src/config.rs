@@ -266,6 +266,11 @@ pub struct PresetSettings {
     /// yours that did not reach them), for "missed-call-task"; unsaid, both.
     #[serde(default)]
     pub ways: Option<Vec<String>>,
+    /// Its parameters as you changed them in the rules' editor (the list a
+    /// task goes to, the days asked, how a notice reaches you), by the
+    /// parameter's id (`wiring::declare`); unsaid, as Sioul ships it.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub params: std::collections::BTreeMap<String, String>,
 }
 
 /// The devices of calls in sites, by the names the system gives them; unsaid, the system's own.
@@ -2382,10 +2387,10 @@ pub fn migrate_attention(path: &Path) -> Result<bool, String> {
 pub fn preset_of_switches(back: bool, again: bool, kept: Option<&[String]>) -> PresetSettings {
     let both = || vec!["in".to_string(), "out".to_string()];
     if !back && !again {
-        return PresetSettings { on: Some(false), ways: Some(kept.map(<[String]>::to_vec).filter(|w| !w.is_empty()).unwrap_or_else(both)) };
+        return PresetSettings { on: Some(false), ways: Some(kept.map(<[String]>::to_vec).filter(|w| !w.is_empty()).unwrap_or_else(both)), ..PresetSettings::default() };
     }
     let ways: Vec<String> = [(back, "in"), (again, "out")].into_iter().filter(|(on, _)| *on).map(|(_, w)| w.to_string()).collect();
-    PresetSettings { on: Some(true), ways: Some(ways) }
+    PresetSettings { on: Some(true), ways: Some(ways), ..PresetSettings::default() }
 }
 
 /// The old switches a preset stands for, as a device before format 3 reads
@@ -2445,6 +2450,15 @@ pub fn set_preset(path: &Path, id: &str, preset: &PresetSettings) -> Result<(), 
                     entry["on"] = value(preset.on.unwrap_or(true));
                     if let Some(ways) = &preset.ways {
                         entry["ways"] = value(ways.iter().map(String::as_str).collect::<Array>());
+                    }
+                    if preset.params.is_empty() {
+                        entry.remove("params");
+                    } else {
+                        let mut params = toml_edit::InlineTable::new();
+                        for (key, said) in &preset.params {
+                            params.insert(key, said.as_str().into());
+                        }
+                        entry["params"] = value(params);
                     }
                 }
             }

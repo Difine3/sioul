@@ -673,6 +673,11 @@ fn own_lines(source: &[String], range: &Range<usize>) -> Vec<usize> {
 }
 
 /// A DATE-TIME line in `zone`: UTC, with its TZID, or floating (taken in `zone`).
+/// A date-time line (`CREATED`, `DTSTAMP`…) as an instant, read as `task_of_text` reads it.
+pub fn zoned_line(line: &str, zone: &TimeZone) -> Option<Zoned> {
+    zoned(line, zone)
+}
+
 fn zoned(line: &str, zone: &TimeZone) -> Option<Zoned> {
     let value = lines::value(line).trim();
     let civil = DateTime::strptime("%Y%m%dT%H%M%S", value.trim_end_matches(['Z', 'z'])).ok()?;

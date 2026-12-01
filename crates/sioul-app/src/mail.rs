@@ -1931,7 +1931,12 @@ fn send_now(id: &str, shared: &Shared) -> String {
         return say("account-unknown", &[("id", draft.account.clone())]);
     };
     let mut moved = None;
-    let sent = secret::password(&account).and_then(|p| sioul_sync::send::send_draft(&config_path(), &account, &p, &draft, tr(), &mut moved));
+    let mut message_id = None;
+    let sent = secret::password(&account).and_then(|p| sioul_sync::send::send_draft_as(&config_path(), &account, &p, &draft, tr(), &mut moved, &mut message_id));
+    // Gone out to everyone (a part refused: not done): tied to the task its draft was written for.
+    if matches!(sent, Ok(()) | Err(SyncError::NotFiled(_))) {
+        sent_for_tasks(&draft, message_id.as_deref());
+    }
     with_move(&moved, &account.id, match sent {
         Ok(()) => {
             // An invoice's mail ("Write the mail") left: the invoice is marked sent, when it carried it to its client.
@@ -1952,6 +1957,27 @@ fn send_now(id: &str, shared: &Shared) -> String {
         }
         Err(e) => say("mail-not-sent", &[("detail", e.sentence(tr(), &account.id))]),
     })
+}
+
+/// A message sent from a draft its task's own "Write…" made (`Draft::for_task`):
+/// the tie written in `links.toml` as Send's (`wiring::engine::SENT_FOR`: the
+/// message sent, made from the task), so that the rules that follow what you
+/// send ("Send marks the task done") find the task, on every device, once the
+/// sent copy is fetched. Nothing for a draft only tied to tasks (context, an
+/// agent's links): sending it does no task.
+fn sent_for_tasks(draft: &Draft, message_id: Option<&str>) {
+    let Some(id) = message_id.filter(|id| !id.is_empty()) else { return };
+    let message = sioul_core::links::mail_uri(id);
+    let edges: Vec<sioul_core::links::Edge> = Some(draft.for_task.trim())
+        .filter(|uid| !uid.is_empty())
+        .map(|uid| sioul_core::links::Edge { from: message.clone(), to: sioul_core::links::task_uri(uid), how: sioul_core::wiring::engine::SENT_FOR.into() })
+        .into_iter()
+        .collect();
+    if !edges.is_empty()
+        && let Err(e) = sioul_core::links::LocalLinks::add_all(&sioul_core::links::LocalLinks::default_path(), &edges)
+    {
+        eprintln!("sioul: a message sent, its tasks: {e}");
+    }
 }
 
 /// What the status line says of a message sent, and then, once, of the
@@ -1984,6 +2010,11 @@ fn keep_for_those_missed(mut draft: Draft, sent: &SyncError) {
 fn send_signed_now(id: &str, account: &Account, outgoing: &compose::Outgoing, shared: &Shared) -> String {
     let mut moved = None;
     let sent = secret::password(account).and_then(|p| sioul_sync::send::send_built(&config_path(), account, &p, outgoing, &mut moved));
+    if matches!(sent, Ok(()) | Err(SyncError::NotFiled(_)))
+        && let Some(draft) = Draft::by_id(id)
+    {
+        sent_for_tasks(&draft, sioul_core::compose::message_id_of(&outgoing.raw).as_deref());
+    }
     // An invoice's mail ("Write the mail") left: the invoice is marked sent, then the draft goes.
     let discard = || {
         if let Some(draft) = Draft::by_id(id) {

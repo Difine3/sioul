@@ -3979,6 +3979,8 @@ set-words-add = Add a word
 set-routes = This project's routes
 set-routes-help = Mail goes to this project when one route matches: every line filled in a route must match. Several words or domains on a line: any one of them. A reply in the conversation of a message of the project goes with it.
 set-route = Route
+set-route-retired = A rule does this route's work now: change it in Settings ▸ Rules. Its words stay here for your devices on an older Sioul.
+set-route-open-rule = Open Settings ▸ Rules
 set-route-domains = From the domains
 set-route-addresses = From the addresses
 set-route-subject = Words in the subject
@@ -8492,6 +8494,14 @@ words-line-folders = Mail folders
 words-line-folders-help = A folder with one of these names, when its server does not say what it is for, is your Sent, Drafts, Junk, Trash or Archive. Take a name away, and that folder is a folder like the others.
 words-line-brands = Borrowed names
 words-line-brands-help = A sender who shows one of these names from outside its domains is set aside as borrowing it. A name that is also an everyday word or a place counts only alone or beside the words of a service (“Apple Support”), so that “Orange County Library” is someone's own. Take a name away, and its lookalikes reach you.
+words-line-kinds = What a message is
+words-line-kinds-help = Mail with these words in its subject or its first lines is recognised as a refused payment, a sign-in notice, something waiting on a site, a parcel, a delivery report or a renewal: your rules can follow each kind (Settings ▸ Rules). Take a word away, and such mail is not recognised so.
+words-list-kinds-payment-refused = A payment refused
+words-list-kinds-sign-in-notice = Someone signed in
+words-list-kinds-site-waits = Something waits on a site
+words-list-kinds-parcel = A parcel
+words-list-kinds-bounce = A message not delivered (its subject)
+words-list-kinds-renewal = A renewal
 words-line-payments = Bills and payments
 words-line-payments-help = Mail with these words proposes a line for your budgets: a bill to pay, a payment made, money received, an order, a refund. Take a word away, and such mail proposes nothing.
 words-line-bank = Your bank's files
@@ -10648,6 +10658,7 @@ rules-test-is-not = is not
 rules-test-contains = contains
 rules-test-not-contains = does not contain
 rules-test-has-words = has the words
+rules-test-has-words-first = has the words in its first lines
 rules-test-exists = is there
 rules-test-missing = is not there
 rules-test-above = is above
@@ -10816,6 +10827,7 @@ rules-remove = Remove this rule
 rules-removed = Rule removed: { $sentence }
 rules-switched-on = Rule on: { $sentence }
 rules-switched-off = Rule off: { $sentence } It stays in the list.
+rules-changed = Rule changed: { $sentence }
 rules-saved = Rule saved: { $sentence }
 rules-saved-past = Rule saved: { $sentence } { $done }
 rules-lately = { $n ->
@@ -11070,6 +11082,7 @@ rule-if-message-subject = { $test ->
        *[has-words] with { $value } in its subject
     }
 rule-if-message-text = { $test ->
+        [has-words-first] with { $value } in its first lines
         [contains] whose text contains { $value }
         [not-contains] whose text does not contain { $value }
        *[has-words] with { $value } in its text
@@ -11433,6 +11446,94 @@ rule-preset-do-not-disturb-by-reasons = When a moment begins for a reason you le
 rule-preset-work-hours-over = When your work hours are over, you are told once.
 rule-preset-books-thresholds = When your invoices come near a threshold of your books, you are told once.
 rule-preset-calls-screened = When a call rings on a phone, it rings or goes to voicemail as that phone's calls say: each phone's screening decides, before it rings.
+rules-event-call-comes-in = comes in
+rules-event-call-voicemail = leaves a voicemail
+rule-heading-call-comes-in = When a call comes in
+rule-heading-call-voicemail = When a voicemail is left
+rules-action-message-join-code = File it with its code
+rules-action-message-tie-to-sent = Say it on the message you sent
+rules-refused-no-site = No site of yours is announced by its sender.
+rules-refused-no-code = No code came from its sender in the twenty minutes before.
+rules-refused-no-sent = The message it reports is not here.
+rules-refused-no-task = No open task was waiting for this message.
+rules-model-payment-refused = A payment refused
+rules-model-payment-refused-prefix = Payment refused:
+rule-act-site = { $wrote ->
+        [no] { $Subject } was with its site already.
+       *[yes] { $Subject } folded into its site.
+    }
+rule-act-code = { $wrote ->
+        [no] { $Subject } was with its code already.
+       *[yes] { $Subject } filed with its code.
+    }
+rule-act-sent = { $wrote ->
+        [no] { $Subject } was said on your message already.
+       *[yes] { $Subject } said on the message you sent.
+    }
+rule-act-closed = { $Subject }: sent, its task done.
+rules-tell-body-item = { $event ->
+        [task-is-made] A task was made: { $title }
+        [task-is-done] A task is done: { $title }
+        [task-comes-due] A task comes due: { $title }
+        [event-is-made] An event was made: { $title }
+        [event-moves] An event moved: { $title }
+       *[event-is-over] An event is over: { $title }
+    }
+rules-call-said-comes-in = Call from { $who }
+rules-call-said-is-missed = Missed call from { $who }
+rules-call-said-is-answered = Call with { $who }
+rules-call-said-voicemail = Voicemail from { $who }
+rules-call-said-ends = Call with { $who }
+rule-preset-payment-refused-task = When a message says a payment was refused, a task to pay again is made from it, due the next business day.
+rule-preset-send-closes-task = When you send a message written from a task, that task is done.
+rule-preset-sign-in-joins-code = When a message says someone signed in to your account, it is filed with the code its sender sent just before, which shows alone on the Porch.
+rule-preset-site-notice-folds = When a message says something waits for you on one of your sites, it is folded into one row per site on the Porch.
+rule-preset-bounce-said = When a message says one of yours could not be delivered, it is said on the message you sent.
+rule-do-message-join-code = { $same ->
+        [no] file its message with its code
+       *[yes] file it with the code before it
+    }
+rule-do-message-tie-to-sent = { $same ->
+        [no] say its message on the one you sent
+       *[yes] say it on the message you sent
+    }
+porch-folded-site = { $count ->
+        [one] One earlier notice of { $site } is folded here.
+       *[other] { $count } earlier notices of { $site } are folded here.
+    }
+rules-field-message-for-task = whether it was written from a task
+rule-if-message-for-task = { $test ->
+        [missing] not written from a task
+       *[exists] written from a task
+    }
+rules-problem-newer = Made by a newer Sioul: change it there.
+porch-joined-notice = Filed with the code before it.
+porch-joined-code = A sign-in notice came after this code.
+rules-refused-open-steps = Its task still has open steps, or waits for another: it is left to you.
+rule-do-task-make-list = , in the list { $value }
+rules-default-task-make-list = Unless you choose: the model's list, else the usual one.
+rules-editor-view = A rule of Sioul's
+rules-editor-preset = A preset
+rules-editor-preset-note = What it watches and what it does are Sioul's; its details below are yours to change, on all your devices, with Undo.
+rules-editor-view-note = Sioul does this its own way today: shown here as a rule. Where it says so, copy it to make your own.
+rules-voicemail-none = this device's call history has never held a voicemail: your phone's voicemail app does not write one there, so such a rule could never act.
+rules-stays-never-topic = It stays in Mail ⚙ ▸ Topics: a rule cannot keep a topic away yet.
+rules-stays-filter = It stays in Mail ⚙ ▸ Filters, run at each fetch in its order: a rule cannot move mail yet.
+rules-stays-mail-rule = It stays with its budget: a rule cannot plan a payment yet.
+rules-stays-unknown = It stays where it is: this Sioul cannot say it as a rule.
+rules-migrate-offer = { $count ->
+        [one] One older setting can become a rule.
+       *[other] { $count } older settings can become rules.
+    }
+rules-migrate-see = See what changes
+rules-migrate-convert = Convert
+rules-migrate-becomes = Becomes a rule
+rules-migrate-stays = Stays where it is
+rules-migrate-done = { $count ->
+        [one] One older setting is a rule now.
+       *[other] { $count } older settings are rules now.
+    }
+rules-migrate-nothing = Nothing to convert.
 rule-preset-missed-call-task = When a call from someone in your address books is missed, a task to call them back is made; when a call of yours to them does not reach them, a task to call them again. One task for each person: another such call adds its time to it.
 rule-preset-call-closes-task = When you spoke with someone on the phone, the task to call them back is done.
 rule-preset-bank-line-joined = When a line of your bank's export comes in, it is joined to the payment it is, and an invoice it pays is marked paid.

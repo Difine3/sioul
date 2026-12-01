@@ -2668,6 +2668,7 @@ mod tests {
             ("sioul-cli/src/mcp/items.rs", "a task's tags, for an agent"),
             ("sioul-cli/src/mcp/read.rs", "a card shown to an agent"),
             ("sioul-cli/src/tasks.rs", "tasks' tags"),
+            ("sioul-core/src/wiring/items.rs", "a task's tags, which a rule's condition reads"),
             ("sioul-core/src/addressbooks.rs", "what an act does, counted through Senders::standing_by_groups, the lists' own step"),
             ("sioul-core/src/agenda.rs", "events' categories"),
             ("sioul-core/src/appointments.rs", "tasks' tags"),

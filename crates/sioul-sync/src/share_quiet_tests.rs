@@ -1480,6 +1480,92 @@ fn your_rules_wait_for_a_device_that_has_them() {
     let _ = std::fs::remove_dir_all(&base);
 }
 
+/// A rule changed on one device (the editor's Save, its Undo) reaches the
+/// other as that rule changed, in its place, never a second copy; a rule
+/// added meanwhile on the other device stays beside it; when both change the
+/// same rule, both devices end with one version of it, the same. A rule of
+/// phase 2 travels with the key that a Sioul of phase 1 does not know
+/// (`needs`), so that such a device keeps it as written and never runs nor
+/// rewrites it.
+#[test]
+fn a_rule_changed_on_one_device_is_changed_on_the_other() {
+    let base = scratch("rules-edit");
+    let folder = base.join("Sioul");
+    let key = quick_key(&folder, "four words make a passphrase").unwrap();
+    let (desk, phone) = (Computer::new(&base, "desk"), Computer::new(&base, "phone"));
+    let mut now = NOW;
+    for device in [&desk, &phone] {
+        entry(device, &folder, &key, |e| {
+            e.start(now / 1000);
+            e.rules = RULES_SHARED;
+        });
+    }
+    let rule = |id: &str, action: &str| format!("\n[[rule]]\nid = \"{id}\"\non = true\nsince = 1795000000\nwhen.type = \"message\"\nwhen.event = \"arrives\"\nwhen.if = [{{ field = \"kind\", test = \"is\", value = [\"bill\"] }}]\nthen.type = \"none\"\nthen.action = \"{action}\"\n");
+    desk.write(RULES, &format!("version = 1\n{}", rule("r1", "tell")));
+    let rounds = |now: &mut i64| {
+        for _ in 0..2 {
+            background(&desk, &folder, &key, *now);
+            *now += MINUTE;
+            background(&phone, &folder, &key, *now);
+            *now += MINUTE;
+        }
+    };
+    rounds(&mut now);
+    let read = |device: &Computer| sioul_core::wiring::store::Rules::load(&device.path(RULES)).unwrap();
+    assert_eq!(read(&phone).rules.len(), 1, "{}", phone.read(RULES));
+    // Changed on the desk through the store, a rule added on the phone meanwhile.
+    sioul_core::wiring::store::Rules::change(&desk.path(RULES), |rules| {
+        let mut r1 = rules.get("r1").unwrap().clone();
+        r1.then.action = "make".into();
+        r1.then.kind = "task".into();
+        r1.then.with.insert("model".into(), sioul_core::wiring::store::Param::Text("pay".into()));
+        rules.put(r1, 1_795_100_000)
+    })
+    .unwrap()
+    .unwrap();
+    let added = format!("{}{}", phone.read(RULES), rule("r2", "tell"));
+    phone.write(RULES, &added);
+    rounds(&mut now);
+    for device in [&desk, &phone] {
+        let rules = read(device);
+        assert_eq!(rules.rules.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["r1", "r2"], "{}", device.read(RULES));
+        assert_eq!((rules.get("r1").unwrap().then.action.as_str(), rules.get("r1").unwrap().since), ("make", 1_795_100_000), "{}", device.read(RULES));
+    }
+    // Both change r2 before either hears of the other: one version on both.
+    for (device, action) in [(&desk, "tell"), (&phone, "give-topic")] {
+        sioul_core::wiring::store::Rules::change(&device.path(RULES), |rules| {
+            let mut r2 = rules.get("r2").unwrap().clone();
+            r2.then.kind = if action == "tell" { "none".into() } else { "message".into() };
+            r2.then.action = action.into();
+            r2.on = false;
+            rules.put(r2, 1_795_200_000)
+        })
+        .unwrap()
+        .unwrap();
+    }
+    rounds(&mut now);
+    rounds(&mut now);
+    let (on_desk, on_phone) = (read(&desk), read(&phone));
+    assert_eq!(on_desk.get("r2").unwrap().then, on_phone.get("r2").unwrap().then, "one version on both:\n{}\n{}", desk.read(RULES), phone.read(RULES));
+    assert_eq!(on_desk.rules.len(), 2);
+    // A rule of phase 2 carries the phase it needs.
+    sioul_core::wiring::store::Rules::change(&desk.path(RULES), |rules| {
+        let mut r1 = rules.get("r1").unwrap().clone();
+        r1.when.kind = "call".into();
+        r1.when.event = "is-missed".into();
+        r1.when.conditions = vec![sioul_core::wiring::store::Condition { field: "card".into(), test: "exists".into(), ..Default::default() }];
+        r1.then = sioul_core::wiring::store::Then { kind: "none".into(), action: "tell".into(), with: Default::default() };
+        rules.put(r1, 1_795_300_000)
+    })
+    .unwrap()
+    .unwrap();
+    rounds(&mut now);
+    let raw: toml::Table = toml::from_str(&phone.read(RULES)).unwrap();
+    let r1 = raw["rule"].as_array().unwrap().iter().find(|r| r["id"].as_str() == Some("r1")).unwrap();
+    assert_eq!(r1.get("needs").and_then(toml::Value::as_integer), Some(2), "{}", phone.read(RULES));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
 /// Two cards marked "Not the same" (`state/contacts-not-the-same.toml`,
 /// decided 26 November 2026: shared, sealed) beside a phone whose entry does
 /// not say it has the store, as 084af8f1's (0.1.0's) never does: kept on

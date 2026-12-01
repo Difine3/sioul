@@ -40,6 +40,9 @@ pub struct Seen<'a> {
     pub kinds: Vec<&'static str>,
     /// Its sender's contact cards, by UID, when something proves the sender.
     pub cards: Vec<String>,
+    /// The tasks it was written for, by address (a message you sent from a
+    /// task's draft: `engine::SENT_FOR`), as the engine reads its ties.
+    pub tasks: Vec<String>,
 }
 
 impl Seen<'_> {
@@ -70,7 +73,7 @@ pub fn seen<'a>(judged: &'a Triaged, senders: &Senders, store: Option<&ProjectSt
         let address = judged.card.from_address.as_deref().map(|a| a.trim().to_lowercase()).unwrap_or_default();
         senders.contacts.cards_of_address(&address).iter().filter_map(|&i| senders.contacts.card(i)).map(|c| c.uid.clone()).collect()
     };
-    Seen { judged, facts, projects, topic, kinds, cards }
+    Seen { judged, facts, projects, topic, kinds, cards, tasks: Vec::new() }
 }
 
 /// Its projects, its home first: the Porch's lane, then every project a
@@ -95,7 +98,9 @@ pub fn projects_of(judged: &Triaged, unproven: bool, store: Option<&ProjectStore
 /// What Sioul recognises in a message, by the recognisers that exist: a
 /// code, a temporary password, a reset, a sign-in link, an address to
 /// confirm (`codes`); an invitation (a calendar attached); a newsletter or
-/// a list; money received, paid, an order, a bill, a refund (`payments`).
+/// a list; a payment refused, a sign-in notice, something waiting on a site,
+/// a parcel, a delivery report, a renewal (`words::KindWords`, the words of
+/// Settings ▸ Words); money received, paid, an order, a bill, a refund (`payments`).
 pub fn kinds_of(judged: &Triaged, words: &Words) -> Vec<&'static str> {
     use crate::codes::CodeKind;
     use crate::payments::PaymentKind;
@@ -115,6 +120,37 @@ pub fn kinds_of(judged: &Triaged, words: &Words) -> Vec<&'static str> {
     }
     if card.is_list {
         out.push("newsletter");
+    }
+    // The kinds of phase 2, by their words (Settings ▸ Words ▸ What a message is), each phrase's words
+    // in any order, a few words apart, accents and endings aside (`phrase_in`).
+    let head: String = card.excerpt.chars().take(KIND_HEAD).collect();
+    let (subject_words, head_words) = (stems(&card.subject), stems(&head));
+    let near = |list: &[String]| -> bool { list.iter().any(|w| phrase_in(&subject_words, w) || phrase_in(&head_words, w)) };
+    let kinds = &words.kinds;
+    // A refused payment: billers send it through mailing platforms, so a list's mail too, but only from a
+    // sender something proves, and never an answer in a conversation (a person writing about it).
+    let unproven = judged.trust == crate::trust::Trust::Forged || judged.reasons.contains(&crate::porch::Reason::NotAuthenticated);
+    let reply = card.headers.has("In-Reply-To") || words.replies.reply.iter().any(|p| card.subject.trim_start().to_lowercase().starts_with(&p.to_lowercase()));
+    if !unproven && !reply && near(&kinds.payment_refused) {
+        out.push("payment-refused");
+    }
+    if !card.is_list && out.iter().all(|k| !matches!(*k, "code" | "password" | "password-reset" | "sign-in-link")) && near(&kinds.sign_in_notice) {
+        out.push("sign-in-notice");
+    }
+    if !card.is_list && near(&kinds.site_waits) {
+        out.push("site-waits");
+    }
+    if near(&kinds.parcel) {
+        out.push("parcel");
+    }
+    // A delivery report that says delivery failed (never "delayed" nor "delivered"), or a daemon's subject.
+    let report = card.shape.parts.iter().any(|(_, mime)| mime.eq_ignore_ascii_case("message/delivery-status")) && failed_report(card);
+    let daemon = card.from_address.as_deref().is_some_and(|a| a.to_ascii_lowercase().starts_with("mailer-daemon@") || a.to_ascii_lowercase().starts_with("postmaster@"));
+    if report || (daemon && kinds.bounce.iter().any(|w| contains_word(&card.subject, w))) {
+        out.push("bounce");
+    }
+    if near(&kinds.renewal) {
+        out.push("renewal");
     }
     if let Some(payment) = crate::payments::detect(words, card) {
         out.push(match payment.kind {
@@ -186,10 +222,14 @@ fn holds_one(c: &Condition, seen: &Seen, message: &Message) -> bool {
         ("card", _) => values.iter().any(|v| seen.cards.iter().any(|uid| uid == v)),
         ("account", _) => among(&|v| card.account.as_deref().is_some_and(|a| a == v)),
         ("subject", "has-words") => values.iter().any(|w| contains_word(&card.subject, w)),
+        // Its first lines alone, as a project's route reads them (a route converted into a rule).
+        ("text", "has-words-first") => values.iter().any(|w| contains_word(&card.excerpt, w)),
         ("text", "has-words") => values.iter().any(|w| contains_word(&card.excerpt, w) || (card.excerpt.chars().count() >= LONG && card.full_text().is_some_and(|t| contains_word(&t, w)))),
         ("topic", _) => among(&|v| seen.topic.as_deref() == Some(v)),
         ("project", _) => among(&|v| seen.projects.iter().any(|p| p == v)),
         ("kind", _) => among(&|v| seen.kinds.contains(&v)),
+        ("for-task", "exists") => !seen.tasks.is_empty(),
+        ("for-task", "missing") => seen.tasks.is_empty(),
         (field, test) => {
             let (Some(field), Some(test)) = (filter_field(field), filters::Test::parse(test)) else { return false };
             let condition = |value: &str| filters::Condition { field, test, value: value.to_string(), until: c.until.trim().to_string() };
@@ -205,6 +245,63 @@ fn holds_one(c: &Condition, seen: &Seen, message: &Message) -> bool {
         }
     }
 }
+
+/// Whether a delivery report says a delivery failed: its status part's
+/// `Action: failed` (RFC 3464), read from the message's file.
+fn failed_report(card: &crate::card::Card) -> bool {
+    let Some(raw) = card.path.as_ref().and_then(|p| crate::files::read(p).ok()) else { return false };
+    String::from_utf8_lossy(&raw).lines().any(|l| {
+        let l = l.trim().to_ascii_lowercase();
+        l.strip_prefix("action:").is_some_and(|v| v.trim() == "failed")
+    })
+}
+
+/// A text's words, folded (case and accents aside), each without the
+/// endings that only agree it ("rejetée", "rejetés", "declined": "rejet",
+/// "declin"), for `phrase_in`.
+pub fn stems(text: &str) -> Vec<String> {
+    let folded: String = crate::text::fold(text).into_iter().collect();
+    folded.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| !w.is_empty()).map(stem).collect()
+}
+
+fn stem(word: &str) -> String {
+    let mut out = word.to_string();
+    for _ in 0..2 {
+        if out.chars().count() > 4 && (out.ends_with('s') || out.ends_with('e') || out.ends_with('d')) {
+            out.pop();
+        }
+    }
+    out
+}
+
+/// How many other words may stand among a phrase's words.
+const PHRASE_GAP: usize = 4;
+
+/// Whether every word of `phrase` is among `words` (`stems`), in any order,
+/// within a stretch of its own length and `PHRASE_GAP` words more: « paiement
+/// rejeté » in « Votre paiement a été rejeté », « prélèvement rejeté » in
+/// « tentative de prélèvement a malheureusement été rejetée ».
+pub fn phrase_in(words: &[String], phrase: &str) -> bool {
+    let wanted = stems(phrase);
+    if wanted.is_empty() {
+        return false;
+    }
+    let span = wanted.len() + PHRASE_GAP;
+    (0..words.len()).filter(|&i| wanted.contains(&words[i])).any(|i| {
+        let stretch = &words[i..words.len().min(i + span)];
+        let mut left: Vec<&String> = stretch.iter().collect();
+        wanted.iter().all(|w| match left.iter().position(|x| *x == w) {
+            Some(at) => {
+                left.remove(at);
+                true
+            }
+            None => false,
+        })
+    })
+}
+
+/// How much of a message's first lines its kind's words are looked for in (characters).
+const KIND_HEAD: usize = 400;
 
 /// The characters of a card's text kept beside it: one this long may be cut
 /// (`card::EXCERPT_LIMIT`), its whole text read then.

@@ -2272,7 +2272,8 @@ pub fn new_event_with_uid(edit: &EventEdit, uid: &str, zone: &TimeZone) -> Resul
     if let Some(written) = &tzid {
         out.extend(vtimezone(&written.clock, &written.name, written.year));
     }
-    out.extend(["BEGIN:VEVENT".to_string(), format!("UID:{uid}"), format!("DTSTAMP:{}", utc(&crate::zone::now()))]);
+    let made = utc(&crate::zone::now());
+    out.extend(["BEGIN:VEVENT".to_string(), format!("UID:{uid}"), format!("DTSTAMP:{made}"), format!("CREATED:{made}")]);
     // The event's own start, never a VTIMEZONE's: its end is written to match it.
     let start = times.iter().find(|l| lines::name(l) == "DTSTART").cloned();
     out.extend(times);
@@ -3196,6 +3197,9 @@ pub struct EventRef {
     /// writes it (`contacts::uid_uri`), or Sioul's `sioul:contact/<UID>`. A
     /// contact without an address names no card.
     pub contacts: Vec<String>,
+    /// When it was made (CREATED; never DTSTAMP, which every change rewrites), Unix seconds; 0 when unsaid:
+    /// what "an event is made" is read by (`wiring::items`).
+    pub created: i64,
 }
 
 /// The ties of one event's text; None when it holds no event. A file of
@@ -3239,6 +3243,7 @@ pub fn event_ref(text: &str, key: &str, zone: &TimeZone) -> Option<EventRef> {
                 found.tentative = lines::value(line).trim().eq_ignore_ascii_case("TENTATIVE");
             }
             "RRULE" | "RDATE" => found.recurring = true,
+            "CREATED" => found.created = crate::tasks::zoned_line(line, zone).map_or(found.created, |z| z.timestamp().as_second()),
             name if name == crate::blocks::TASK => found.task = lines::value(line).trim().to_string(),
             _ => {}
         }

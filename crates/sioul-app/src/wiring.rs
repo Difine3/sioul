@@ -113,6 +113,10 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
 struct View {
     groups: Vec<Group>,
     presets: Vec<PresetGroup>,
+    /// How many older settings can become rules (`wiring::migrate`), and the line that offers it.
+    migrate: usize,
+    #[serde(rename = "migrateText")]
+    migrate_text: String,
     #[serde(rename = "readOnly")]
     read_only: bool,
     note: String,
@@ -285,7 +289,8 @@ fn line_of(rule: &Rule, names: &words::Names) -> Line {
         sentence: words::sentence(rule, names, tr()),
         then: words::then_part(rule, names, tr()),
         problem: rule.problem().map(|p| tr().text(p, None)).unwrap_or_default(),
-        unknown: !rule.unknown.is_empty(),
+        // Unknown here, or a later phase's: switched and removed only, changed where it was made.
+        unknown: !rule.unknown.is_empty() || !declare::available(rule.needs),
         rule: serde_json::to_value(rule).unwrap_or_default(),
         ..Line::default()
     }
@@ -367,7 +372,13 @@ pub(crate) fn view(shared: &Shared) -> String {
     // What exists today in its own place, read-only, folded by that place.
     let ledger = config.records_root().and_then(|root| sioul_core::budget::Ledger::load(&root).ok());
     let said = sioul_core::topics::labels::Said::load();
-    for read in readers::read_all(projects.as_ref(), ledger.as_ref(), &config.mail.filters, &said) {
+    let read_all = readers::read_all(projects.as_ref(), ledger.as_ref(), &config.mail.filters, &said);
+    let plan = sioul_core::wiring::migrate::plan(&read_all, &list, &names, tr());
+    out.migrate = plan.count();
+    out.migrate_text = if plan.count() > 0 { tr().text("rules-migrate-offer", Some(&tr().counted(plan.count()))) } else { String::new() };
+    // A setting converted into a rule of yours shows once: as that rule.
+    let converted: BTreeSet<String> = list.rules.iter().filter(|r| !r.origin.is_empty()).map(|r| format!("read:{}", r.origin)).collect();
+    for read in read_all.into_iter().filter(|r| !converted.contains(&r.rule.id)) {
         let mut line = line_of(&read.rule, &names);
         // It runs as it does there: no problem of the engine's to say.
         line.problem = String::new();
@@ -423,6 +434,10 @@ struct PresetLine {
     engine: bool,
     /// Its choices, each ticked or not: "missed-call-task"'s ways.
     choices: Vec<PresetChoice>,
+    /// Its parameters can be changed in the rules' editor (a preset the engine runs whose action takes some).
+    edit: bool,
+    /// Its rule as your settings say it, id `preset:<id>`, for the editor.
+    rule: serde_json::Value,
 }
 
 /// One of a preset's choices.
@@ -468,7 +483,9 @@ fn presets(config: &Config, projects: Option<&ProjectStore>) -> Vec<PresetGroup>
             (Some(_), true) => tr().text("rules-preset-threshold", None),
             (Some(_), false) => tr().text("rules-preset-where", None),
         };
-        let line = PresetLine { id: preset.id.to_string(), sentence, off, open_text, open, offered: preset.offered, engine, choices: if engine { preset_choices(config, preset.id) } else { Vec::new() } };
+        let editable = engine && declare::of(&preset.rule.then.kind).and_then(|t| t.action(&preset.rule.then.action)).is_some_and(|a| !a.params.is_empty());
+        let rule = serde_json::to_value(sioul_core::wiring::engine::preset_with_params(config, &preset)).unwrap_or_default();
+        let line = PresetLine { id: preset.id.to_string(), sentence, off, open_text, open, offered: preset.offered, engine, choices: if engine { preset_choices(config, preset.id) } else { Vec::new() }, edit: editable, rule };
         match groups.iter_mut().find(|g| g.heading == tr().text(&format!("rules-presets-{kind}"), None)) {
             Some(group) => group.presets.push(line),
             None => groups.push(PresetGroup {
@@ -551,9 +568,26 @@ fn setting_rows(config: &Config, projects: Option<&ProjectStore>, keys: &[&str])
 
 // ---------------------------------------------------------------- the editor
 
-/// The declarations, in your words.
+/// The declarations, in your words. "A voicemail is left" is offered only on
+/// a device whose phone's history ever held one (`wiring::call::voicemail_file`,
+/// written as the phone reads its history); elsewhere it is greyed, and says why.
 pub(crate) fn catalogue() -> String {
-    json(&declare::catalogue(tr()))
+    let mut value = serde_json::to_value(declare::catalogue(tr())).unwrap_or_default();
+    if !has_voicemails() {
+        let why = tr().text("rules-voicemail-none", None);
+        for t in value["types"].as_array_mut().into_iter().flatten().filter(|t| t["id"] == "call") {
+            for e in t["events"].as_array_mut().into_iter().flatten().filter(|e| e["id"] == "voicemail") {
+                e["available"] = serde_json::Value::Bool(false);
+                e["why"] = serde_json::Value::String(why.clone());
+            }
+        }
+    }
+    json(&value)
+}
+
+/// Whether this device's phone history ever held a voicemail (a row of type 4).
+fn has_voicemails() -> bool {
+    crate::files::metadata(&sioul_core::wiring::call::voicemail_file()).is_ok_and(|m| m.len() > 0)
 }
 
 /// One thing to choose for a value: {id, name, available}.
@@ -726,36 +760,59 @@ pub(crate) fn save(qt: &QtThread, shared: &Arc<Shared>, given: &str, also: bool)
         Ok(rule) => rule,
         Err(e) => return json(&serde_json::json!({ "id": "", "error": e })),
     };
-    let put = Rules::change(&store::path(), |list| list.put(rule.clone(), now())).and_then(|r| r);
-    let id = match put {
-        Ok(id) => id,
+    // A preset's parameters, changed in the same editor: kept with its settings (`[presets.<id>]`).
+    if let Some(id) = rule.id.strip_prefix("preset:") {
+        return save_preset(qt, shared, id, &rule);
+    }
+    // The rule as it was, when this changes one of yours: Undo puts it back.
+    let put = Rules::change(&store::path(), |list| {
+        let before = list.get(&rule.id).filter(|_| !rule.id.is_empty()).cloned();
+        list.put(rule.clone(), now()).map(|id| (id, before))
+    })
+    .and_then(|r| r);
+    let (id, before) = match put {
+        Ok(put) => put,
         Err(e) => return json(&serde_json::json!({ "id": "", "error": worded(&e) })),
     };
     // Your own copy of a preset the engine runs, saved on, runs in its place: the preset is turned
     // off, said with Undo, so that yours alone decides (its conditions would narrow nothing beside it).
-    let preset = rule.preset.clone();
-    if rule.on && declare::BY_ENGINE.contains(&preset.as_str()) && sioul_core::wiring::call::preset_on(&load_config(), &preset) {
-        let mut set = sioul_core::wiring::call::preset_settings(&load_config(), &preset);
-        set.on = Some(false);
-        match sioul_core::config::set_preset(&crate::backend::config_path(), &preset, &set) {
-            Err(e) => crate::backend::tell(qt, shared, e),
-            Ok(()) => {
-                let sentence = tr().own(&format!("rule-preset-{preset}")).unwrap_or_default();
-                crate::mail::offer_back(qt, shared, say("rules-preset-replaced", &[("sentence", sentence)]), move |_, _| {
-                    let mut back = sioul_core::wiring::call::preset_settings(&load_config(), &preset);
-                    back.on = Some(true);
-                    sioul_core::config::set_preset(&crate::backend::config_path(), &preset, &back).err().unwrap_or_default()
-                });
-                return json(&serde_json::json!({ "id": id, "error": "" }));
-            }
-        }
-    }
     let config = load_config();
     let projects = project_store(&config);
     let list = rules().unwrap_or_default();
-    let saved = list.get(&id).cloned().unwrap_or(rule);
+    let saved = list.get(&id).cloned().unwrap_or_else(|| rule.clone());
     let sentence = words::sentence(&saved, &names(&config, projects.as_ref(), &list, Some(shared)), tr());
-    crate::backend::tell(qt, shared, say("rules-saved", &[("sentence", sentence.clone())]));
+    // Your own copy of a preset the engine runs, saved on, runs in its place: the preset is turned
+    // off (its conditions would narrow nothing beside it), and the one Undo below turns it on again.
+    let preset = rule.preset.clone();
+    let replaced = rule.on && declare::BY_ENGINE.contains(&preset.as_str()) && sioul_core::wiring::call::preset_on(&config, &preset) && {
+        let mut set = sioul_core::wiring::call::preset_settings(&config, &preset);
+        set.on = Some(false);
+        match sioul_core::config::set_preset(&crate::backend::config_path(), &preset, &set) {
+            Err(e) => {
+                crate::backend::tell(qt, shared, e);
+                false
+            }
+            Ok(()) => true,
+        }
+    };
+    // Said once, with one Undo for all of it: a change puts the rule back as it was, a new rule goes,
+    // a preset it replaced comes back on; never over a change made meanwhile elsewhere.
+    let back_id = id.clone();
+    let said = if replaced {
+        say("rules-preset-replaced", &[("sentence", tr().own(&format!("rule-preset-{preset}")).unwrap_or_default())])
+    } else {
+        say(if before.is_some() { "rules-changed" } else { "rules-saved" }, &[("sentence", sentence.clone())])
+    };
+    let as_saved = saved.clone();
+    crate::mail::offer_back(qt, shared, said, move |_, _| {
+        let undone = undo_save(&back_id, before.clone(), &as_saved);
+        if replaced && undone.is_empty() {
+            let mut back = sioul_core::wiring::call::preset_settings(&load_config(), &preset);
+            back.on = Some(true);
+            return sioul_core::config::set_preset(&crate::backend::config_path(), &preset, &back).err().unwrap_or_default();
+        }
+        undone
+    });
     if also && saved.runs() {
         let (qt, shared) = (qt.clone(), Arc::clone(shared));
         spawn("rules-past", move || {
@@ -771,6 +828,101 @@ pub(crate) fn save(qt: &QtThread, shared: &Arc<Shared>, given: &str, also: bool)
         });
     }
     json(&serde_json::json!({ "id": id, "error": "" }))
+}
+
+/// A save undone: the rule as it was before put back in its place (its id,
+/// its switch, its "when" and "then"; turned on, it acts from now on), or the
+/// new rule removed, only while it is as saved (`saved`): changed since, on
+/// this device or another, it stays, said. What it did meanwhile stays in its
+/// history. "" done, else why not, in words.
+fn undo_save(id: &str, before: Option<Rule>, saved: &Rule) -> String {
+    let undone = Rules::change(&store::path(), |list| {
+        let now_there = list.get(id).cloned();
+        if now_there.as_ref().is_some_and(|r| (r.on, &r.when, &r.then) != (saved.on, &saved.when, &saved.then)) {
+            return Err("undo-too-late".to_string());
+        }
+        match before {
+            Some(rule) => list.put(rule, now()).map(|_| ()),
+            None => {
+                list.remove(id);
+                Ok(())
+            }
+        }
+    })
+    .and_then(|r| r);
+    undone.err().map(|e| if e == "undo-too-late" { tr().text(&e, None) } else { worded(&e) }).unwrap_or_default()
+}
+
+/// The parameters of a preset the engine runs, as the editor sends its rule
+/// (`preset:<id>`): each its action declares, written in `[presets.<id>]
+/// params` when it differs from what Sioul ships ("" for one taken away),
+/// its "when" never changed; said with Undo, which puts the settings back.
+/// They travel with the settings.
+fn save_preset(qt: &QtThread, shared: &Arc<Shared>, id: &str, rule: &Rule) -> String {
+    let Some(preset) = declare::presets().into_iter().find(|p| p.id == id && p.runs == "engine") else {
+        return json(&serde_json::json!({ "id": "", "error": tr().text("rules-problem-reserved", None) }));
+    };
+    let action = declare::of(&preset.rule.then.kind).and_then(|t| t.action(&preset.rule.then.action));
+    let config = load_config();
+    let before = sioul_core::wiring::call::preset_settings(&config, id);
+    let mut set = before.clone();
+    set.params.clear();
+    for decl in action.map(|a| a.params).unwrap_or_default() {
+        let given = rule.then.with.get(decl.id).and_then(store::Param::text).unwrap_or_default();
+        let shipped = preset.rule.then.with.get(decl.id).and_then(store::Param::text).unwrap_or_default();
+        // Taken from the object as shipped ("its subject"), unchanged: nothing to keep.
+        let from_object = rule.then.with.get(decl.id).is_some_and(|p| p.from().is_some());
+        if given != shipped && !from_object {
+            set.params.insert(decl.id.to_string(), given);
+        }
+    }
+    if let Err(e) = sioul_core::config::set_preset(&crate::backend::config_path(), id, &set) {
+        return json(&serde_json::json!({ "id": "", "error": e }));
+    }
+    sioul_core::changes::said(sioul_core::changes::Kind::Rules);
+    let sentence = words::sentence(&sioul_core::wiring::engine::preset_with_params(&load_config(), &preset), &words::Names::load(&config, project_store(&config).as_ref(), &rules().unwrap_or_default()), tr());
+    let id = id.to_string();
+    let written = set.params.clone();
+    crate::mail::offer_back(qt, shared, say("rules-changed", &[("sentence", sentence)]), move |_, _| {
+        // Its parameters alone put back, while they are as saved: its switch, or a change made since, never touched.
+        let mut now = sioul_core::wiring::call::preset_settings(&load_config(), &id);
+        if now.params != written {
+            return tr().text("undo-too-late", None);
+        }
+        now.params = before.params.clone();
+        let r = sioul_core::config::set_preset(&crate::backend::config_path(), &id, &now).err().unwrap_or_default();
+        sioul_core::changes::said(sioul_core::changes::Kind::Rules);
+        r
+    });
+    json(&serde_json::json!({ "id": rule.id, "error": "" }))
+}
+
+/// What converting the older settings would do (`wiring::migrate::plan_here`), as JSON.
+pub(crate) fn migrate_plan() -> String {
+    match sioul_core::wiring::migrate::plan_here(&load_config(), tr()) {
+        Ok(plan) => json(&plan),
+        Err(_) => json(&sioul_core::wiring::migrate::Plan::default()),
+    }
+}
+
+/// The older settings converted into rules as one act (`migrate::convert_here`:
+/// the routes' ids first, then the rules), said with one Undo that takes it
+/// back whole while nothing it wrote changed since, else says it is too late.
+/// The older settings stay written: a device on an older Sioul runs them.
+pub(crate) fn migrate(qt: &QtThread, shared: &Arc<Shared>) {
+    let config = load_config();
+    match sioul_core::wiring::migrate::convert_here(&config, tr(), now()) {
+        Err(e) => crate::backend::tell(qt, shared, worded(&e)),
+        Ok(applied) if applied.count() == 0 => crate::backend::tell(qt, shared, tr().text("rules-migrate-nothing", None)),
+        Ok(applied) => {
+            let said = tr().text("rules-migrate-done", Some(&tr().counted(applied.count())));
+            crate::mail::offer_back(qt, shared, said, move |_, _| match sioul_core::wiring::migrate::undo_here(&load_config(), &applied) {
+                Ok(()) => String::new(),
+                Err(e) if e == "undo-too-late" => tr().text(&e, None),
+                Err(e) => worded(&e),
+            });
+        }
+    }
 }
 
 /// A general model of task (JSON) kept with the rules: {id, error}.
@@ -823,11 +975,44 @@ pub(crate) fn remove(qt: &QtThread, shared: &Arc<Shared>, id: &str) {
                 crate::backend::tell(qt, shared, say("rules-removed-for-good", &[("sentence", sentence)]));
                 return;
             }
+            // A rule converted from a route, the last one doing its work: the route goes too, so that
+            // its mail stops reaching the project, as the rule's removal says (one act, one Undo).
+            let retired = retire_route(&config, &rule, &list);
             crate::mail::offer_back(qt, shared, say("rules-removed", &[("sentence", sentence)]), move |_, _| {
+                if let Some((file, project, routes)) = &retired
+                    && let Err(e) = sioul_core::projects::set_routes(file, project, routes)
+                {
+                    return e;
+                }
                 Rules::change(&store::path(), |list| list.put(rule.clone(), now())).and_then(|r| r).err().map(|e| worded(&e)).unwrap_or_default()
             });
         }
     }
+}
+
+/// The route a removed rule was converted from, taken out of its project when
+/// no other rule of the list names it (`list`, read after the removal): its
+/// project's file, its id and its routes as they were, for the Undo; none
+/// when nothing was taken out.
+fn retire_route(config: &Config, rule: &Rule, list: &Rules) -> Option<(std::path::PathBuf, String, Vec<sioul_core::projects::RouteValue>)> {
+    let parts: Vec<&str> = rule.origin.split('/').collect();
+    let (project, route) = match parts.as_slice() {
+        ["project", project, "route", id] | ["project", project, "route", id, "task"] => ((*project).to_string(), (*id).to_string()),
+        _ => return None,
+    };
+    let still = list.rules.iter().any(|r| r.origin.split('/').nth(3) == Some(route.as_str()) && r.origin.starts_with(&format!("project/{project}/route/")));
+    if still {
+        return None;
+    }
+    let store = project_store(config)?;
+    let before: Vec<sioul_core::projects::RouteValue> = store.get(&project)?.routes.iter().map(sioul_core::projects::RouteValue::from).collect();
+    let after: Vec<sioul_core::projects::RouteValue> = before.iter().filter(|r| r.id != route).cloned().collect();
+    if after.len() == before.len() {
+        return None;
+    }
+    let file = store.file();
+    sioul_core::projects::set_routes(&file, &project, &after).ok()?;
+    Some((file, project, before))
 }
 
 /// One act of a rule undone (its JSON, as the list gave it), off the

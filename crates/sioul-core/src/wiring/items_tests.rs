@@ -1,0 +1,205 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright © 2026 Aurélien Pierre
+
+//! Tasks and events as triggers: what happens to each, read from files
+//! shaped as Sioul and other programs write them (a task made, done, due; an
+//! event made, moved, over); their conditions; the pass, once across two
+//! devices, a move acted on once and the next move again, what came before a
+//! rule left alone, a notice and a task from a model. Invented names only.
+
+use super::*;
+use crate::wiring::acts::Acts;
+use crate::wiring::store::{Model, Rules, Then};
+
+/// 23 November 2026, noon UTC.
+fn noon() -> jiff::Zoned {
+    "2026-11-23T12:00".parse::<jiff::civil::DateTime>().unwrap().to_zoned(jiff::tz::TimeZone::UTC).unwrap()
+}
+
+fn at(day_time: &str) -> i64 {
+    day_time.parse::<jiff::civil::DateTime>().unwrap().to_zoned(jiff::tz::TimeZone::UTC).unwrap().timestamp().as_second()
+}
+
+const TASK: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Other//EN\r\nBEGIN:VTODO\r\nUID:t-forms\r\nDTSTAMP:20261122T090000Z\r\nCREATED:20261122T090000Z\r\nSUMMARY:Send the tax forms\r\nDUE;VALUE=DATE:20261123\r\nCATEGORIES:Paperwork\r\nREFID:taxes\r\nSTATUS:NEEDS-ACTION\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+
+const EVENT: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Other//EN\r\nBEGIN:VEVENT\r\nUID:e-dentist\r\nDTSTAMP:20261121T080000Z\r\nCREATED:20261121T080000Z\r\nSUMMARY:Dentist\r\nDTSTART:20261123T090000Z\r\nDTEND:20261123T093000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+fn task_item(text: &str) -> Item {
+    let mut task = crate::tasks::task_of_text(text, &jiff::tz::TimeZone::UTC).unwrap();
+    task.list_id = "local/admin".into();
+    of_task(&task)
+}
+
+fn event_item(text: &str) -> Item {
+    let event = crate::agenda::event_ref(text, "/cal/e-dentist.ics", &jiff::tz::TimeZone::UTC).unwrap();
+    of_event(&event, "local/agenda")
+}
+
+fn rule(id: &str, kind: &str, event: &str, conditions: Vec<Condition>, then: (&str, &str), with: &[(&str, &str)]) -> Rule {
+    Rule {
+        id: id.into(),
+        on: true,
+        since: at("2026-11-20T00:00"),
+        when: When { kind: kind.into(), event: event.into(), join: Join::All, conditions },
+        then: Then { kind: then.0.into(), action: then.1.into(), with: with.iter().map(|(k, v)| ((*k).to_string(), Param::Text((*v).to_string()))).collect() },
+        ..Rule::default()
+    }
+}
+
+fn condition(field: &str, test: &str, value: &[&str]) -> Condition {
+    Condition { field: field.into(), test: test.into(), value: value.iter().map(|v| (*v).to_string()).collect(), until: String::new() }
+}
+
+/// A task made, due, then done; an event made, moved, over: each read from
+/// its file at the moment it happened, a move only against a start seen
+/// before, and its own object.
+#[test]
+fn what_happens_to_tasks_and_events() {
+    let today = noon().date();
+    let now = noon().timestamp().as_second();
+    let task = task_item(TASK);
+    assert_eq!((task.title.as_str(), task.list.as_str(), task.open), ("Send the tax forms", "local/admin", true));
+    let happened: Vec<&str> = events(&task, None, now, today).iter().map(|(e, _, _)| *e).collect();
+    assert_eq!(happened, ["is-made", "comes-due"]);
+    let done = task_item(&TASK.replace("STATUS:NEEDS-ACTION", "STATUS:COMPLETED\r\nCOMPLETED:20261123T110000Z"));
+    let happened: Vec<(&str, i64)> = events(&done, None, now, today).iter().map(|(e, at, _)| (*e, *at)).collect();
+    assert_eq!(happened, [("is-made", at("2026-11-22T09:00")), ("is-done", at("2026-11-23T11:00"))], "done, no longer due");
+    let event = event_item(EVENT);
+    assert_eq!(event.created, at("2026-11-21T08:00"));
+    let happened: Vec<&str> = events(&event, Some(event.start), now, today).iter().map(|(e, _, _)| *e).collect();
+    assert_eq!(happened, ["is-made", "is-over"], "seen at this start before: no move");
+    let moved = event_item(&EVENT.replace("DTSTART:20261123T090000Z\r\nDTEND:20261123T093000Z", "DTSTART:20261125T090000Z\r\nDTEND:20261125T093000Z"));
+    let happened: Vec<(&str, String)> = events(&moved, Some(event.start), now, today).into_iter().map(|(e, _, o)| (e, o)).collect();
+    assert_eq!(happened, [("is-made", "sioul:event/e-dentist".to_string()), ("moves", moved_object("sioul:event/e-dentist", at("2026-11-25T09:00")))]);
+    assert_eq!(base_of(&happened[1].1), "sioul:event/e-dentist");
+    assert!(events(&moved, None, now, today).iter().all(|(e, _, _)| *e != "moves"), "first seen: never a move");
+    // Conditions.
+    assert!(holds(&When { conditions: vec![condition("title", "has-words", &["tax forms"]), condition("tag", "is", &["paperwork"]), condition("project", "is", &["taxes"])], ..When::default() }, &task));
+    assert!(!holds(&When { conditions: vec![condition("list", "is", &["local/other"])], ..When::default() }, &task));
+    assert!(holds(&When { conditions: vec![condition("guests", "missing", &[])], ..When::default() }, &event));
+    assert!(holds(&When { conditions: vec![condition("draft", "missing", &[])], ..When::default() }, &task));
+}
+
+/// The pass: a rule acts once on each task or event that shows its event,
+/// from its `since` on and within the week, never twice (its record read on
+/// another device), and a move acts again at the next move; a notice is
+/// told here, or waits where another device keeps the notices; a task from
+/// a model is named from the rule and the object and tied to it.
+#[test]
+fn rules_about_tasks_and_events_act_once() {
+    crate::config::stand_ins_only();
+    let dir = std::env::temp_dir().join(format!("sioul-wiring-items-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("list")).unwrap();
+    let list = crate::vdir::Collection { kind: crate::vdir::Kind::Calendars, account: "local".into(), id: "list".into(), dir: dir.join("list"), name: "List".into(), color: None, read_only: false, components: vec!["VTODO".into()] };
+    let make = rule("r-follow", "event", "is-over", vec![condition("title", "has-words", &["dentist"])], ("task", "make"), &[("model", "follow")]);
+    let tell = rule("r-due", "task", "comes-due", vec![condition("tag", "is", &["paperwork"])], ("none", "tell"), &[]);
+    let moved = rule("r-moved", "event", "moves", vec![condition("guests", "missing", &[])], ("none", "tell"), &[("level", "quiet")]);
+    let old = Rule { since: at("2026-11-23T11:00"), ..rule("r-late", "task", "is-made", vec![condition("title", "has-words", &["forms"])], ("none", "tell"), &[]) };
+    let engine = |device: &str, acts: &Acts, tells: bool| {
+        let mut rules = Rules::default();
+        rules.rules = vec![make.clone(), tell.clone(), moved.clone(), old.clone()];
+        rules.models = vec![Model { id: "follow".into(), name: "Follow up".into(), prefix: "Follow up:".into(), business_days: Some(2), ..Model::default() }];
+        let mut config = crate::config::Config::default();
+        // The presets off: only these rules.
+        for id in declare::BY_ENGINE {
+            config.presets.insert((*id).to_string(), crate::config::PresetSettings { on: Some(false), ..Default::default() });
+        }
+        let mut engine = Engine::of(&config, device, &noon(), rules, None, crate::porch::Senders::default(), Vec::new());
+        engine.acts = acts.clone();
+        engine.place = engine::Place { device: device.into(), acts: dir.join("acts"), ties: dir.join(format!("{device}-links.toml")), topics: dir.join("topics") };
+        engine.workdays = crate::routetasks::Workdays::new(&[], crate::vacations::DaysOff::default());
+        let target = list.clone();
+        engine.lists = Box::new(move |_: &Model| Some(target.clone()));
+        engine.tells_here = tells;
+        engine
+    };
+    let tr = Translator::new("en");
+    let items = vec![task_item(TASK), event_item(EVENT)];
+    let mut starts = Starts::load(&dir.join("starts.json"));
+    let out = engine("desk", &Acts::default(), true).on_items(&items, &mut starts, &tr);
+    assert!(out.problems.is_empty(), "{:?}", out.problems);
+    let did: Vec<(&str, &str)> = out.done.iter().map(|d| (d.act.rule.as_str(), d.act.act.as_str())).collect();
+    assert_eq!(did, [("r-due", "tell"), ("r-follow", "task")], "made before r-late: never told");
+    assert_eq!(out.notices.len(), 1);
+    assert_eq!(out.notices[0].body, "A task comes due: Send the tax forms");
+    let uid = engine::task_uid("r-follow", "sioul:event/e-dentist");
+    let text = std::fs::read_to_string(list.dir.join(format!("{uid}.ics"))).unwrap();
+    assert!(text.contains("SUMMARY:Follow up: Dentist") && text.contains("DUE;VALUE=DATE:20261125") && text.contains("X-SIOUL-ORIGIN:sioul:event/e-dentist"), "{text}");
+    assert!(LocalLinks::load(&dir.join("desk-links.toml")).links.iter().any(|e| e.how == "made" && e.to == "sioul:event/e-dentist"));
+    assert_eq!(starts.seen.get("sioul:event/e-dentist"), Some(&at("2026-11-23T09:00")), "the start seen, for the next look");
+    // The phone, the desk's record here: nothing again.
+    let record = Acts::read(&dir.join("acts"));
+    let mut phone_starts = Starts::load(&dir.join("phone-starts.json"));
+    let again = engine("phone", &record, false).on_items(&items, &mut phone_starts, &tr);
+    assert!(again.done.is_empty() && again.notices.is_empty(), "{:?}", again.done);
+    // The dentist moves: told once (quietly), and again at the next move.
+    let later = event_item(&EVENT.replace("DTSTART:20261123T090000Z\r\nDTEND:20261123T093000Z", "DTSTART:20261123T100000Z\r\nDTEND:20261123T103000Z"));
+    let first_move = engine("desk", &Acts::read(&dir.join("acts")), true).on_items(std::slice::from_ref(&later), &mut starts, &tr);
+    assert_eq!(first_move.done.iter().map(|d| d.act.rule.as_str()).collect::<Vec<_>>(), ["r-moved"]);
+    let same_move = engine("desk", &Acts::read(&dir.join("acts")), true).on_items(std::slice::from_ref(&later), &mut starts, &tr);
+    assert!(same_move.done.iter().all(|d| d.act.rule != "r-moved"), "once per move");
+    let next = event_item(&EVENT.replace("DTSTART:20261123T090000Z\r\nDTEND:20261123T093000Z", "DTSTART:20261123T110000Z\r\nDTEND:20261123T113000Z"));
+    let second_move = engine("desk", &Acts::read(&dir.join("acts")), true).on_items(std::slice::from_ref(&next), &mut starts, &tr);
+    assert_eq!(second_move.done.iter().map(|d| d.act.rule.as_str()).collect::<Vec<_>>(), ["r-moved"], "the next move, again");
+    // A notice where another device keeps them: it waits, never told here.
+    let dir2 = dir.join("other");
+    std::fs::create_dir_all(&dir2).unwrap();
+    let waiting = engine("tablet", &Acts::default(), false);
+    let waiting = Engine { place: engine::Place { acts: dir2.join("acts"), ..waiting.place.clone() }, ..waiting };
+    let out = waiting.on_items(&items, &mut Starts::load(&dir2.join("starts.json")), &tr);
+    assert!(out.notices.is_empty() && out.refused.iter().any(|r| r.why == "rules-refused-elsewhere" && r.waits));
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// An event without CREATED (Sioul's own before 1 December 2026, other
+/// programs') "is made" when this device first saw it, never at each change
+/// (DTSTAMP is rewritten by every move); what was there at the first look,
+/// or before a rule newer than the last look, is only recorded: a moves rule
+/// made again weeks later never acts on what moved meanwhile.
+#[test]
+fn first_sight_and_a_newer_rule_act_on_no_history() {
+    crate::config::stand_ins_only();
+    let dir = std::env::temp_dir().join(format!("sioul-wiring-items-first-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let bare = EVENT.replace("CREATED:20261121T080000Z\r\n", "").replace("DTSTAMP:20261121T080000Z", "DTSTAMP:20261123T115000Z");
+    let item = event_item(&bare);
+    assert_eq!(item.created, 0, "DTSTAMP is no making");
+    let made = rule("r-made", "event", "is-made", vec![condition("title", "has-words", &["dentist"])], ("none", "tell"), &[("level", "quiet")]);
+    let moves = Rule { since: at("2026-11-23T11:30"), ..rule("r-moves", "event", "moves", vec![condition("guests", "missing", &[])], ("none", "tell"), &[("level", "quiet")]) };
+    let engine = |rules_list: Vec<Rule>| {
+        let mut rules = Rules::default();
+        rules.rules = rules_list;
+        let mut config = crate::config::Config::default();
+        for id in declare::BY_ENGINE {
+            config.presets.insert((*id).to_string(), crate::config::PresetSettings { on: Some(false), ..Default::default() });
+        }
+        let mut engine = Engine::of(&config, "desk", &noon(), rules, None, crate::porch::Senders::default(), Vec::new());
+        engine.place = engine::Place { device: "desk".into(), acts: dir.join("acts"), ties: dir.join("links.toml"), topics: dir.join("topics") };
+        engine.acts = Acts::read(&dir.join("acts"));
+        engine
+    };
+    let tr = Translator::new("en");
+    let mut starts = Starts::load(&dir.join("starts.json"));
+    // The first look: recorded, nothing made.
+    assert!(engine(vec![made.clone()]).on_items(std::slice::from_ref(&item), &mut starts, &tr).done.is_empty());
+    assert_eq!(starts.first.get("sioul:event/e-dentist"), Some(&0));
+    // A new event seen later: made then.
+    let fresh = event_item(&bare.replace("UID:e-dentist", "UID:e-fresh"));
+    let out = engine(vec![made.clone()]).on_items(std::slice::from_ref(&fresh), &mut starts, &tr);
+    assert_eq!(out.done.iter().map(|d| d.act.object.as_str()).collect::<Vec<_>>(), ["sioul:event/e-fresh"]);
+    // Moved while no moves rule looked, then a moves rule made after the last look: recorded, never acted on.
+    starts.at = at("2026-11-23T11:00");
+    let moved = event_item(&bare.replace("DTSTART:20261123T090000Z\r\nDTEND:20261123T093000Z", "DTSTART:20261124T090000Z\r\nDTEND:20261124T093000Z"));
+    let out = engine(vec![moves.clone()]).on_items(std::slice::from_ref(&moved), &mut starts, &tr);
+    assert!(out.done.is_empty(), "history, not a move: {:?}", out.done);
+    assert_eq!(starts.seen.get("sioul:event/e-dentist"), Some(&at("2026-11-24T09:00")));
+    // The next move, seen by a look after the rule: acted on.
+    let again = event_item(&bare.replace("DTSTART:20261123T090000Z\r\nDTEND:20261123T093000Z", "DTSTART:20261125T090000Z\r\nDTEND:20261125T093000Z"));
+    let out = engine(vec![moves]).on_items(std::slice::from_ref(&again), &mut starts, &tr);
+    assert_eq!(out.done.len(), 1);
+    // A pass is worth making after a change, else a quarter of an hour on.
+    assert!(worth_a_pass(&dir.join("never.json"), at("2026-11-23T12:00")));
+    let _ = std::fs::remove_dir_all(&dir);
+}

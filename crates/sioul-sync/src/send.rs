@@ -38,8 +38,16 @@ const SMTP: Duration = Duration::from_secs(60);
 /// here: it is built at Send, in the writing window. A sending server moved
 /// on the way (`send_kept`) is told in `moved`, for the status line.
 pub fn send_draft(config_path: &Path, account: &Account, password: &str, draft: &Draft, tr: &Translator, moved: &mut Option<Moved>) -> Result<(), SyncError> {
+    send_draft_as(config_path, account, password, draft, tr, moved, &mut None)
+}
+
+/// `send_draft`, saying in `sent` the Message-ID the message went out with
+/// (bare), once it is built: what the window ties to the tasks its draft was
+/// for, so that "Send marks the task done" finds them.
+pub fn send_draft_as(config_path: &Path, account: &Account, password: &str, draft: &Draft, tr: &Translator, moved: &mut Option<Moved>, sent: &mut Option<String>) -> Result<(), SyncError> {
     let (account, found) = with_smtp(account)?;
     let outgoing = build_draft(&account, draft, tr, None).map_err(|e| e.into_sync(tr))?;
+    *sent = sioul_core::compose::message_id_of(&outgoing.raw);
     send_and_keep(config_path, &account, found, password, &outgoing, moved)
 }
 

@@ -427,6 +427,26 @@ pub struct CallWords {
     pub ringing: Vec<String>,
 }
 
+/// What a message is recognised as beyond codes and payments (the rules'
+/// kinds of phase 2, `wiring::message::kinds_of`): words of its subject or
+/// its first lines, whole words, case and accents aside.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KindWords {
+    /// A payment refused, failed or rejected: a direct debit, a card.
+    pub payment_refused: Vec<String>,
+    /// Someone signed in to an account of yours: a security notice.
+    pub sign_in_notice: Vec<String>,
+    /// Something waits for you on a site: a message, a document in your space.
+    pub site_waits: Vec<String>,
+    /// A parcel: shipped, on its way, delivered, waiting at a pick-up point.
+    pub parcel: Vec<String>,
+    /// A message of yours that could not be delivered (a delivery report's subject).
+    pub bounce: Vec<String>,
+    /// A subscription, a contract or a paper to renew, or its renewal.
+    pub renewal: Vec<String>,
+}
+
 /// Voicemail an operator sends by mail (`voicemail`).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -586,6 +606,7 @@ pub struct Words {
     pub brands: BrandWords,
     pub calls: CallWords,
     pub voicemail: VoicemailWords,
+    pub kinds: KindWords,
     pub shield: ShieldWords,
     pub tasks: TaskWords,
     pub capture: CaptureWords,

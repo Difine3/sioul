@@ -80,6 +80,70 @@ pub const RULE: &str = "X-SIOUL-RULE";
 /// from" / "Made into"), as a route's task is (`routetasks::MADE`).
 pub const MADE: &str = routetasks::MADE;
 
+/// How Send ties a message sent to the task its draft was for (`links.toml`:
+/// the message, `source` of the task: "made from" it), which "Send marks the
+/// task done" follows.
+pub const SENT_FOR: &str = "source";
+
+/// How a site's notice is tied to its site (`tie-to-site`).
+pub const SITE_TIE: &str = "site-notice";
+
+/// Whether something does `kind`/`action` on this device now: a preset the
+/// engine runs that is on, or a rule of yours that runs (the Porch folds a
+/// site's notices only while one does).
+pub fn acting(config: &Config, kind: &str, action: &str) -> bool {
+    let doing = |r: &Rule| r.then.kind == kind && r.then.action == action;
+    presets_on(config).iter().any(doing) || Rules::load(&store::path()).is_ok_and(|rules| rules.running().any(doing))
+}
+
+/// The mail folders of one account, for an action that looks for one message (a
+/// code, a message sent): the account of the message at hand alone, never every account's.
+fn roots_of_account(roots: &[crate::mailindex::Root], account: Option<&str>) -> Vec<crate::mailindex::Root> {
+    roots.iter().filter(|r| account.is_none_or(|a| r.account == a)).cloned().collect()
+}
+
+/// How a sign-in notice is tied to the code before it (`join-code`).
+pub const CODE_TIE: &str = "joins";
+
+/// How a delivery report is tied to the message you sent (`tie-to-sent`).
+pub const BOUNCE_TIE: &str = "answers";
+
+/// The model of task a preset names that is Sioul's own (`declare::PAYMENT_REFUSED_MODEL`),
+/// named in your language; none for any other id.
+pub fn builtin_model(id: &str, tr: &Translator) -> Option<Model> {
+    (id == declare::PAYMENT_REFUSED_MODEL).then(|| Model { id: id.to_string(), name: tr.text("rules-model-payment-refused", None), prefix: tr.text("rules-model-payment-refused-prefix", None), business_days: Some(1), ..Model::default() })
+}
+
+/// The Message-IDs a delivery report quotes, bare: each `Message-ID:` line
+/// of the headers it returns first (the message that failed), then its
+/// In-Reply-To and References.
+pub fn reported_ids(raw: &[u8], card: &Card) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut add = |id: &str| {
+        let id = crate::mailindex::bare_id(id);
+        if !id.is_empty() && !out.contains(&id) {
+            out.push(id);
+        }
+    };
+    // The returned headers' Message-ID first (the message that failed), past the report's own head.
+    let text = String::from_utf8_lossy(raw);
+    let body = text.split_once("\r\n\r\n").or_else(|| text.split_once("\n\n")).map_or("", |(_, body)| body);
+    for line in body.lines() {
+        let line = line.trim_start();
+        if line.len() > 11 && line[..11].eq_ignore_ascii_case("message-id:") {
+            add(line[11..].trim());
+        }
+    }
+    if let Some(message) = mail_parser::MessageParser::default().parse(raw) {
+        for id in message.in_reply_to().as_text_list().unwrap_or_default().iter().chain(message.references().as_text_list().unwrap_or_default().iter()) {
+            add(id);
+        }
+    }
+    let own = card.message_id.as_deref().map(crate::mailindex::bare_id).unwrap_or_default();
+    out.retain(|id| *id != own);
+    out
+}
+
 /// How long "also for the messages already here" and the preview look back.
 pub const LOOK_BACK_DAYS: u32 = 30;
 
@@ -206,22 +270,50 @@ pub fn held(judged: &Triaged) -> bool {
     matches!(judged.lane, Lane::SetAside | Lane::Hostile | Lane::Review | Lane::Screener | Lane::Public(_)) || unproven || in_junk_or_trash(&judged.card)
 }
 
-/// Whether a message's file lies in its account's junk or trash folder:
-/// as the folders saved at the last sync say (the server's mark, else the
-/// folder's name then, `folders::saved`), whatever the provider calls it;
-/// by the directory's name alone only when no folder of the account is saved.
+/// Whether the Porch holds a message only because its sender is a stranger
+/// in the screener, something proving who sent it, in no junk or trash
+/// folder: the one held mail a rule may act on, and only to say a delivery
+/// report on the message you sent (`tie-to-sent`), which needs that message
+/// here and writes nothing but a tie.
+fn report_in_screener(judged: &Triaged) -> bool {
+    let unproven = judged.trust == crate::trust::Trust::Forged || judged.reasons.contains(&crate::porch::Reason::NotAuthenticated);
+    judged.lane == Lane::Screener && !unproven && !in_junk_or_trash(&judged.card)
+}
+
+/// Whether a message's file lies in its account's junk or trash folder.
 fn in_junk_or_trash(card: &Card) -> bool {
     use crate::folders::Role;
-    let Some(dir) = card.path.as_deref().and_then(Path::parent).and_then(Path::parent) else { return false };
+    matches!(folder_role(card), Some(Role::Junk | Role::Trash))
+}
+
+/// The role of the folder a message's file lies in: as the folders saved at
+/// the last sync say (the server's mark, else the folder's name then,
+/// `folders::saved`), whatever the provider calls it; by the directory's name
+/// alone only when no folder of the account is saved. None for the inbox.
+fn folder_role(card: &Card) -> Option<crate::folders::Role> {
+    let dir = card.path.as_deref().and_then(Path::parent).and_then(Path::parent)?;
     let name = dir.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     // Maildir++: ".Junk" for a folder; the account's own directory is its inbox, no file read for it.
-    let saved = if name.starts_with('.') { card.account.as_deref().map(crate::folders::saved).unwrap_or_default() } else { Vec::new() };
-    let role = match saved.iter().find(|f| f.local == name) {
+    if !name.starts_with('.') {
+        return None;
+    }
+    let saved = card.account.as_deref().map(crate::folders::saved).unwrap_or_default();
+    Some(match saved.iter().find(|f| f.local == name) {
         Some(folder) => folder.role,
         None => crate::folders::role_of(name.trim_start_matches('.'), None),
-    };
-    matches!(role, Role::Junk | Role::Trash)
+    })
 }
+
+/// Whether a message is one you sent: from one of your addresses (`own`), in
+/// its account's Sent folder, so that mail that only shows your address in
+/// its From, in your inbox, is never taken for yours.
+pub fn sent_by_you(card: &Card, own: &[String]) -> bool {
+    card.from_address.as_deref().is_some_and(|from| own.iter().any(|o| o.eq_ignore_ascii_case(from.trim()))) && folder_role(card) == Some(crate::folders::Role::Sent)
+}
+
+/// How long before a sign-in notice its sender's code may have come, to be
+/// joined to it (seconds): twenty minutes.
+pub const CODE_BEFORE: i64 = 20 * 60;
 
 /// Whether this device has anything for the engine to do, which
 /// `arrival::arrived` and the window's and the phone's settling ask before
@@ -230,6 +322,53 @@ fn in_junk_or_trash(card: &Card) -> bool {
 /// `more` says (a paper kept unchecked, where an antivirus can be asked).
 pub fn has_work(rules: &Rules, record: &Acts, device: &str, more: impl FnOnce() -> bool) -> bool {
     rules.running().next().is_some() || !record.to_take_back(&acts::device_name(device)).is_empty() || more()
+}
+
+/// The presets the engine runs on mail, tasks and events (`declare::BY_ENGINE`;
+/// the calls' run on their phone, `wiring::call`) that your settings leave on
+/// (`[presets.<id>]`, on unless said), each as its rule.
+pub fn presets_on(config: &Config) -> Vec<Rule> {
+    let since = presets_since();
+    declare::presets().into_iter().filter(|p| p.runs == "engine" && p.rule.when.kind != "call" && crate::wiring::call::preset_on(config, p.id)).map(|p| Rule { since, ..preset_with_params(config, &p) }).collect()
+}
+
+/// A preset's rule with the parameters you changed (`[presets.<id>] params`),
+/// each one its action declares and the preset does not fix in its "when":
+/// a number for a number, else words.
+pub fn preset_with_params(config: &Config, preset: &declare::Preset) -> Rule {
+    let mut rule = preset.rule.clone();
+    let Some(set) = config.presets.get(preset.id) else { return rule };
+    let action = declare::of(&rule.then.kind).and_then(|t| t.action(&rule.then.action));
+    for (key, said) in &set.params {
+        let Some(decl) = action.and_then(|a| a.param(key)) else { continue };
+        let param = match decl.value {
+            declare::Value::Number => said.trim().parse().map(Param::Number).unwrap_or_else(|_| Param::Text(said.clone())),
+            _ => Param::Text(said.clone()),
+        };
+        if said.trim().is_empty() {
+            rule.then.with.remove(key);
+        } else {
+            rule.then.with.insert(key.clone(), param);
+        }
+    }
+    rule
+}
+
+/// The moment the presets of phase 2 act from on this device: when it first
+/// ran them, kept in its own state (never mail that reached the server
+/// before, fetched late). Written the first time it is asked.
+pub fn presets_since() -> i64 {
+    let path = crate::config::state_dir().join("rules").join("presets-since");
+    if let Some(at) = crate::files::read_to_string(&path).ok().and_then(|t| t.trim().parse().ok()) {
+        return at;
+    }
+    let now = crate::zone::now().timestamp().as_second();
+    if crate::files::create_dir_all(path.parent().unwrap_or(&path)).is_ok() && crate::files::write(&path, &now.to_string()).is_ok() {
+        now
+    } else {
+        // Not written (a read-only state): from now, as each pass is asked.
+        now
+    }
 }
 
 /// When a message reached your provider (its file's time, `maildir::store`),
@@ -359,6 +498,8 @@ struct Work {
     /// Digests of the papers' files kept here, by paper id, read when first asked.
     papers: Option<Vec<(String, u64, PathBuf)>>,
     taken_out: Vec<String>,
+    /// The mail index of each account, built when an action first needs it there (a code to join, a message sent).
+    index: std::collections::BTreeMap<String, crate::mailindex::MailIndex>,
 }
 
 /// The engine, with what it reads on this device.
@@ -410,6 +551,9 @@ pub struct Engine<'a> {
     pub now: Zoned,
     /// What could not be read (the rules' list), said once.
     pub problems: Vec<String>,
+    /// The mail folders the index is built from, when an action needs it
+    /// (a code to join, a message sent to find): your accounts'.
+    pub mail_roots: Vec<crate::mailindex::Root>,
 }
 
 impl Engine<'static> {
@@ -470,6 +614,7 @@ impl<'a> Engine<'a> {
             scratch: crate::config::cache_dir().join("attachments").join("rules"),
             zone: now.time_zone().clone(),
             now: now.clone(),
+            mail_roots: crate::mailindex::MailIndex::roots_of(config),
             config: config.clone(),
             rules,
             store,
@@ -494,7 +639,8 @@ impl<'a> Engine<'a> {
         if first || self.rules.read_only() {
             return out;
         }
-        let rules: Vec<&Rule> = self.rules.running().filter(|r| r.when.kind == "message" && r.when.event == "arrives").collect();
+        let presets = presets_on(&self.config);
+        let rules: Vec<&Rule> = self.rules.running().chain(&presets).filter(|r| r.when.kind == "message" && matches!(r.when.event.as_str(), "arrives" | "is-sent")).collect();
         let pass = self.pass(&rules, judged, Mode::Arrival, tr).0;
         out.absorb(pass);
         out
@@ -552,8 +698,12 @@ impl<'a> Engine<'a> {
         let now_ms = self.now.timestamp().as_millisecond();
         let pending = self.acts.pending(now_ms);
         let mut out = Outcome::default();
+        let presets = presets_on(&self.config);
         for act in pending {
-            let Some(rule) = self.rules.running().find(|r| r.id == act.rule) else { continue };
+            let Some(rule) = self.rules.running().chain(&presets).find(|r| r.id == act.rule) else { continue };
+            if rule.when.kind != "message" {
+                continue;
+            }
             let Some(file) = (self.find_mail)(&act.object) else { continue };
             let judged = self.judge(&[file]);
             out.absorb(self.pass(&[rule], &judged, Mode::Retry, tr).0);
@@ -617,18 +767,24 @@ impl<'a> Engine<'a> {
         if rules.is_empty() {
             return (out, Vec::new());
         }
-        let mut work = Work { ties: LocalLinks::load(&self.place.ties), new_ties: Vec::new(), topics: None, topic_lines: Vec::new(), records: Vec::new(), problems: Vec::new(), papers: None, taken_out: Vec::new() };
+        let mut work = Work { ties: LocalLinks::load(&self.place.ties), new_ties: Vec::new(), topics: None, topic_lines: Vec::new(), records: Vec::new(), problems: Vec::new(), papers: None, taken_out: Vec::new(), index: Default::default() };
         let needs_topic = rules.iter().any(|r| r.when.conditions.iter().any(|c| c.field == "topic"));
         let sames: Vec<String> = rules.iter().map(|r| same(r)).collect();
         let mut subjects: Vec<(String, String)> = Vec::new();
         let mut done: Vec<(Act, Vec<FileChange>)> = Vec::new();
         let now = self.now.timestamp().as_second();
         for t in judged {
-            if held(t) {
+            let Some((_, address)) = routetasks::message_of(&t.card) else { continue };
+            // What you sent is acted on only by a rule about what you send; what came, only past the Porch's guards.
+            let yours = t.card.from_address.as_deref().is_some_and(|from| self.own.iter().any(|own| own.eq_ignore_ascii_case(from.trim())));
+            let sent = yours && sent_by_you(&t.card, &self.own);
+            if !sent && yours {
                 continue;
             }
-            let Some((_, address)) = routetasks::message_of(&t.card) else { continue };
-            if t.card.from_address.as_deref().is_some_and(|from| self.own.iter().any(|own| own.eq_ignore_ascii_case(from.trim()))) {
+            // Held by the Porch: only a delivery report the screener holds, proven, may be said on the
+            // message you sent (its providers' reports come from senders you never let in).
+            let held_here = !sent && held(t);
+            if held_here && !report_in_screener(t) {
                 continue;
             }
             let arrived = arrived_at(&t.card);
@@ -637,6 +793,12 @@ impl<'a> Engine<'a> {
             }
             let mut seen: Option<Seen> = None;
             for (rule, rule_same) in rules.iter().zip(&sames) {
+                if (rule.when.event == "is-sent") != sent {
+                    continue;
+                }
+                if held_here && !(rule.then.kind == "message" && rule.then.action == "tie-to-sent") {
+                    continue;
+                }
                 if mode == Mode::Arrival && arrived.is_none_or(|at| at < rule.since) {
                     continue;
                 }
@@ -649,7 +811,9 @@ impl<'a> Engine<'a> {
                 }
                 let seen = seen.get_or_insert_with(|| {
                     let topic = if needs_topic { (self.topic_of)(&t.card) } else { None };
-                    message::seen(t, &self.senders, self.store.as_ref(), &self.words, topic)
+                    let mut seen = message::seen(t, &self.senders, self.store.as_ref(), &self.words, topic);
+                    seen.tasks = work.ties.links.iter().filter(|e| e.how == SENT_FOR && e.from == address && links::kind_of(&e.to) == links::Kind::Task).map(|e| e.to.clone()).collect();
+                    seen
                 });
                 if !message::holds(&rule.when, seen) {
                     continue;
@@ -773,8 +937,12 @@ impl<'a> Engine<'a> {
             ("message", "tie-to-project") => self.tie(rule, seen, base, work),
             ("message", "give-topic") => self.topic(rule, seen, base, arrived, work),
             ("message", "keep-attachments") => self.papers(rule, seen, base, arrived, mode, work, tr),
-            ("task", "make") => self.task(rule, seen, base, arrived, mode, work),
+            ("task", "make") => self.task(rule, seen, base, arrived, mode, work, tr),
             ("none", "tell") => self.tell(rule, seen, base, mode, tr),
+            ("task", "mark-done") => self.close_drafted(seen, base, mode),
+            ("message", "tie-to-site") => self.tie_to_site(seen, base, work),
+            ("message", "join-code") => self.join_code(seen, base, arrived, work),
+            ("message", "tie-to-sent") => self.tie_to_sent(seen, base, work),
             _ => Err("rules-problem-coming"),
         }
     }
@@ -818,9 +986,10 @@ impl<'a> Engine<'a> {
     /// rule and the message, its stamps from the message's arrival, so that
     /// two devices write the same bytes; tied to its message as made; found
     /// when another device made it, or it is known, or its tie is there.
-    fn task(&self, rule: &Rule, seen: &Seen, base: Act, arrived: Option<i64>, mode: Mode, work: &mut Work) -> Result<Vec<Doing>, &'static str> {
+    #[allow(clippy::too_many_arguments)]
+    fn task(&self, rule: &Rule, seen: &Seen, base: Act, arrived: Option<i64>, mode: Mode, work: &mut Work, tr: &Translator) -> Result<Vec<Doing>, &'static str> {
         let id = Self::fixed(rule, "model").ok_or("rules-refused-no-model")?;
-        let model = store::model(&self.models, &id).map(|m| m.model.clone()).ok_or("rules-refused-no-model")?;
+        let model = builtin_model(&id, tr).or_else(|| store::model(&self.models, &id).map(|m| m.model.clone())).ok_or("rules-refused-no-model")?;
         let project = self.project_for(rule, seen, Some(&model))?;
         let subject = Self::shown_subject(seen);
         let title = match (rule.then.with.get("title"), &subject) {
@@ -839,11 +1008,21 @@ impl<'a> Engine<'a> {
         }
         .or(model.business_days)
         .unwrap_or(routetasks::UNSAID_DAYS);
-        let list = (self.lists)(&model).ok_or("rules-refused-no-list")?;
+        let list = match Self::fixed(rule, "list") {
+            Some(named) => (self.find_list)(&named),
+            None => (self.lists)(&model),
+        }
+        .ok_or("rules-refused-no-list")?;
         if list.read_only {
             return Err("rules-refused-read-only");
         }
-        let uid = task_uid(&rule.id, &base.object);
+        // A route's task converted into a rule keeps the route's identifier: the route on an older
+        // device and the rule here write the same task, once.
+        let uid = match rule.origin.split('/').collect::<Vec<_>>().as_slice() {
+            // The route's own name for the message: its bare id, as `routetasks::make` writes it.
+            ["project", project, "route", _, "task"] => routetasks::uid(project, &routetasks::message_of(seen.card()).map(|(name, _)| name).unwrap_or_default()),
+            _ => task_uid(&rule.id, &base.object),
+        };
         let task = links::task_uri(&uid);
         let path = list.dir.join(format!("{uid}.ics"));
         let tied = work.ties.links.iter().chain(&work.new_ties).any(|e| e.how == MADE && (e.from == task || e.to == task));
@@ -913,6 +1092,127 @@ impl<'a> Engine<'a> {
             return Err("rules-refused-moment");
         }
         Ok(vec![Doing { act: Act { act: "tell".into(), result: level.clone(), wrote: level == "now", ..base }, notice, ..Doing::default() }])
+    }
+
+    /// Mark done the tasks a message you sent was written for: those its
+    /// draft was tied to, as Send wrote it (`SENT_FOR`: the sent message
+    /// `source` of the task), open and in a list you can write; each closed
+    /// once, stamped by the message, its Undo opens it again while it is as
+    /// the rule left it. None tied: nothing to do (refused, never waiting).
+    fn close_drafted(&self, seen: &Seen, base: Act, mode: Mode) -> Result<Vec<Doing>, &'static str> {
+        let tasks: Vec<String> = seen.tasks.iter().map(|t| links::id_of(t)).collect();
+        if tasks.is_empty() {
+            return Err("rules-refused-no-task");
+        }
+        let stamp = self.stamp(arrived_at(seen.card()));
+        let mut doings = Vec::new();
+        for uid in tasks {
+            let Some((list, path)) = (self.all_lists)().into_iter().find_map(|l| {
+                let path = l.dir.join(format!("{uid}.ics"));
+                path.present().then_some((l, path))
+            }) else {
+                continue;
+            };
+            if list.read_only {
+                return Err("rules-refused-read-only");
+            }
+            let text = crate::files::read_to_string(&path).map_err(|_| "rules-refused-no-task")?;
+            let Some(task) = crate::tasks::task_of_text(&text, &self.zone) else { continue };
+            if !matches!(task.status, crate::tasks::Status::NeedsAction | crate::tasks::Status::InProcess) {
+                continue;
+            }
+            // A task with steps still open, or waiting for another, is more than this message: left to you.
+            if self.open_steps_or_waits(&uid, &task) {
+                return Err("rules-refused-open-steps");
+            }
+            let done = crate::tasks::set_status(&text, crate::tasks::Status::Completed, &self.zone, &stamp).map_err(|_| "rules-refused-write")?;
+            if mode != Mode::Preview {
+                crate::vdir::write_item(&path, &done).map_err(|_| "rules-refused-write")?;
+            }
+            let act = Act { act: "closed".into(), result: links::task_uri(&uid), wrote: true, list: format!("{}/{}", list.account, list.id), digest: digest(done.as_bytes()), ..base.clone() };
+            doings.push(Doing { act, files: vec![FileChange { path, before: Some(text), after: Some(done) }], ..Doing::default() });
+        }
+        Ok(doings)
+    }
+
+    /// Whether a task has a step still open (a task whose PARENT it is) or
+    /// waits for an open task (DEPENDS-ON), in the lists this device has.
+    fn open_steps_or_waits(&self, uid: &str, task: &crate::tasks::Task) -> bool {
+        let others: Vec<crate::tasks::Task> = (self.all_lists)().iter().flat_map(|l| l.items()).filter_map(|f| crate::files::read_to_string(&f).ok().and_then(|t| crate::tasks::task_of_text(&t, &self.zone))).collect();
+        let open = |t: &crate::tasks::Task| matches!(t.status, crate::tasks::Status::NeedsAction | crate::tasks::Status::InProcess);
+        let step = others.iter().any(|t| open(t) && t.relations.iter().any(|r| r.kind.eq_ignore_ascii_case("PARENT") && r.uid == uid));
+        let waits = task.relations.iter().filter(|r| r.kind.eq_ignore_ascii_case("DEPENDS-ON")).any(|r| others.iter().any(|t| t.uid == r.uid && open(t)));
+        step || waits
+    }
+
+    /// A tie from the message to another thing, `how`, as an act `act`
+    /// (Undo takes that tie apart), found when it is there already.
+    fn tie_with(base: Act, work: &Work, to: String, how: &str, act: &str) -> Vec<Doing> {
+        let object = base.object.clone();
+        let edge = Edge { from: object, to: to.clone(), how: how.into() };
+        let there = work.ties.links.contains(&edge) || work.new_ties.contains(&edge);
+        vec![Doing { act: Act { act: act.into(), result: to, wrote: !there, ..base }, ties: if there { Vec::new() } else { vec![edge] }, ..Doing::default() }]
+    }
+
+    /// Fold a site's notice into its site's row: tied to the site whose mail it
+    /// is (`sites::announcing`, by its sender, proven), `how = "for"`; the
+    /// Porch shows the newest of a site's notices, counting the others.
+    fn tie_to_site(&self, seen: &Seen, base: Act, work: &Work) -> Result<Vec<Doing>, &'static str> {
+        let sender = seen.sender().ok_or("rules-refused-no-site")?;
+        let sites = crate::sites::sites(&self.config);
+        let site = crate::sites::announcing(&sites, &sender).ok_or("rules-refused-no-site")?;
+        Ok(Self::tie_with(base, work, links::site_uri(&site.id), SITE_TIE, "site"))
+    }
+
+    /// Join a sign-in notice to the code its sender sent just before (within
+    /// `CODE_BEFORE`, the same domain, proven): tied to that message, `how =
+    /// "joins"`, so that the Porch shows the code alone and the notice on its
+    /// card. No such code here: nothing to join (refused, never waiting).
+    fn join_code(&self, seen: &Seen, base: Act, arrived: Option<i64>, work: &mut Work) -> Result<Vec<Doing>, &'static str> {
+        let domain = seen.sender().and_then(|s| s.rsplit_once('@').map(|(_, d)| d.to_string())).ok_or("rules-refused-no-code")?;
+        let at = arrived.or(seen.card().date).ok_or("rules-refused-no-code")?;
+        let account = seen.card().account.clone().unwrap_or_default();
+        let index = work.index.entry(account.clone()).or_insert_with(|| crate::mailindex::MailIndex::build_ranked(&roots_of_account(&self.mail_roots, Some(&account).filter(|a| !a.is_empty()).map(String::as_str))));
+        let mut found: Option<(i64, String)> = None;
+        for (_, mail) in index.iter() {
+            if mail.date > at || mail.date < at - CODE_BEFORE || !message::domain_matches(mail.address.rsplit_once('@').map_or("", |(_, d)| d), &domain) {
+                continue;
+            }
+            let Some(card) = crate::maildir::read_one(&mail.path) else { continue };
+            let Some((_, address)) = routetasks::message_of(&card) else { continue };
+            if address == base.object || crate::codes::detect_message(&self.words.codes, &card).is_none() {
+                continue;
+            }
+            // The code's message proven and let in, as the codes' own notice wants it: never a forged one.
+            if self.judge(std::slice::from_ref(&mail.path)).first().is_none_or(held) {
+                continue;
+            }
+            if found.as_ref().is_none_or(|(when, _)| mail.date > *when) {
+                found = Some((mail.date, address));
+            }
+        }
+        let (_, code) = found.ok_or("rules-refused-no-code")?;
+        Ok(Self::tie_with(base, work, code, CODE_TIE, "code"))
+    }
+
+    /// Say a delivery report on the message you sent that it reports: tied
+    /// to it (`how = "answers"`: the sent message's card lists the report as
+    /// answering it), found by the Message-ID the report quotes (its
+    /// In-Reply-To, its References, the returned headers). Not here: refused.
+    fn tie_to_sent(&self, seen: &Seen, base: Act, work: &mut Work) -> Result<Vec<Doing>, &'static str> {
+        // A report nothing proves the sender of could say anything of your mail: never said.
+        if !seen.proven() {
+            return Err("rules-refused-no-sent");
+        }
+        let card = seen.card();
+        let raw = card.path.as_ref().and_then(|p| crate::files::read(p).ok()).unwrap_or_default();
+        let quoted = reported_ids(&raw, card);
+        let account = card.account.clone().unwrap_or_default();
+        let index = work.index.entry(account.clone()).or_insert_with(|| crate::mailindex::MailIndex::build_ranked(&roots_of_account(&self.mail_roots, Some(&account).filter(|a| !a.is_empty()).map(String::as_str))));
+        // Only a message you sent: never the one you were answering, which a report's References name too.
+        let yours = |id: &String| index.get(id.as_str()).is_some_and(|mail| self.own.iter().any(|o| o.eq_ignore_ascii_case(mail.address.trim())));
+        let sent = quoted.iter().find(|id| yours(id)).ok_or("rules-refused-no-sent")?;
+        Ok(Self::tie_with(base, work, links::mail_uri(sent), BOUNCE_TIE, "sent"))
     }
 
     /// Keep its attachments in Papers: the files the rule names (PDF unless
@@ -1326,7 +1626,8 @@ fn task_file(uid: &str, list: &str, find_list: &dyn Fn(&str) -> Option<Collectio
 /// changed; the file kept when another paper names it).
 /// Whether it was put back, or is gone already.
 fn put_back(act: &Act, place: &Place, places: Option<&Places>, find_list: &dyn Fn(&str) -> Option<Collection>, all_lists: &dyn Fn() -> Vec<Collection>, now_ms: i64) -> Result<bool, String> {
-    let object = act.object.clone();
+    // An event's move is the event itself, for its ties.
+    let object = crate::wiring::items::base_of(&act.object).to_string();
     Ok(match act.act.as_str() {
         "task" if act.wrote => {
             let uid = links::id_of(&act.result);
@@ -1348,7 +1649,7 @@ fn put_back(act: &Act, place: &Place, places: Option<&Places>, find_list: &dyn F
         }
         // A task a rule about calls closed (`wiring::call`): open again while it is as the rule left
         // it. Its `X-SIOUL-CALLED` line stays: no call closes it again (`callback`).
-        "done" if act.wrote => {
+        "done" | "closed" if act.wrote => {
             let uid = links::id_of(&act.result);
             match task_file(&uid, &act.list, find_list, all_lists) {
                 None => true,
@@ -1371,6 +1672,20 @@ fn put_back(act: &Act, place: &Place, places: Option<&Places>, find_list: &dyn F
             LocalLinks::change(&place.ties, |local| {
                 let before = local.links.len();
                 local.links.retain(|e| !(e.how == "project" && ((e.from == object && e.to == act.result) || (e.to == object && e.from == act.result))));
+                before != local.links.len()
+            })?;
+            true
+        }
+        // A tie a rule made between a message and another thing: taken apart.
+        "site" | "code" | "sent" if act.wrote => {
+            let how = match act.act.as_str() {
+                "site" => SITE_TIE,
+                "code" => CODE_TIE,
+                _ => BOUNCE_TIE,
+            };
+            LocalLinks::change(&place.ties, |local| {
+                let before = local.links.len();
+                local.links.retain(|e| !(e.how == how && e.from == object && e.to == act.result));
                 before != local.links.len()
             })?;
             true
@@ -1447,7 +1762,7 @@ pub fn undo(act: &Act, place: &Place, places: Option<&Places>, find_list: &dyn F
     let mark = Act { at: now_ms, rule: act.rule.clone(), object: act.object.clone(), result: act.result.clone(), ..Act::default() };
     // A task a call closed, opened again here, travels as the task itself (CalDAV): no other
     // device opens it a second time (two writes of one task, a conflict on its server).
-    let back = put && act.act != "done";
+    let back = put && act.act != "done" && act.act != "closed";
     let mut lines = vec![Act { undone: true, back, ..mark.clone() }];
     if back {
         lines.push(Act { taken: true, ..mark });

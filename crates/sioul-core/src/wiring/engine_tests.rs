@@ -65,6 +65,10 @@ fn noon() -> jiff::Zoned {
 
 impl Device {
     fn new(base: &Path, name: &'static str) -> Device {
+        // The presets act from the stand-in's first run: before every message of these tests.
+        let since = crate::config::state_dir().join("rules");
+        std::fs::create_dir_all(&since).unwrap();
+        std::fs::write(since.join("presets-since"), "0").unwrap();
         let dir = base.join(name);
         let mail = dir.join("mail");
         std::fs::create_dir_all(mail.join("cur")).unwrap();
@@ -787,4 +791,330 @@ fn names_from_mail_are_made_safe() {
     assert_eq!(long.len(), 60 + 1 + 8 + 4, "{long}");
     assert!(content_agrees("pdf", b"%PDF-1.7\n") && !content_agrees("pdf", b"<html>"));
     assert!(!content_agrees("image", b"<svg xmlns=\"\"/>") && content_agrees("image", b"\x89PNG\r\n"));
+}
+
+/// A message as a delivery report, a code or a notice is: its raw text
+/// written under the account's folder (`folder`: "" the inbox), come at
+/// `hhmm` UTC on 22 November 2026.
+fn raw_in(device: &Device, folder: &str, n: u32, hhmm: &str, raw: &str) -> PathBuf {
+    let cur = device.mail.join(folder).join("cur");
+    std::fs::create_dir_all(&cur).unwrap();
+    let path = cur.join(format!("{n}.U1-{n}.sioul{}2,S", crate::maildir::INFO));
+    std::fs::write(&path, raw).unwrap();
+    let at = format!("2026-11-22T{hhmm}").parse::<jiff::civil::DateTime>().unwrap().to_zoned(jiff::tz::TimeZone::UTC).unwrap();
+    let time = std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(at.timestamp().as_second()).unwrap());
+    std::fs::File::options().write(true).open(&path).unwrap().set_modified(time).unwrap();
+    path
+}
+
+/// What Sioul recognises in a message, on real-shaped mail with invented
+/// names: a refused payment, a sign-in notice, something waiting on a site,
+/// a parcel, a renewal, a delivery report (by its shape), in English and
+/// French; a newsletter's words never make a refused payment.
+#[test]
+fn the_kinds_of_phase_two_are_recognised() {
+    crate::config::stand_ins_only();
+    let base = scratch("kinds");
+    let desk = Device::new(&base, "desk");
+    let engine = desk.engine(&[], Scanned::Clean);
+    let words = crate::words::Words::builtin();
+    let kinds = |path: PathBuf| super::message::kinds_of(&engine.judge(&[path])[0], &words);
+    let shop = "Shop <shop@shop.example.org>";
+    assert!(kinds(desk.store(1, shop, GENUINE, "Your direct debit was rejected: direct debit rejected", "2026-11-22", &[])).contains(&"payment-refused"));
+    assert!(kinds(desk.store(2, shop, GENUINE, "Prélèvement rejeté sur votre contrat", "2026-11-22", &[])).contains(&"payment-refused"));
+    assert!(kinds(desk.store(3, shop, GENUINE, "New sign-in to your account", "2026-11-22", &[])).contains(&"sign-in-notice"));
+    assert!(kinds(desk.store(4, shop, GENUINE, "Un nouveau document est disponible", "2026-11-22", &[])).contains(&"site-waits"));
+    assert!(kinds(desk.store(5, shop, GENUINE, "Your parcel is out for delivery", "2026-11-22", &[])).contains(&"parcel"));
+    assert!(kinds(desk.store(6, shop, GENUINE, "Your subscription will renew on 1 December", "2026-11-22", &[])).contains(&"renewal"));
+    let report = "From: Mail Delivery System <MAILER-DAEMON@mx.you.example.org>\r\nTo: you@you.example.org\r\nSubject: Undelivered Mail Returned to Sender\r\nMessage-ID: <dsn-1@mx.you.example.org>\r\nDate: Sun, 22 Nov 2026 10:05:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/report; report-type=delivery-status; boundary=\"r\"\r\n\r\n--r\r\nContent-Type: text/plain\r\n\r\nYour message could not be delivered.\r\n--r\r\nContent-Type: message/delivery-status\r\n\r\nReporting-MTA: dns; mx.you.example.org\r\n\r\nFinal-Recipient: rfc822; friend@elsewhere.example\r\nAction: failed\r\nStatus: 5.1.1\r\n--r\r\nContent-Type: text/rfc822-headers\r\n\r\nMessage-ID: <sale-7@shop.example.org>\r\nSubject: Hello\r\n--r--\r\n";
+    let path = raw_in(&desk, "", 8, "10:05", report);
+    assert!(kinds(path.clone()).contains(&"bounce"));
+    let card = crate::maildir::read_one(&path).unwrap();
+    assert_eq!(reported_ids(&std::fs::read(&path).unwrap(), &card), ["sale-7@shop.example.org"]);
+    // A list's mail that nothing proves, speaking of refused payments, is no refused payment of yours.
+    let list = raw_in(&desk, "", 9, "10:06", &(format!("Authentication-Results: mx.provider.example; {FAILED}\r\n") + "From: News <news@shop.example.org>\r\nList-Id: <news.shop.example.org>\r\nList-Unsubscribe: <mailto:leave@shop.example.org>\r\nSubject: How to avoid a payment refused\r\nMessage-ID: <news-9@shop.example.org>\r\nDate: Sun, 22 Nov 2026 10:06:00 +0000\r\nContent-Type: text/plain\r\n\r\nTips.\r\n"));
+    assert!(!kinds(list).contains(&"payment-refused"));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// On a blank profile (no rule of yours, every preset as Sioul ships it):
+/// a refused payment becomes a task, due the next business day, and a
+/// message sent from a task's draft marks that task done, Undo opening it
+/// again; a delivery report is said on the message sent; a sign-in notice is
+/// filed with the code before it; a site's notice is tied to its site.
+/// Switched off, a preset does nothing.
+#[test]
+fn the_suggested_presets_run_on_a_blank_profile() {
+    crate::config::stand_ins_only();
+    let base = scratch("presets");
+    let desk = Device::new(&base, "desk");
+    let tr = Translator::new("en");
+    let refused = desk.store(1, "Shop <shop@shop.example.org>", GENUINE, "Direct debit rejected for your order", "2026-11-22", &[]);
+    let out = desk.arrive(&[], std::slice::from_ref(&refused), false);
+    let made: Vec<&Done> = out.done.iter().filter(|d| d.act.rule == "preset:payment-refused-task").collect();
+    assert_eq!(made.len(), 1, "{out:?}");
+    let uid = task_uid("preset:payment-refused-task", "mid:sale-1@shop.example.org");
+    let text = std::fs::read_to_string(desk.list.dir.join(format!("{uid}.ics"))).unwrap();
+    assert!(text.contains("SUMMARY:Payment refused: Direct debit rejected for your order") && text.contains("DUE;VALUE=DATE:20261123"), "{text}");
+    // Switched off: nothing.
+    std::fs::remove_dir_all(&desk.acts).ok();
+    std::fs::remove_file(desk.list.dir.join(format!("{uid}.ics"))).unwrap();
+    let mut off = desk.engine(&[], Scanned::Clean);
+    off.config.presets.insert("payment-refused-task".into(), crate::config::PresetSettings { on: Some(false), ..Default::default() });
+    let judged = off.judge(std::slice::from_ref(&refused));
+    assert!(off.on_arrival(&judged, false, &tr).done.is_empty() && desk.tasks().is_empty());
+    // Send marks the task done: a task with a draft, the message sent from it in Sent.
+    let task_text = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Sioul//Sioul//EN\r\nBEGIN:VTODO\r\nUID:t-write\r\nDTSTAMP:20261121T090000Z\r\nCREATED:20261121T090000Z\r\nSUMMARY:Write to the shop\r\nSTATUS:NEEDS-ACTION\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
+    std::fs::write(desk.list.dir.join("t-write.ics"), task_text).unwrap();
+    LocalLinks::add_all(&desk.dir.join("links.toml"), &[crate::links::Edge { from: "mid:sale-5@shop.example.org".into(), to: "sioul:task/t-write".into(), how: SENT_FOR.into() }]).unwrap();
+    let sent = desk.store_in(".Sent", 5, "You <you@you.example.org>", "", "About my order", "2026-11-22", &[]);
+    // The same message in the inbox, as a forged copy would be: never yours.
+    let out = desk.arrive(&[], std::slice::from_ref(&sent), false);
+    let closed: Vec<&Done> = out.done.iter().filter(|d| d.act.act == "closed").collect();
+    assert_eq!(closed.len(), 1, "{out:?}");
+    let now_text = std::fs::read_to_string(desk.list.dir.join("t-write.ics")).unwrap();
+    assert!(now_text.contains("STATUS:COMPLETED"), "{now_text}");
+    assert_eq!(closed[0].line, "“About my order”: sent, its task done.");
+    let find = |_: &str| Some(desk.list.clone());
+    undo(&closed[0].act, &desk.place(), Some(&desk.places()), &find, 0).unwrap();
+    assert!(std::fs::read_to_string(desk.list.dir.join("t-write.ics")).unwrap().contains("STATUS:NEEDS-ACTION"), "Undo opens it again");
+    let inbox_copy = desk.store(6, "You <you@you.example.org>", "", "About my order", "2026-11-22", &[]);
+    assert!(desk.arrive(&[], &[inbox_copy], false).done.iter().all(|d| d.act.act != "closed"), "your address in the inbox is not mail you sent");
+    // A delivery report said on the message you sent.
+    let report = "From: Mail Delivery System <MAILER-DAEMON@mx.you.example.org>\r\nTo: you@you.example.org\r\nSubject: Undelivered Mail Returned to Sender\r\nMessage-ID: <dsn-1@mx.you.example.org>\r\nIn-Reply-To: <sale-5@shop.example.org>\r\nAuthentication-Results: mx.provider.example; spf=pass smtp.mailfrom=mx.you.example.org; dkim=pass header.d=you.example.org\r\nDate: Sun, 22 Nov 2026 10:05:00 +0000\r\nMIME-Version: 1.0\r\nContent-Type: multipart/report; report-type=delivery-status; boundary=\"r\"\r\n\r\n--r\r\nContent-Type: text/plain\r\n\r\nYour message could not be delivered.\r\n--r\r\nContent-Type: message/delivery-status\r\n\r\nAction: failed\r\n--r--\r\n";
+    let bounce = raw_in(&desk, "", 8, "10:05", report);
+    let mut engine = desk.engine(&[], Scanned::Clean);
+    engine.mail_roots = vec![crate::mailindex::Root { account: "home".into(), path: desk.mail.clone(), folders: Vec::new() }];
+    let judged = engine.judge(std::slice::from_ref(&bounce));
+    let out = engine.on_arrival(&judged, false, &tr);
+    // From a server's daemon: filed with the automatic senders (a stranger's report would wait in the screener, which lets it be said all the same).
+    assert!(matches!(judged[0].lane, crate::porch::Lane::Filed | crate::porch::Lane::Screener), "{:?}", judged[0].lane);
+    let said: Vec<&Done> = out.done.iter().filter(|d| d.act.act == "sent").collect();
+    assert_eq!(said.len(), 1, "{out:?}");
+    assert!(desk.ties().links.iter().any(|e| e.how == BOUNCE_TIE && e.from == "mid:dsn-1@mx.you.example.org" && e.to == "mid:sale-5@shop.example.org"));
+    assert!(out.done.iter().all(|d| d.act.act == "sent"), "nothing else acts on held mail: {out:?}");
+    // A forged report is held for good.
+    let forged = raw_in(&desk, "", 9, "10:06", &report.replace("dsn-1@", "dsn-2@").replace("spf=pass smtp.mailfrom=mx.you.example.org; dkim=pass header.d=you.example.org", "spf=fail smtp.mailfrom=attacker.example; dkim=none; dmarc=fail header.from=mx.you.example.org"));
+    let judged = engine.judge(&[forged]);
+    assert!(engine.on_arrival(&judged, false, &tr).done.iter().all(|d| d.act.act != "sent"), "a report nothing proves is never said");
+    // A sign-in notice filed with the code its sender sent ten minutes before.
+    let head = |n: u32, subject: &str, hhmm: &str, text: &str| format!("Authentication-Results: mx.provider.example; {GENUINE}\r\nFrom: Shop <shop@shop.example.org>\r\nTo: you@you.example.org\r\nMessage-ID: <sale-{n}@shop.example.org>\r\nDate: Sun, 22 Nov 2026 {hhmm}:00 +0000\r\nSubject: {subject}\r\nContent-Type: text/plain\r\n\r\n{text}\r\n");
+    raw_in(&desk, "", 20, "09:50", &head(20, "Your verification code", "09:50", "Your verification code is 482913. It expires in 10 minutes."));
+    let notice = raw_in(&desk, "", 21, "10:00", &head(21, "New sign-in to your account", "10:00", "Someone signed in to your account from a new device."));
+    let judged = engine.judge(std::slice::from_ref(&notice));
+    let out = engine.on_arrival(&judged, false, &tr);
+    assert!(out.done.iter().any(|d| d.act.act == "code" && d.act.result == "mid:sale-20@shop.example.org"), "{out:?}");
+    assert!(desk.ties().links.iter().any(|e| e.how == CODE_TIE && e.from == "mid:sale-21@shop.example.org"));
+    // A site's notice tied to its site, whose mail it is.
+    let site: Config = toml::from_str("[[account]]\nid = \"shop-space\"\nkind = \"portal\"\nname = \"Shop space\"\nurl = \"https://space.shop.example.org\"\nannounced_by = [\"shop.example.org\"]\n").unwrap();
+    engine.config.accounts = site.accounts;
+    let waits = raw_in(&desk, "", 22, "10:10", &head(22, "A new document is available", "10:10", "Log in to read it."));
+    let judged = engine.judge(std::slice::from_ref(&waits));
+    let out = engine.on_arrival(&judged, false, &tr);
+    assert!(out.done.iter().any(|d| d.act.act == "site" && d.act.result == "sioul:site/shop-space"), "{out:?}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A refused payment as billers send it (shaped on real mail, invented
+/// names): bulk headers and an unsubscribe link, the words a few words
+/// apart and agreed ("a été rejeté", "a malheureusement été rejetée");
+/// recognised from a proven sender, never from an unproven one nor in an
+/// answer of a conversation. A bank's sign-in notice with words in between.
+#[test]
+fn a_refused_payment_is_recognised_as_billers_write_it() {
+    crate::config::stand_ins_only();
+    let base = scratch("refused");
+    let desk = Device::new(&base, "desk");
+    let engine = desk.engine(&[], Scanned::Clean);
+    let words = crate::words::Words::builtin();
+    let kinds = |path: PathBuf| super::message::kinds_of(&engine.judge(&[path])[0], &words);
+    let bulk = |n: u32, results: &str, extra: &str, subject: &str, text: &str| format!("Authentication-Results: mx.provider.example; {results}\r\nFrom: Energy <factures@shop.example.org>\r\nTo: you@you.example.org\r\nMessage-ID: <bill-{n}@shop.example.org>\r\nDate: Sun, 22 Nov 2026 10:00:00 +0000\r\nPrecedence: bulk\r\nList-Unsubscribe: <mailto:leave@shop.example.org>\r\n{extra}Subject: {subject}\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{text}\r\n");
+    let first = raw_in(&desk, "", 1, "10:00", &bulk(1, GENUINE, "", "Votre paiement a été rejeté : choisissez une autre solution de paiement", "Bonjour, votre paiement est rejeté."));
+    assert!(kinds(first).contains(&"payment-refused"));
+    let second = raw_in(&desk, "", 2, "10:01", &bulk(2, GENUINE, "", "Information sur votre contrat", "Notre dernière tentative de prélèvement a malheureusement été rejetée."));
+    assert!(kinds(second).contains(&"payment-refused"));
+    let english = raw_in(&desk, "", 3, "10:02", &bulk(3, GENUINE, "", "Your payment was declined", "We could not take the amount due."));
+    assert!(kinds(english).contains(&"payment-refused"));
+    let forged = raw_in(&desk, "", 4, "10:03", &bulk(4, FORGED, "", "Votre paiement a été rejeté", "Cliquez ici."));
+    assert!(!kinds(forged).contains(&"payment-refused"), "never from a sender nothing proves");
+    let answer = raw_in(&desk, "", 5, "10:04", &bulk(5, GENUINE, "In-Reply-To: <bill-1@shop.example.org>\r\n", "Re: Votre paiement a été rejeté", "Je vous rappelle demain."));
+    assert!(!kinds(answer).contains(&"payment-refused"), "an answer in a conversation is a person writing about it");
+    let bank = raw_in(&desk, "", 6, "10:05", &bulk(6, GENUINE, "", "Connexion à votre Espace Client depuis un nouvel appareil", "Si ce n'est pas vous, contactez-nous.").replace("Precedence: bulk\r\nList-Unsubscribe: <mailto:leave@shop.example.org>\r\n", ""));
+    assert!(kinds(bank).contains(&"sign-in-notice"));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A sign-in notice is a security warning: joined to the code before it
+/// only when the code's message is proven and from the same domain, and
+/// shown on the Porch with its code, each said on the other's row; a forged
+/// "code" never absorbs it.
+#[test]
+fn a_sign_in_notice_joined_to_its_code_stays_on_the_porch() {
+    crate::config::stand_ins_only();
+    let base = scratch("joined");
+    let desk = Device::new(&base, "desk");
+    let tr = Translator::new("en");
+    let mut engine = desk.engine(&[], Scanned::Clean);
+    engine.mail_roots = vec![crate::mailindex::Root { account: "home".into(), path: desk.mail.clone(), folders: Vec::new() }];
+    let head = |n: u32, results: &str, subject: &str, hhmm: &str, text: &str| format!("Authentication-Results: mx.provider.example; {results}\r\nFrom: Shop <shop@shop.example.org>\r\nTo: you@you.example.org\r\nMessage-ID: <sale-{n}@shop.example.org>\r\nDate: Sun, 22 Nov 2026 {hhmm}:00 +0000\r\nSubject: {subject}\r\nContent-Type: text/plain\r\n\r\n{text}\r\n");
+    // A forged code alone: nothing joined.
+    let forged = raw_in(&desk, "", 30, "09:55", &head(30, FORGED, "Your verification code", "09:55", "Your verification code is 482913."));
+    let notice = raw_in(&desk, "", 31, "10:00", &head(31, GENUINE, "New sign-in to your account", "10:00", "Someone signed in to your account from a new device."));
+    let judged = engine.judge(std::slice::from_ref(&notice));
+    let out = engine.on_arrival(&judged, false, &tr);
+    assert!(out.done.iter().all(|d| d.act.act != "code"), "a forged code never takes the notice: {out:?}");
+    // A proven code before it: joined, and both shown.
+    let code = raw_in(&desk, "", 32, "09:52", &head(32, GENUINE, "Your verification code", "09:52", "Your verification code is 715204."));
+    let notice2 = raw_in(&desk, "", 33, "10:01", &head(33, GENUINE, "New sign-in to your account", "10:01", "Someone signed in again."));
+    let judged = engine.judge(std::slice::from_ref(&notice2));
+    let out = engine.on_arrival(&judged, false, &tr);
+    let joined: Vec<&Done> = out.done.iter().filter(|d| d.act.act == "code").collect();
+    assert_eq!(joined.iter().map(|d| d.act.result.as_str()).collect::<Vec<_>>(), ["mid:sale-32@shop.example.org"], "{out:?}");
+    let items = engine.judge(&[forged, notice, code, notice2]);
+    let folds = crate::view::Folds::of(&items, &desk.ties(), &engine.config);
+    let shown = crate::view::fold(items.iter().collect(), &folds);
+    assert_eq!(shown.len(), 4, "nothing hidden");
+    assert_eq!(folds.joined.get("mid:sale-33@shop.example.org"), Some(&"porch-joined-notice"));
+    assert_eq!(folds.joined.get("mid:sale-32@shop.example.org"), Some(&"porch-joined-code"));
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A task is done by Send only when it has no step still open; a delivery
+/// report's returned headers name the message that failed before its
+/// References, which name the thread; a site's notices fold only while a
+/// rule folds them; a preset's parameters changed in the editor are the
+/// ones it runs with.
+#[test]
+fn send_reports_folds_and_a_preset_s_parameters() {
+    crate::config::stand_ins_only();
+    let base = scratch("review");
+    let desk = Device::new(&base, "desk");
+    // A task with a step still open: Send leaves it to you.
+    let task = |uid: &str, parent: &str| format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Sioul//Sioul//EN\r\nBEGIN:VTODO\r\nUID:{uid}\r\nDTSTAMP:20261121T090000Z\r\nSUMMARY:{uid}\r\n{parent}STATUS:NEEDS-ACTION\r\nEND:VTODO\r\nEND:VCALENDAR\r\n");
+    std::fs::write(desk.list.dir.join("t-big.ics"), task("t-big", "")).unwrap();
+    std::fs::write(desk.list.dir.join("t-step.ics"), task("t-step", "RELATED-TO;RELTYPE=PARENT:t-big\r\n")).unwrap();
+    LocalLinks::add_all(&desk.dir.join("links.toml"), &[crate::links::Edge { from: "mid:sale-5@shop.example.org".into(), to: "sioul:task/t-big".into(), how: SENT_FOR.into() }]).unwrap();
+    let sent = desk.store_in(".Sent", 5, "You <you@you.example.org>", "", "About the leak", "2026-11-22", &[]);
+    let out = desk.arrive(&[], &[sent], false);
+    assert!(out.refused.iter().any(|r| r.why == "rules-refused-open-steps"), "{out:?}");
+    assert!(std::fs::read_to_string(desk.list.dir.join("t-big.ics")).unwrap().contains("STATUS:NEEDS-ACTION"));
+    // The returned headers first.
+    let report = "From: MAILER-DAEMON@mx.you.example.org\r\nMessage-ID: <dsn-9@mx.you.example.org>\r\nReferences: <thread-1@shop.example.org>\r\nContent-Type: multipart/report; boundary=\"r\"\r\n\r\n--r\r\nContent-Type: text/rfc822-headers\r\n\r\nMessage-ID: <mine-2@you.example.org>\r\n--r--\r\n";
+    let card = crate::card::Card::from_bytes(report.as_bytes()).unwrap();
+    assert_eq!(reported_ids(report.as_bytes(), &card), ["mine-2@you.example.org", "thread-1@shop.example.org"]);
+    // Folds: only while a rule folds.
+    let mut engine = desk.engine(&[], Scanned::Clean);
+    let notice = desk.store(40, "Shop <shop@shop.example.org>", GENUINE, "A new document is available", "2026-11-22", &[]);
+    let items = engine.judge(&[notice]);
+    let ties = LocalLinks { links: vec![crate::links::Edge { from: "mid:sale-40@shop.example.org".into(), to: "sioul:site/shop-space".into(), how: SITE_TIE.into() }] };
+    assert_eq!(crate::view::Folds::of(&items, &ties, &engine.config).sites.len(), 1);
+    engine.config.presets.insert("site-notice-folds".into(), crate::config::PresetSettings { on: Some(false), ..Default::default() });
+    assert!(crate::view::Folds::of(&items, &ties, &engine.config).sites.is_empty(), "switched off: nothing folded");
+    // A preset's parameters: the days and the list as you changed them.
+    let mut config = Config::default();
+    config.presets.insert("payment-refused-task".into(), crate::config::PresetSettings { params: [("days".to_string(), "3".to_string()), ("list".to_string(), "local/work".to_string())].into_iter().collect(), ..Default::default() });
+    let preset = super::declare::presets().into_iter().find(|p| p.id == "payment-refused-task").unwrap();
+    let rule = preset_with_params(&config, &preset);
+    assert_eq!((rule.then.with.get("days"), rule.then.with.get("list")), (Some(&Param::Number(3)), Some(&Param::Text("local/work".into()))));
+    assert_eq!(rule.then.with.get("title"), preset.rule.then.with.get("title"), "what you did not change, as shipped");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Each converter, on the same message as its older setting: a route's tie
+/// is the tie the route makes; a route's task keeps the route's identifier,
+/// so that the route and the rule make one task; a topic's "Always" gives
+/// the same topic. The converted rules run in the engine; the older
+/// settings stay written for an older device, and nothing is made twice.
+#[test]
+fn converted_settings_do_what_they_did() {
+    crate::config::stand_ins_only();
+    let base = scratch("converted");
+    let mut desk = Device::new(&base, "desk");
+    desk.routes = vec![crate::projects::Route { id: "r1".into(), from_domains: vec!["shop.example.org".into()], makes: "pay".into(), ..Default::default() }];
+    let tr = Translator::new("en");
+    let file = desk.store(50, "Shop <shop@shop.example.org>", GENUINE, "Order 42 confirmed", "2026-11-22", &[]);
+    let mut engine = desk.engine(&[], Scanned::Clean);
+    if let Some(store) = engine.store.as_mut() {
+        store.projects[1].models.push(crate::projects::Model { id: "pay".into(), name: "Pay".into(), prefix: "Pay:".into(), ..Default::default() });
+    }
+    let judged = engine.judge(std::slice::from_ref(&file));
+    // Before: the route's tie, as arriving mail takes it.
+    let before = super::arrival::project_ties(&judged, &LocalLinks::default());
+    assert_eq!(before.len(), 1, "{:?}", judged[0].lane);
+    // The conversion of what the readers show.
+    let mut said = crate::topics::labels::Said::default();
+    said.senders.entry("shop@shop.example.org".into()).or_default().push(("shop".into(), crate::topics::labels::Rule::Always));
+    let read = super::readers::read_all(engine.store.as_ref(), None, &[], &said);
+    let plan = super::migrate::plan(&read, &Rules::default(), &super::words::Names::default(), &tr);
+    assert_eq!(plan.becomes.iter().map(|c| c.kind).collect::<Vec<_>>(), ["project-route", "route-task", "topic-sender"]);
+    engine.rules.rules = plan.rules.iter().map(|r| Rule { since: 0, ..r.clone() }).collect();
+    engine.models = super::store::models(&engine.rules, engine.store.as_ref());
+    // A device on 6f139e2a runs the route itself (its routes never retired): its task first, as `routetasks::make` writes it.
+    let now = noon();
+    let gate = crate::porch::Gate::new(engine.sources.clone(), engine.store.clone(), SenderList::parse("*@shop.example.org"), engine.senders.clone(), now.timestamp().as_second());
+    let list = desk.list.clone();
+    let lists = move |_: &crate::projects::Model| Some(list.clone());
+    let workdays = crate::routetasks::Workdays::new(&[], crate::vacations::DaysOff::default());
+    let older_ties = LocalLinks::default();
+    let zone = jiff::tz::TimeZone::UTC;
+    let making = crate::routetasks::Making { config: &engine.config, own: &engine.own, lists: &lists, workdays: &workdays, known: &|_| false, ties: &older_ties, zone: &zone, now: &now };
+    let routed = crate::routetasks::on_arrival(&gate, engine.store.as_ref().unwrap(), std::slice::from_ref(&file), &making, &desk.dir.join("older-links.toml"));
+    assert_eq!(desk.tasks().len(), 1, "the route's task: {routed:?}");
+    let uid = desk.tasks()[0].file_stem().unwrap().to_string_lossy().to_string();
+    // This device runs the rule on the same message: the same task, never a second.
+    let out = engine.on_arrival(&judged, false, &tr);
+    let acts: Vec<(&str, &str, bool)> = out.done.iter().map(|d| (d.act.act.as_str(), d.act.result.as_str(), d.act.wrote)).collect();
+    assert!(acts.contains(&("tie", "sioul:project/secret", true)), "{acts:?}");
+    assert!(desk.ties().links.iter().any(|e| *e == before[0]), "the route's very tie");
+    assert!(acts.contains(&("task", crate::links::task_uri(&uid).as_str(), false)), "the route's task, found: never a second: {acts:?}");
+    assert_eq!(desk.tasks().len(), 1);
+    assert!(acts.contains(&("topic", "shop", true)), "{acts:?}");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// One pass, two accounts: the index a code is looked for in is the
+/// notice's own account's, whichever message of the pass came first; a
+/// route's words in a long message's text are read in its first lines, as
+/// the route read them, once converted.
+#[test]
+fn each_account_its_index_and_a_route_reads_its_first_lines() {
+    crate::config::stand_ins_only();
+    let base = scratch("accounts");
+    let desk = Device::new(&base, "desk");
+    let tr = Translator::new("en");
+    let work = base.join("work-mail");
+    std::fs::create_dir_all(work.join("cur")).unwrap();
+    let mut engine = desk.engine(&[], Scanned::Clean);
+    let mut second = engine.sources[0].clone();
+    second.account = Some("work".into());
+    second.folder = work.clone();
+    engine.sources.push(second);
+    engine.mail_roots = vec![crate::mailindex::Root { account: "home".into(), path: desk.mail.clone(), folders: Vec::new() }, crate::mailindex::Root { account: "work".into(), path: work.clone(), folders: Vec::new() }];
+    let head = |n: u32, subject: &str, hhmm: &str, text: &str| format!("Authentication-Results: mx.provider.example; {GENUINE}\r\nFrom: Shop <shop@shop.example.org>\r\nTo: you@you.example.org\r\nMessage-ID: <sale-{n}@shop.example.org>\r\nDate: Sun, 22 Nov 2026 {hhmm}:00 +0000\r\nSubject: {subject}\r\nContent-Type: text/plain\r\n\r\n{text}\r\n");
+    let write = |dir: &Path, n: u32, hhmm: &str, raw: &str| {
+        let path = dir.join("cur").join(format!("{n}.U1-{n}.sioul{}2,S", crate::maildir::INFO));
+        std::fs::write(&path, raw).unwrap();
+        let at = format!("2026-11-22T{hhmm}").parse::<jiff::civil::DateTime>().unwrap().to_zoned(jiff::tz::TimeZone::UTC).unwrap();
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(u64::try_from(at.timestamp().as_second()).unwrap())).unwrap();
+        path
+    };
+    let first = raw_in(&desk, "", 60, "10:00", &head(60, "Hello", "10:00", "Nothing."));
+    write(&work, 61, "09:55", &head(61, "Your verification code", "09:55", "Your verification code is 715204."));
+    let notice = write(&work, 62, "10:01", &head(62, "New sign-in to your account", "10:01", "Someone signed in."));
+    let judged = engine.judge(&[first, notice]);
+    let out = engine.on_arrival(&judged, false, &tr);
+    assert!(out.done.iter().any(|d| d.act.act == "code" && d.act.result == "mid:sale-61@shop.example.org"), "{out:?}");
+    // A route's text words: its first lines alone, before and after conversion.
+    let long = format!("{}\r\nRenewal of your lease.", "word ".repeat(1500));
+    let path = raw_in(&desk, "", 63, "10:02", &head(63, "News", "10:02", &long));
+    let card = crate::maildir::read_one(&path).unwrap();
+    let route = crate::projects::Route { id: "r9".into(), text_contains: vec!["lease".into()], ..Default::default() };
+    let before = route.explain(&card).is_some();
+    let store = crate::projects::ProjectStore { root: base.clone(), notes: base.clone(), projects: vec![crate::projects::Project { id: "home".into(), title: "Home".into(), routes: vec![route], ..Default::default() }], ties: Default::default() };
+    let rule = &super::readers::of_projects(&store)[0].rule;
+    let judged = engine.judge(&[path]);
+    let seen = super::message::seen(&judged[0], &engine.senders, None, &engine.words, None);
+    assert_eq!(super::message::holds(&rule.when, &seen), before, "the rule reads what the route read");
+    assert!(!before, "past the first lines");
+    let _ = std::fs::remove_dir_all(&base);
 }

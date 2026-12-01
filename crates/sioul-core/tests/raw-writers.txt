@@ -1201,3 +1201,9 @@ sioul-sync/src/storekey.rs	set_aside_sealed	1	crate::files::rename(&sealed, fold
 sioul-sync/src/storekey.rs	set_aside_sealed	1	crate::files::rename(folders.store_file(), aside.join("store.toml"))
 sioul-sync/src/storekey.rs	put_back_set_aside	1	crate::files::rename(&aside, folders.sealed(root))
 sioul-sync/src/storekey.rs	put_back_set_aside	1	crate::files::rename(&first, folders.store_file())
+
+# sioul-core/src/wiring/items.rs: the starts of events this device saw, for the rules about a move (state, its own): no item.
+sioul-core/src/wiring/items.rs	save	1	crate::files::write(&self.path, &text)
+
+# sioul-core/src/wiring/engine.rs: the moment this device first ran the presets of phase 2 (state, its own): no item.
+sioul-core/src/wiring/engine.rs	presets_since	1	crate::files::write(&path, &now.to_string())

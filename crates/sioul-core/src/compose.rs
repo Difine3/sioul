@@ -78,6 +78,11 @@ pub struct Draft {
     /// What it belongs with: a task, an event, a note (`links`).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub links: Vec<String>,
+    /// The task it was written for, by its UID, when its own "Write…" made
+    /// it: sending it does that task ("Send marks the task done"). Never set
+    /// for a draft only tied to a task (context, an agent's links).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub for_task: String,
     /// The invoice it was written to carry, by its number ("Write the
     /// mail"): sent with that invoice's kept file to someone else than
     /// yourself, the invoice is sent, whatever address you typed (the
@@ -287,6 +292,13 @@ impl Draft {
         let Some(reading) = reading::read_bytes(raw) else { return Vec::new() };
         reading.attachments.into_iter().filter(|a| !self.dropped.contains(&a.index)).map(|a| (a.index, a.name)).collect()
     }
+}
+
+/// The Message-ID a built message carries, bare (no angle brackets): what
+/// Send ties the message to the tasks its draft was for (`wiring::engine::SENT_FOR`).
+pub fn message_id_of(raw: &[u8]) -> Option<String> {
+    let message = mail_parser::MessageParser::default().parse_headers(raw)?;
+    message.message_id().map(crate::mailindex::bare_id).filter(|id| !id.is_empty())
 }
 
 /// A new message's own name, the left part of its Message-ID: unique to this moment and this program.

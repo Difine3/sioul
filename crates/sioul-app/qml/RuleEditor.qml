@@ -53,13 +53,18 @@ SafeDialog {
     property bool alsoPast: false
     // A phone's width: each label above its control.
     readonly property bool narrow: form.width < 520
+    // A preset's rule (`preset:<id>`): its "when" and its action are Sioul's, its parameters yours.
+    readonly property bool presetMode: form.draft !== null && String(form.draft.id || "").startsWith("preset:")
+    // Shown only (a preset Sioul runs its own way today): nothing changes here.
+    property bool viewOnly: false
 
     // Saved: the list reads its rules again (the store's change says it too).
     signal saved(string id)
 
     // A rule to change (its JSON as the list gives it), or a draft to fill (a
     // message's example, `rulesFromMessage`); none for a new one.
-    function edit(rule) {
+    function edit(rule, viewOnly) {
+        form.viewOnly = viewOnly === true
         form.catalogue = JSON.parse(form.sioul.rulesCatalogue() || "null") || { types: [] }
         form.choices = JSON.parse(form.sioul.rulesChoices() || "null") || {}
         form.draft = rule ? form.copy(rule) : form.blank()
@@ -314,7 +319,7 @@ SafeDialog {
     anchors.centerIn: parent
     modal: true
     width: Math.min(640, (parent ? form.roomWidth : 640) - 2 * form.theme.gap)
-    title: form.draft && form.draft.id ? form.sioul.text("rules-editor-edit") : form.sioul.text("rules-editor-new")
+    title: form.viewOnly ? form.sioul.text("rules-editor-view") : form.presetMode ? form.sioul.text("rules-editor-preset") : form.draft && form.draft.id ? form.sioul.text("rules-editor-edit") : form.sioul.text("rules-editor-new")
 
     // A long rule in a small window: the form scrolls, its foot stays.
     contentItem: ScrollView {
@@ -348,6 +353,17 @@ SafeDialog {
                     lineHeight: 1.2
                     color: form.theme.text
                 }
+                // A preset: what is changed here, and what is not.
+                Label {
+                    objectName: "rulePresetNote"
+                    visible: form.presetMode
+                    Layout.fillWidth: true
+                    text: form.sioul.text(form.viewOnly ? "rules-editor-view-note" : "rules-editor-preset-note")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 13
+                    color: form.theme.muted
+                }
                 Label {
                     objectName: "ruleProblem"
                     visible: text !== ""
@@ -363,6 +379,7 @@ SafeDialog {
             // ---------------------------------------------------- When
             Section {
                 objectName: "ruleWhen"
+                enabled: !form.presetMode && !form.viewOnly
                 Layout.fillWidth: true
                 theme: form.theme
                 title: form.sioul.text("rules-when")
@@ -511,6 +528,7 @@ SafeDialog {
                     sioul: form.sioul
                     theme: form.theme
                     objectName: "ruleAction"
+                    enabled: !form.presetMode && !form.viewOnly
                     Layout.fillWidth: true
                     things: form.actionsHere.map(a => ({ id: a.type + "/" + a.action, name: a.name, available: a.available }))
                     chosen: form.draft && form.draft.then.action !== "" ? form.draft.then.type + "/" + form.draft.then.action : ""
@@ -520,7 +538,7 @@ SafeDialog {
                 }
 
                 Repeater {
-                    model: form.actionOf() ? form.actionOf().params || [] : []
+                    model: form.viewOnly ? [] : form.actionOf() ? form.actionOf().params || [] : []
 
                     // A parameter: its name; fixed here or from what triggered the rule, when both
                     // are possible; then its control, or the field it is taken from.
@@ -746,7 +764,7 @@ SafeDialog {
         sioul: form.sioul
         theme: form.theme
         mainText: form.sioul.text("ui-save")
-        mainEnabled: form.draft !== null && form.problem === ""
+        mainEnabled: form.draft !== null && form.problem === "" && !form.viewOnly
         onAccepted: form.save()
         onRejected: form.close()
     }

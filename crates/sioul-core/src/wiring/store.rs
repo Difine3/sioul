@@ -189,6 +189,20 @@ pub struct Rule {
     /// The preset it was made from (`declare::presets`), by its id; "" none.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub preset: String,
+    /// The phase of the wiring it needs (`Rule::needed`), written when above
+    /// 1: a Sioul of phase 1 knows no such key, and so keeps the rule as it is
+    /// written, never runs it and never edits it, rather than turning it off
+    /// at its first save. Set by `Rules::put`; 0 for a rule phase 1 runs.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub needs: u8,
+    /// Where it was converted from (`wiring::migrate`): the older setting it
+    /// does the work of ("project/taxes/route/0", "topic/shop/sender/…"), so
+    /// that it is traced, undone, and runs as that setting did (a route's
+    /// task keeps the route's identifier). "" for a rule made as a rule. A
+    /// Sioul before this one knows no such key: it keeps the rule as written
+    /// and goes on running the older setting itself.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub origin: String,
     /// What this Sioul does not know in it, said for a reader ("when.event =
     /// is-forwarded"): kept as written, never run, never edited here.
     #[serde(default, skip_deserializing)]
@@ -202,9 +216,13 @@ fn yes() -> bool {
     true
 }
 
+fn is_zero(n: &u8) -> bool {
+    *n == 0
+}
+
 impl PartialEq for Rule {
     fn eq(&self, other: &Rule) -> bool {
-        (&self.id, self.on, self.since, &self.when, &self.then, &self.preset, &self.unknown) == (&other.id, other.on, other.since, &other.when, &other.then, &other.preset, &other.unknown)
+        (&self.id, self.on, self.since, &self.when, &self.then, &self.preset, self.needs, &self.origin, &self.unknown) == (&other.id, other.on, other.since, &other.when, &other.then, &other.preset, other.needs, &other.origin, &other.unknown)
     }
 }
 
@@ -388,6 +406,16 @@ impl Rules {
         if !rule.unknown.is_empty() {
             return Err("rules-problem-unknown".to_string());
         }
+        // A later phase's rule is never rewritten here: its meaning may be one this Sioul does not know.
+        let stored = self.rules.iter().find(|r| !rule.id.is_empty() && r.id == rule.id).map_or(0, |r| r.needs);
+        if !declare::available(rule.needs) || !declare::available(stored) {
+            return Err("rules-problem-newer".to_string());
+        }
+        // Never lowered: the higher of what it said and what it needs here.
+        rule.needs = rule.needed().max(stored);
+        if rule.needs <= 1 {
+            rule.needs = 0;
+        }
         if rule.on && rule.problem().is_some() {
             rule.on = false;
         }
@@ -567,6 +595,12 @@ fn rule_table(rule: &Rule) -> Table {
     if !rule.preset.is_empty() {
         table["preset"] = value(&rule.preset);
     }
+    if rule.needs > 1 {
+        table["needs"] = value(i64::from(rule.needs));
+    }
+    if !rule.origin.is_empty() {
+        table["origin"] = value(&rule.origin);
+    }
     let mut when = Table::new();
     when.set_dotted(true);
     when["type"] = value(&rule.when.kind);
@@ -666,7 +700,7 @@ fn shape(value: Value, text: &str) -> Option<&'static str> {
 
 /// What a rule as JSON or TOML says, without its place: to know whether it changed.
 fn print(rule: &Rule) -> String {
-    serde_json::to_string(&(&rule.id, &rule.when, &rule.then, &rule.preset)).unwrap_or_default()
+    serde_json::to_string(&(&rule.id, &rule.when, &rule.then, &rule.preset, rule.needs, &rule.origin)).unwrap_or_default()
 }
 
 impl Rule {
@@ -685,6 +719,10 @@ impl Rule {
     pub fn problem(&self) -> Option<&'static str> {
         if !self.unknown.is_empty() {
             return Some("rules-problem-unknown");
+        }
+        // Written by a Sioul of a later phase: shown, switched, removed, changed there alone.
+        if !declare::available(self.needs) {
+            return Some("rules-problem-newer");
         }
         let Some(kind) = declare::of(&self.when.kind) else { return Some("rules-problem-no-when") };
         let Some(event) = kind.event(&self.when.event) else { return Some("rules-problem-no-when") };
@@ -741,6 +779,33 @@ impl Rule {
     }
 }
 
+impl Rule {
+    /// The phase of the wiring that runs it: the highest of its event's,
+    /// its fields', the choices it tests and its action's; 2 at least for a
+    /// pair of "when" and "then" that phase 1 did not run (`declare::phase_one`),
+    /// such as a notice after a call. 1 for what every Sioul with rules runs.
+    pub fn needed(&self) -> u8 {
+        let mut needs = 1;
+        if let Some(kind) = declare::of(&self.when.kind) {
+            needs = needs.max(kind.event(&self.when.event).map_or(1, |e| e.phase));
+            for c in &self.when.conditions {
+                let Some(field) = kind.field(&c.field) else { continue };
+                needs = needs.max(field.phase);
+                for v in &c.value {
+                    needs = needs.max(field.choice(v.trim()).map_or(1, |choice| choice.phase));
+                }
+            }
+        }
+        if let Some(action) = declare::of(&self.then.kind).and_then(|t| t.action(&self.then.action)) {
+            needs = needs.max(action.phase);
+        }
+        if !declare::phase_one(&self.when.kind, &self.when.event, &self.then.kind, &self.then.action) {
+            needs = needs.max(2);
+        }
+        needs
+    }
+}
+
 /// What a rule names that the declarations do not know, said for a reader.
 fn unknown_in(rule: &Rule) -> Vec<String> {
     let mut out = Vec::new();
@@ -793,7 +858,7 @@ fn unknown_in(rule: &Rule) -> Vec<String> {
 }
 
 /// The keys a rule's parts take.
-const RULE_KEYS: &[&str] = &["id", "on", "since", "preset", "when", "then"];
+const RULE_KEYS: &[&str] = &["id", "on", "since", "preset", "needs", "origin", "when", "then"];
 const WHEN_KEYS: &[&str] = &["type", "event", "match", "if"];
 const CONDITION_KEYS: &[&str] = &["field", "test", "value", "until"];
 const THEN_KEYS: &[&str] = &["type", "action", "with"];

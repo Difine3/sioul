@@ -122,12 +122,68 @@ fn post_on_phone(config: &sioul_core::config::Config, out: &Outcome) {
 /// nothing to take back, and no paper to read.
 pub(crate) fn settle_in_background() {
     let config = load_config();
+    // The notices of rules about calls that waited for their moment.
+    crate::calls::retell();
     let Some(engine) = engine_here(&config) else { return };
-    let out = engine.settle(tr());
+    let mut out = engine.settle(tr());
+    // Your rules about tasks and events, as the phone has them now.
+    if items_rules(&engine) && sioul_core::wiring::items::worth_a_pass(&sioul_core::wiring::items::Starts::path(), sioul_core::zone::now().timestamp().as_second()) {
+        let more = engine.on_items_here(sioul_core::wiring::items::here, tr());
+        out.notices.extend(more.notices);
+        out.problems.extend(more.problems);
+    }
     for problem in &out.problems {
         eprintln!("sioul: rules: {problem}");
     }
     post_on_phone(&config, &out);
+}
+
+/// Whether a rule about tasks or events runs here (yours, or a preset the engine runs).
+fn items_rules(engine: &Engine) -> bool {
+    let presets = engine::presets_on(&engine.config);
+    engine.rules.running().chain(&presets).any(|r| matches!(r.when.kind.as_str(), "task" | "event"))
+}
+
+/// One items pass at a time in the window.
+static ITEMS: Mutex<bool> = Mutex::new(false);
+
+/// The window's minute: your rules about tasks and events over every task
+/// and event this device has (`Engine::on_items`), off the window's thread,
+/// one pass at a time; what they did said in the status line with Undo.
+/// Nothing when no such rule runs.
+pub(crate) fn items_tick(qt: &QtThread, shared: &Arc<Shared>) {
+    let config = load_config();
+    let device = device();
+    let rules = sioul_core::wiring::store::Rules::load(&sioul_core::wiring::store::path()).unwrap_or_default();
+    let presets = engine::presets_on(&config);
+    if !rules.running().chain(&presets).any(|r| matches!(r.when.kind.as_str(), "task" | "event")) {
+        return;
+    }
+    // Only after a task or an event changed, or a quarter of an hour on (what comes due, what is over).
+    if !sioul_core::wiring::items::worth_a_pass(&sioul_core::wiring::items::Starts::path(), sioul_core::zone::now().timestamp().as_second()) {
+        return;
+    }
+    {
+        let Ok(mut busy) = ITEMS.lock() else { return };
+        if *busy {
+            return;
+        }
+        *busy = true;
+    }
+    let (qt, shared) = (qt.clone(), Arc::clone(shared));
+    std::thread::spawn(move || {
+        let mut engine = Engine::here(&config, &device, &sioul_core::zone::now());
+        engine.tells_here = keeps_notices();
+        let uids: BTreeSet<String> = crate::work::loaded_known(&shared).map(|l| l.tasks.iter().map(|t| t.uid.clone()).collect()).unwrap_or_default();
+        engine.known = Box::new(move |uid: &str| uids.contains(uid));
+        let out = engine.on_items_here(sioul_core::wiring::items::here, tr());
+        if !out.is_empty() {
+            said(&qt, &shared, &out, &device);
+        }
+        if let Ok(mut busy) = ITEMS.lock() {
+            *busy = false;
+        }
+    });
 }
 
 /// The window's settling, when the rules' record or the papers came from
@@ -151,7 +207,10 @@ fn engine_here(config: &sioul_core::config::Config) -> Option<Engine<'static>> {
     let record = sioul_core::wiring::acts::Acts::read(&sioul_core::wiring::acts::folder());
     let can_scan = can_scan();
     let unchecked = || can_scan && config.places().and_then(|p| sioul_core::papers::Wallet::load_at(&p).ok()).is_some_and(|w| w.papers.iter().any(|p| p.unchecked));
-    if !engine::has_work(&rules, &record, &device, unchecked) {
+    // The presets need no settling but what waits of theirs (a pending line), and a pass over tasks and events.
+    let now_ms = sioul_core::zone::now().timestamp().as_millisecond();
+    let items = || engine::presets_on(config).iter().any(|r| matches!(r.when.kind.as_str(), "task" | "event"));
+    if !engine::has_work(&rules, &record, &device, || unchecked() || !record.pending(now_ms).is_empty() || items()) {
         return None;
     }
     let mut engine = Engine::here(config, &device, &sioul_core::zone::now());

@@ -161,6 +161,7 @@ pub fn porch(items: &[Triaged], config: &Config, store: Option<&ProjectStore>, t
         None => String::new(),
     };
     let order = tr.text("rule-order", None);
+    let folds = Folds::of(items, &crate::links::LocalLinks::load(&crate::links::LocalLinks::default_path()), config);
     let hidden = |key: &str| key.strip_prefix("project:").is_some_and(|id| config.porch.hidden_projects.iter().any(|h| h == id));
     let lanes = lanes(config, store, tr)
         .into_iter()
@@ -173,12 +174,91 @@ pub fn porch(items: &[Triaged], config: &Config, store: Option<&ProjectStore>, t
             // A folded lane opens by itself when it holds mail of an account ranked above; hostile mail never does.
             let folded = folded && (lane == Lane::Hostile || !ranked.iter().any(|t| t.priority == Priority::Above));
             rules.push(order.clone());
-            let items = ranked.into_iter().map(|t| item_view(t, store, tr, config, &key)).collect();
+            let items = fold(ranked, &folds)
+                .into_iter()
+                .map(|(t, earlier, site)| {
+                    let mut view = item_view(t, store, tr, config, &key);
+                    // A sign-in notice and its code, each said on the other's row.
+                    if let Some(said) = crate::routetasks::message_of(&t.card).and_then(|(_, a)| folds.joined.get(&a).copied()) {
+                        view.preview = format!("{} {}", tr.text(said, None), view.preview);
+                    }
+                    // A site's notices folded into its newest: said before its preview.
+                    if earlier > 0 {
+                        let mut args = tr.counted(earlier);
+                        args.set("site", site);
+                        view.preview = format!("{} {}", tr.text("porch-folded-site", Some(&args)), view.preview);
+                    }
+                    view
+                })
+                .collect();
             LaneView { key, title, folded, counted, about, rules, items }
         })
         .filter(|l| !l.items.is_empty())
         .collect();
     PorchView { open, closed: None, right_now, summary: tr.summary(&porch::summarise(items), store), status, lanes, all: false }
+}
+
+/// What the rules folded and joined (docs/rules.md, phase 2), by each
+/// message's address: a site's notices tied to their site
+/// (`wiring::engine::SITE_TIE`), shown as their newest in each lane while a
+/// rule that folds them is on (the preset "site-notice-folds", or a rule of
+/// yours doing it), never one that is also a refused payment or a delivery
+/// report; a sign-in notice and the code it was joined to
+/// (`wiring::engine::CODE_TIE`), each said on the other's row: a sign-in
+/// notice is a security warning, never folded nor hidden.
+pub struct Folds {
+    /// A message's site: its id and its name.
+    pub sites: std::collections::BTreeMap<String, (String, String)>,
+    /// A code's message with a sign-in notice joined to it, and the notice with its code: both shown.
+    pub joined: std::collections::BTreeMap<String, &'static str>,
+}
+
+impl Folds {
+    pub fn of(items: &[Triaged], ties: &crate::links::LocalLinks, config: &Config) -> Folds {
+        use crate::wiring::engine::{CODE_TIE, SITE_TIE};
+        let named = crate::sites::sites(config);
+        let mut out = Folds { sites: Default::default(), joined: Default::default() };
+        let folding = crate::wiring::engine::acting(config, "message", "tie-to-site");
+        let words = crate::words::Words::of(config);
+        // A message that is also something to act on is never folded away.
+        let acting_kind = |address: &str| {
+            items.iter().filter(|t| crate::routetasks::message_of(&t.card).is_some_and(|(_, a)| a == address)).any(|t| crate::wiring::message::kinds_of(t, &words).iter().any(|k| matches!(*k, "payment-refused" | "bounce")))
+        };
+        for edge in &ties.links {
+            if folding && edge.how == SITE_TIE && edge.from.starts_with("mid:") && edge.to.starts_with("sioul:site/") && !acting_kind(&edge.from) {
+                let id = crate::links::id_of(&edge.to);
+                let name = named.iter().find(|s| s.id == id).map_or_else(|| id.clone(), |s| s.name.clone());
+                out.sites.insert(edge.from.clone(), (id, name));
+            } else if edge.how == CODE_TIE {
+                out.joined.insert(edge.from.clone(), "porch-joined-notice");
+                out.joined.insert(edge.to.clone(), "porch-joined-code");
+            }
+        }
+        out
+    }
+}
+
+/// A lane's messages, ranked, as the Porch shows them: of a site's notices,
+/// the first (the newest) alone, with how many it folds and the site's name;
+/// every other message, a sign-in notice joined to a code among them.
+pub fn fold<'a>(ranked: Vec<&'a Triaged>, folds: &Folds) -> Vec<(&'a Triaged, usize, String)> {
+    let address = |t: &Triaged| crate::routetasks::message_of(&t.card).map(|(_, a)| a).unwrap_or_default();
+    let mut out: Vec<(&Triaged, usize, String)> = Vec::new();
+    let mut shown: std::collections::BTreeMap<String, usize> = Default::default();
+    for t in ranked {
+        let at = address(t);
+        match folds.sites.get(&at) {
+            Some((site, name)) => match shown.get(site) {
+                Some(&row) => out[row].1 += 1,
+                None => {
+                    shown.insert(site.clone(), out.len());
+                    out.push((t, 0, name.clone()));
+                }
+            },
+            None => out.push((t, 0, String::new())),
+        }
+    }
+    out
 }
 
 /// Mail you sent yourself, from one of your own addresses to another, verified:

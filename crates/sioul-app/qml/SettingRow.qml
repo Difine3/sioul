@@ -1457,10 +1457,29 @@ ColumnLayout {
                                     color: field.theme.muted
                                 }
                                 ToolButton {
+                                    visible: route.modelData.retired !== true
                                     text: "×"
                                     Accessible.name: field.sioul.text("ui-delete")
                                     onClicked: field.save(field.setting.key, field.setting.value.filter((r, i) => i !== route.index), field.setting.value)
                                 }
+                            }
+                            // A rule does its work now: changed there, its words shown here only.
+                            Label {
+                                objectName: "routeRetired"
+                                visible: route.modelData.retired === true
+                                Layout.fillWidth: true
+                                text: field.sioul.text("set-route-retired")
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                color: field.theme.muted
+                            }
+                            Link {
+                                objectName: "routeOpenRule"
+                                visible: route.modelData.retired === true
+                                Layout.fillWidth: true
+                                theme: field.theme
+                                text: field.sioul.text("set-route-open-rule")
+                                onActivated: field.sioul.reminderOpened("settings:rules", "", "")
                             }
                             Repeater {
                                 model: [["from_domains", "set-route-domains"], ["from_addresses", "set-route-addresses"], ["subject_contains", "set-route-subject"], ["text_contains", "set-route-text"], ["attachment_contains", "set-route-attachments"]]
@@ -1470,6 +1489,8 @@ ColumnLayout {
 
                                     required property var modelData
 
+                                    // Read-only where a rule does the route's work.
+                                    enabled: route.modelData.retired !== true
                                     Layout.fillWidth: true
                                     spacing: 1
 

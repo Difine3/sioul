@@ -81,12 +81,16 @@ pub struct Consent {
     /// task stays a task, as its project and the switch for things in no
     /// project say.
     pub calls: bool,
+    /// What a rule made of a call (a task from a model, `how = "made"`):
+    /// kept from agents with the calls, since its tie tells of the call
+    /// (docs/rules.md, "Calls": a rule never makes calls reach agents).
+    made_of_calls: BTreeSet<String>,
 }
 
 impl Consent {
     /// Every project closed, things outside projects as `outside` says; nothing tied.
     pub fn new(projects: &[Project], outside: bool) -> Consent {
-        Consent { outside, projects: projects.iter().map(|c| (c.id.clone(), c.ai)).collect(), listed: projects.to_vec(), tied: HashMap::new(), gate: None, kept_accounts: BTreeMap::new(), kept_mail: BTreeSet::new(), health: BTreeSet::new(), health_unread: false, private: BTreeSet::new(), persons: BTreeSet::new(), made: Vec::new(), calls: false }
+        Consent { outside, projects: projects.iter().map(|c| (c.id.clone(), c.ai)).collect(), listed: projects.to_vec(), tied: HashMap::new(), gate: None, kept_accounts: BTreeMap::new(), kept_mail: BTreeSet::new(), health: BTreeSet::new(), health_unread: false, private: BTreeSet::new(), persons: BTreeSet::new(), made: Vec::new(), calls: false, made_of_calls: BTreeSet::new() }
     }
 
     /// Keeps the events of the agendas shared for their availability alone
@@ -368,6 +372,10 @@ impl Consent {
             let (made, mail) = match (links::kind_of(&edge.from), links::kind_of(&edge.to)) {
                 (_, Kind::Mail) => (&edge.from, &edge.to),
                 (Kind::Mail, _) => (&edge.to, &edge.from),
+                (_, Kind::Call) => {
+                    consent.made_of_calls.insert(edge.from.clone());
+                    continue;
+                }
                 _ => continue,
             };
             for id in consent.tied.get(mail).cloned().unwrap_or_default() {
@@ -375,6 +383,18 @@ impl Consent {
             }
             consent.made.push((made.clone(), mail.clone()));
         }
+        // What a rule made of a call, known from the task itself (its origin names the call),
+        // and what a rule made of such a task, however far: kept with the calls even before the tie
+        // arrives by the sharing (the task may come first, by its server).
+        let mut of_calls: BTreeSet<String> = loaded.tasks.iter().filter(|t| t.origin.trim().starts_with("sioul:call/")).map(|t| links::task_uri(&t.uid)).collect();
+        loop {
+            let more: Vec<String> = loaded.tasks.iter().filter(|t| of_calls.contains(t.origin.trim()) && !of_calls.contains(&links::task_uri(&t.uid))).map(|t| links::task_uri(&t.uid)).collect();
+            if more.is_empty() {
+                break;
+            }
+            of_calls.extend(more);
+        }
+        consent.made_of_calls.extend(of_calls);
         // A contact the project is for: its address, or its name or organisation.
         for project in &loaded.projects {
             let Some(client) = project.client.as_deref().map(str::trim).filter(|c| !c.is_empty()) else { continue };
@@ -489,7 +509,7 @@ impl Consent {
         if links::kind_of(uri.trim()) == Kind::Mail && self.kept_by_account(Some(uri), None) {
             return false;
         }
-        if links::kind_of(uri.trim()) == Kind::Call && !self.calls {
+        if (links::kind_of(uri.trim()) == Kind::Call || self.made_of_calls.contains(uri.trim())) && !self.calls {
             return false;
         }
         if self.private.contains(uri.trim()) || self.persons.contains(uri.trim()) {
@@ -645,6 +665,24 @@ mod tests {
         consent.keep_accounts([("work".to_string(), std::path::PathBuf::from("/data/mail/work"))], &loaded.mail);
         assert!(!consent.allows(&links::paper_uri("p-work")), "made of a kept account's message");
         assert!(consent.allows(&links::task_uri("t-open")));
+    }
+
+    /// A task a rule made of a call, and one a rule made of that task, are
+    /// kept from agents with the calls, read from the tasks themselves before
+    /// any tie arrived; let through once agents may read calls.
+    #[test]
+    fn what_a_rule_made_of_a_call_is_kept_with_the_calls() {
+        let tasks = vec![
+            Task { uid: "t-call".into(), title: "Note: Call from Noa".into(), origin: "sioul:call/phone-1:1793000000000-in".into(), ..Task::default() },
+            Task { uid: "t-next".into(), title: "Follow up: Note: Call from Noa".into(), origin: links::task_uri("t-call"), ..Task::default() },
+            Task { uid: "t-other".into(), title: "Water the plants".into(), ..Task::default() },
+        ];
+        let loaded = Loaded { tasks, ..Loaded::default() };
+        let mut consent = Consent::of(&loaded, true, None);
+        assert!(!consent.allows(&links::task_uri("t-call")) && !consent.allows(&links::task_uri("t-next")), "no tie needed: the task says it");
+        assert!(consent.allows(&links::task_uri("t-other")));
+        consent.calls = true;
+        assert!(consent.allows(&links::task_uri("t-call")) && consent.allows(&links::task_uri("t-next")));
     }
 
     /// The pharmacy and renewal errands are health, whatever their projects:

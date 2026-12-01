@@ -290,7 +290,7 @@ pub fn then_part(rule: &Rule, names: &Names, tr: &Translator) -> String {
     let id = format!("rule-do-{}-{}{}", then.kind, then.action, if missing { "-plain" } else { "" });
     let main = match (then.kind.as_str(), then.action.as_str()) {
         ("task", "make") => said(tr, &id, Some(&args(&[("model", word("model")), ("same", same.into())]))).map(|main| {
-            format!("{main}{}{}{}", part("project", "rule-do-task-make-project"), part("title", "rule-do-task-make-title"), part("days", "rule-do-task-make-days"))
+            format!("{main}{}{}{}{}", part("project", "rule-do-task-make-project"), part("title", "rule-do-task-make-title"), part("days", "rule-do-task-make-days"), part("list", "rule-do-task-make-list"))
         }),
         ("none", "tell") => {
             let level = param("level").and_then(Param::text).unwrap_or_else(|| "now".into());

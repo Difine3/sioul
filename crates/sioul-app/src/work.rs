@@ -3222,6 +3222,8 @@ pub(crate) fn draft_for_task(qt: &QtThread, shared: &Arc<Shared>, uid: &str) -> 
         })
         .collect();
     draft.links.push(links::task_uri(uid));
+    // Written for this task: sending it does the task (the preset "send-closes-task").
+    draft.for_task = uid.to_string();
     if draft.save().is_err() {
         return String::new();
     }

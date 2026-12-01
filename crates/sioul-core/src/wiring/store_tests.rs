@@ -132,7 +132,7 @@ fn a_rule_that_cannot_run_is_kept_off() {
     let path = dir.join(FILE);
     let no_condition = Rule { when: When { conditions: Vec::new(), ..tax_rule().when }, ..tax_rule() };
     assert_eq!(no_condition.problem(), Some("rules-problem-no-condition"));
-    let later = Rule { when: When { event: "is-sent".into(), ..tax_rule().when }, ..tax_rule() };
+    let later = Rule { when: When { event: "is-said-spam".into(), ..tax_rule().when }, ..tax_rule() };
     assert_eq!(later.problem(), Some("rules-problem-coming"));
     let trash = Rule { then: Then { kind: "message".into(), action: "trash".into(), with: BTreeMap::new() }, ..tax_rule() };
     assert_eq!(trash.problem(), Some("rules-problem-forbidden"));
@@ -183,4 +183,98 @@ fn values_of_the_wrong_shape_are_refused() {
     for (field, test, value, until) in [("sender-domain", "is", "impots.example", ""), ("sender", "is", "ann@impots.example", ""), ("hour", "between", "8:30", "18h"), ("date", "before", "2026-10-01", ""), ("size", "above", "5 MB", "")] {
         assert_eq!(with(field, test, value, until).problem(), None, "{field} {value}");
     }
+}
+
+/// A rule of yours changed (the editor's Save): put in its own place as one
+/// change, its id, its place in the list and its history kept; it acts from
+/// the moment it changed; every other entry's table byte for byte as it
+/// was; its earlier version put back the same way (Undo). A rule of a pair
+/// phase 1 never ran (a notice after a call) says the phase it needs, which
+/// a Sioul of phase 1 does not know: it keeps the rule as written and never
+/// edits it. Put back to what phase 1 runs, the key goes.
+#[test]
+fn a_rule_is_changed_in_its_place_and_put_back() {
+    let dir = scratch("edit");
+    let path = dir.join(FILE);
+    let first = Rules::change(&path, |rules| rules.put(tax_rule(), 1_795_000_000)).unwrap().unwrap();
+    let other = Rule { then: Then { kind: "none".into(), action: "tell".into(), with: BTreeMap::new() }, ..tax_rule() };
+    let second = Rules::change(&path, |rules| rules.put(other, 1_795_000_000)).unwrap().unwrap();
+    // A comment of yours above the second rule stays where it is.
+    let text = std::fs::read_to_string(&path).unwrap().replacen("[[rule]]", "[[rule]]", 1);
+    let marked = {
+        let at = text.rfind("[[rule]]").unwrap();
+        format!("{}# mine\n{}", &text[..at], &text[at..])
+    };
+    std::fs::write(&path, &marked).unwrap();
+    let second_table = marked[marked.rfind("# mine").unwrap()..].to_string();
+    let read = Rules::load(&path).unwrap();
+    let before = read.get(&first).unwrap().clone();
+    let mut changed = before.clone();
+    changed.then = Then { kind: "message".into(), action: "give-topic".into(), with: BTreeMap::from([("topic".to_string(), Param::Text("taxes".into()))]) };
+    let (id, was) = Rules::change(&path, |rules| {
+        let was = rules.get(&first).cloned();
+        rules.put(changed.clone(), 1_795_100_000).map(|id| (id, was))
+    })
+    .unwrap()
+    .unwrap();
+    assert_eq!(id, first, "the same rule, not a second one");
+    let read = Rules::load(&path).unwrap();
+    assert_eq!(read.rules.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), [first.as_str(), second.as_str()], "in its place");
+    assert_eq!(read.get(&first).unwrap().then, changed.then);
+    assert_eq!(read.get(&first).unwrap().since, 1_795_100_000, "it acts from the moment it changed");
+    assert!(std::fs::read_to_string(&path).unwrap().ends_with(&second_table), "the other rule's table as it was");
+    // Undo: the version before, in the same place.
+    Rules::change(&path, |rules| rules.put(was.clone().unwrap(), 1_795_200_000)).unwrap().unwrap();
+    let read = Rules::load(&path).unwrap();
+    assert_eq!(read.get(&first).unwrap().then, before.then);
+    assert_eq!(read.rules.len(), 2);
+    // A pair phase 1 never ran: its phase said, for older devices.
+    let mut call = read.get(&first).unwrap().clone();
+    call.when = When { kind: "call".into(), event: "is-missed".into(), join: Join::All, conditions: vec![Condition { field: "card".into(), test: "exists".into(), value: Vec::new(), until: String::new() }] };
+    call.then = Then { kind: "none".into(), action: "tell".into(), with: BTreeMap::new() };
+    assert_eq!(call.needed(), 2);
+    Rules::change(&path, |rules| rules.put(call.clone(), 1_795_300_000)).unwrap().unwrap();
+    let text = std::fs::read_to_string(&path).unwrap();
+    assert!(text.contains("needs = 2"), "{text}");
+    let read = Rules::load(&path).unwrap();
+    assert_eq!(read.get(&first).unwrap().needs, 2);
+    assert_eq!(read.get(&first).unwrap().runs(), crate::wiring::declare::available(2), "{:?}", read.get(&first).unwrap().problem());
+    // What a Sioul of phase 1 makes of it: a key it does not know, so the rule is kept and never run nor edited.
+    let mut older = read.get(&first).unwrap().clone();
+    older.needs = 3;
+    assert_eq!(older.problem(), Some("rules-problem-newer"), "a later phase's rule is never run here");
+    Rules::change(&path, |rules| rules.put(before.clone(), 1_795_400_000)).unwrap().unwrap();
+    assert!(std::fs::read_to_string(&path).unwrap().contains("needs = 2"), "back to what phase 1 runs, the key stays: never lowered");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// A rule a later phase wrote (`needs` above this Sioul's phase) is never
+/// changed here: `put` refuses it, whatever is sent, and switching it alone
+/// writes; a save never lowers `needs`, keeping the higher of what was
+/// stored and what this Sioul computes.
+#[test]
+fn a_later_phase_s_rule_is_never_rewritten_nor_lowered() {
+    let dir = scratch("later");
+    let path = dir.join(FILE);
+    let id = Rules::change(&path, |rules| rules.put(tax_rule(), 1_795_000_000)).unwrap().unwrap();
+    // A newer Sioul marks it as of phase 3.
+    let text = std::fs::read_to_string(&path).unwrap().replacen(&format!("id = \"{id}\"\n"), &format!("id = \"{id}\"\nneeds = 3\n"), 1);
+    std::fs::write(&path, &text).unwrap();
+    let read = Rules::load(&path).unwrap();
+    let later = read.get(&id).unwrap().clone();
+    assert_eq!((later.needs, later.problem()), (3, Some("rules-problem-newer")));
+    let mut edited = later.clone();
+    edited.then = Then { kind: "none".into(), action: "tell".into(), with: BTreeMap::new() };
+    assert_eq!(Rules::change(&path, |rules| rules.put(edited.clone(), 1_795_100_000)).unwrap(), Err("rules-problem-newer".to_string()));
+    edited.needs = 0;
+    assert_eq!(Rules::change(&path, |rules| rules.put(edited, 1_795_100_000)).unwrap(), Err("rules-problem-newer".to_string()), "whatever the editor sends");
+    assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "nothing written");
+    // Of this phase: kept at 2 though phase 1 would do.
+    let text = text.replace("needs = 3", "needs = 2");
+    std::fs::write(&path, &text).unwrap();
+    let two = Rules::load(&path).unwrap().get(&id).unwrap().clone();
+    assert_eq!(two.needed(), 1);
+    Rules::change(&path, |rules| rules.put(two, 1_795_200_000)).unwrap().unwrap();
+    assert_eq!(Rules::load(&path).unwrap().get(&id).unwrap().needs, 2, "never lowered");
+    let _ = std::fs::remove_dir_all(&dir);
 }

@@ -29,7 +29,7 @@ PlainComboBox {
 
     // A thing's name, with "later" when it cannot be chosen yet.
     function named(thing) {
-        return thing.available === false ? combo.sioul.textWith("rules-later", "name", thing.name) : thing.name
+        return thing.why ? thing.name + " — " + thing.why : thing.available === false ? combo.sioul.textWith("rules-later", "name", thing.name) : thing.name
     }
 
     model: combo.things.map(t => ({ text: combo.named(t), available: t.available !== false }))

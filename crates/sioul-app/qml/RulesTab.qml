@@ -48,6 +48,9 @@ ColumnLayout {
     property var unfolded: ({})
     // A rule a newer Sioul wrote, waiting for its removal to be confirmed.
     property string removing: ""
+    // What converting the older settings would do, once asked (`rulesMigratePlan`), and whether it is shown.
+    property var migratePlan: null
+    property bool migrateShown: false
     // On a phone: the buttons under each sentence rather than beside it.
     readonly property bool narrow: tab.width < 520
     // The editor, once made.
@@ -71,6 +74,22 @@ ColumnLayout {
     // A rule to change, or a new one (null), or a draft made elsewhere.
     function edit(rule) {
         editorLater.now().edit(rule)
+    }
+
+    // A rule shown only, in the same editor (a preset Sioul runs its own way today).
+    function show(rule) {
+        editorLater.now().edit(rule, true)
+    }
+
+    // A preset's row pressed: its parameters in the editor, where the engine runs it; else
+    // where its setting lives; else the rule shown, with its copy offered under it.
+    function openPreset(preset) {
+        if (preset.edit)
+            tab.edit(preset.rule)
+        else if (preset.open)
+            tab.sioul.reminderOpened(preset.open.kind, "", "")
+        else
+            tab.show(preset.rule)
     }
 
     // ✕: removed at once with Undo; one a newer Sioul wrote, which nothing here can put back, asked first.
@@ -165,6 +184,80 @@ ColumnLayout {
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
         color: tab.theme.warm
+    }
+
+    // Older settings that can become rules: one calm line, what changes seen first, converted on a press.
+    ColumnLayout {
+        objectName: "rulesMigrate"
+        visible: tab.part === "own" && tab.view.migrate > 0 && !tab.view.readOnly
+        Layout.fillWidth: true
+        spacing: tab.theme.labelGap
+
+        Label {
+            Layout.fillWidth: true
+            text: tab.view.migrateText || ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: tab.theme.text
+        }
+        Flow {
+            Layout.fillWidth: true
+            spacing: tab.theme.labelGap
+
+            Button {
+                objectName: "rulesMigrateSee"
+                text: tab.sioul.text("rules-migrate-see")
+                onClicked: {
+                    tab.migratePlan = JSON.parse(tab.sioul.rulesMigratePlan() || "null")
+                    tab.migrateShown = true
+                }
+            }
+            Button {
+                objectName: "rulesMigrateConvert"
+                text: tab.sioul.text("rules-migrate-convert")
+                onClicked: {
+                    tab.sioul.rulesMigrate()
+                    tab.migrateShown = false
+                    tab.reload()
+                }
+            }
+        }
+        // What changes: each setting that becomes a rule, then each that stays and why.
+        Repeater {
+            model: tab.migrateShown && tab.migratePlan ? tab.migratePlan.becomes : []
+
+            delegate: Label {
+                required property var modelData
+
+                Layout.fillWidth: true
+                text: "•  " + modelData.sentence
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                font.pixelSize: 13
+                color: tab.theme.text
+            }
+        }
+        Label {
+            visible: tab.migrateShown && tab.migratePlan !== null && tab.migratePlan.stays.length > 0
+            Layout.fillWidth: true
+            text: tab.sioul.text("rules-migrate-stays")
+            font.weight: Font.DemiBold
+            color: tab.theme.muted
+        }
+        Repeater {
+            model: tab.migrateShown && tab.migratePlan ? tab.migratePlan.stays : []
+
+            delegate: Label {
+                required property var modelData
+
+                Layout.fillWidth: true
+                text: "•  " + modelData.sentence + " " + modelData.why
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                font.pixelSize: 13
+                color: tab.theme.muted
+            }
+        }
     }
 
     Button {
@@ -278,6 +371,16 @@ ColumnLayout {
                                         wrapMode: Text.Wrap
                                         lineHeight: 1.2
                                         color: line.on ? tab.theme.text : tab.theme.muted
+
+                                        // The sentence opens the rule in the editor, filled in, as Edit does.
+                                        HoverHandler {
+                                            enabled: !tab.view.readOnly && !line.rule.unknown
+                                            cursorShape: Qt.PointingHandCursor
+                                        }
+                                        TapHandler {
+                                            enabled: !tab.view.readOnly && !line.rule.unknown
+                                            onTapped: tab.edit(line.rule.rule)
+                                        }
                                     }
                                     // Why it cannot run (a project gone, a newer Sioul's).
                                     Label {
@@ -450,6 +553,16 @@ ColumnLayout {
                                     objectName: "ruleWords"
                                     Layout.fillWidth: true
                                     text: kept.modelData.sentence
+
+                                    // Its own editor, where it is kept: the place's.
+                                    HoverHandler {
+                                        enabled: !!place.modelData.open
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+                                    TapHandler {
+                                        enabled: !!place.modelData.open
+                                        onTapped: tab.sioul.reminderOpened(place.modelData.open.kind, place.modelData.open.uri || "", place.modelData.open.key || "")
+                                    }
                                     textFormat: Text.PlainText
                                     wrapMode: Text.Wrap
                                     lineHeight: 1.2
@@ -523,9 +636,18 @@ ColumnLayout {
                             }
                         }
                         Label {
+                            objectName: "presetWords"
                             Layout.fillWidth: true
                             Layout.preferredWidth: 0
                             text: preset.modelData.sentence
+
+                            // Every preset opens: its parameters, its setting, or the rule shown.
+                            HoverHandler {
+                                cursorShape: Qt.PointingHandCursor
+                            }
+                            TapHandler {
+                                onTapped: tab.openPreset(preset.modelData)
+                            }
                             textFormat: Text.PlainText
                             wrapMode: Text.Wrap
                             lineHeight: 1.2
@@ -571,6 +693,13 @@ ColumnLayout {
                         font.pixelSize: 13
                         text: preset.modelData.openText || ""
                         onActivated: tab.sioul.reminderOpened(preset.modelData.open.kind, "", "")
+                    }
+                    Button {
+                        objectName: "presetEdit"
+                        visible: preset.modelData.edit === true
+                        Layout.alignment: Qt.AlignLeft
+                        text: tab.sioul.text("ui-edit")
+                        onClicked: tab.edit(preset.modelData.rule)
                     }
                     Button {
                         objectName: "presetCopy"
