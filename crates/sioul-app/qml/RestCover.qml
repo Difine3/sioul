@@ -2,8 +2,7 @@
 // Copyright © 2026 Aurélien Pierre
 
 // A page that waits (quiet time, or while you sleep): one line over it,
-// what may still be done then (a thought noted for later), and the page
-// itself if you ask (docs/areas.md).
+// what may still be done then, and the page itself if you ask (docs/areas.md).
 
 import QtQuick
 import QtQuick.Controls.Basic
@@ -18,7 +17,7 @@ Rectangle {
     required property var theme
     // The one line said over the page ("Sleep: nothing disturbs until 07:00.").
     required property string line
-    // Shown under the line: a field to note a thought for later, say.
+    // Shown under the line: what may still be done then.
     default property alias content: more.data
 
     // "Show anyway" was pressed: the page is shown all the same.

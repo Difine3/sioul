@@ -292,6 +292,20 @@ Item {
         anchors.verticalCenter: parent.verticalCenter
         spacing: line.compact ? 2 : 4
 
+        // "Work now" (the test report of 30 November 2026): during a meal, Free time, leisure or
+        // admin's hours, work at once, until that time ends; the hours unchanged. Once on,
+        // the moment's line says until when, and its menu goes back to the usual hours.
+        LineButton {
+            objectName: "workNow"
+            visible: (line.moment.work_now_until || "") !== ""
+            Layout.minimumWidth: implicitWidth
+            theme: line.theme
+            compact: line.compact
+            icon.name: "chronometer-start"
+            text: line.sioul.text("mode-work-now")
+            tip: line.theme.plain(line.sioul.textWith("mode-work-now-tip", "until", line.moment.work_now_until || ""))
+            onChosen: line.sioul.workNow()
+        }
         // Free time (docs/pauses.md): leisure whatever the hour, a switch
         // showing its state; its menu at a right click or a long press.
         LineButton {

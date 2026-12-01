@@ -76,6 +76,15 @@ pub(crate) fn hours_mode_at(now: &Zoned) -> Mode {
     quiet::mode(&config.week_hours(), &sioul_core::vacations::DaysOff::of(&config), &overrides, &blocks(now), now)
 }
 
+/// What now is for by the hours, the overrides and time off alone, meals and
+/// sleep aside (a lunch on a working day is still the working day's): what
+/// presets a new task's domain (`areas::new_task_area`).
+pub(crate) fn time_without_breaks(now: &Zoned) -> sioul_core::areas::Time {
+    let config = load_config();
+    let overrides = Overrides::load(&Overrides::default_path());
+    quiet::mode(&config.week_hours(), &sioul_core::vacations::DaysOff::of(&config), &overrides, &Blocks::default(), now).time
+}
+
 /// What now is for, and until when, on this device: the time as the hours
 /// say, with what the person said each device is for (`dispatch::lines`), so
 /// that everything the window shows or tells now reads this device's cell

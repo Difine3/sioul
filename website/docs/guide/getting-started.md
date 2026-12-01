@@ -130,11 +130,11 @@ More: [Agenda](agenda.md)
 The **Tasks** page opens on **Now**: one step, why it comes now, and the one after it. It has five buttons: **Start**, **Done**, **Not now**, **Details** and **What makes it hard?**
 
 <figure markdown="span">
-  [![The Tasks page on "Now". At the top, the views Now, The day, List, Board, Gantt and Search, then Routines and three choices: every project, all kinds, any category; under them, the field for a task in one line with New task, and "How is today?" with Clear, Haze and Fog. In the middle, a line saying how long the steps until Monday take and how much room there is, then one card, "The next step": its title, the project it is part of, why it comes now, about how long it takes and where you stopped, with Start, Done, Not now, Details and What makes it hard?. Below, "After that" and the following step, about how long it takes and what it waits for; then "Other choices" and "Done this week", folded.](../assets/screens/tasks-now.png){ loading=lazy }](../assets/screens/tasks-now.png "Open the picture at full size")
+  [![The Tasks page on "Now". At the top, the views Now, The day, List, Board, Gantt and Search, then New task, New task list, Routines and three choices: every project, all kinds, any category; under them, "How is today?" with Clear, Haze and Fog. In the middle, a line saying how long the steps until Monday take and how much room there is, then one card, "The next step": its title, the project it is part of, why it comes now, about how long it takes and where you stopped, with Start, Done, Not now, Details and What makes it hard?. Below, "After that" and the following step, about how long it takes and what it waits for; then "Other choices" and "Done this week", folded.](../assets/screens/tasks-now.png){ loading=lazy }](../assets/screens/tasks-now.png "Open the picture at full size")
   <figcaption>Now: one step, why it comes now, and the one after it.</figcaption>
 </figure>
 
-- **A new task**: **New task**, or one line at the top of the page. `Call the tax office tomorrow ~15m {30/10}` makes a task that can start tomorrow, takes a quarter of an hour, and is asked for 30 October.
+- **A new task**: **New task**, at the top of the page. Its list and what it is for come first, ticked in advance from your hours and the list: the list decides who can see the task.
 - **Not now** is honoured without argument: the step comes back tomorrow, and the next step comes from something else.
 - **How is today?** At the top of the page, **Clear**, **Haze** or **Fog**: a hard day holds less. Only you say it; nothing is guessed from what you do.
 - **The day** lays today out: your events, your meals, and the steps the plan gives today, in the hours meant for them.

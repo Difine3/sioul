@@ -159,8 +159,12 @@ pub struct Overrides {
     /// Quiet until then: done for the day.
     #[serde(default)]
     pub rest_until: Option<i64>,
-    /// "Work now", ticked: work shown until then, the end of the next working
-    /// day. Sioul takes it back when it closes.
+    /// "Work now" (the test report of 30 November 2026): work at once, over a meal,
+    /// Free time, leisure or admin's hours, until then: the end of the time it
+    /// was pressed in, at midnight at the latest (`work_now_until`); never over
+    /// sleep or a pause. Ended by hand with "Back to the usual hours". An
+    /// older Sioul reads it as work too, after meals and Free time (its
+    /// `by_hours`); an older one still wrote here the end of the next working day.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub work_now: Option<i64>,
     /// When the day was closed: "back to today's plan" stays offered that day.
@@ -529,6 +533,10 @@ pub fn mode(windows: &[AdminWindow], days_off: &DaysOff, overrides: &Overrides, 
         };
         return Mode { quiet: true, time: Time::Sleep, week, reason, until: at(block.end), back: back_after(block.end), label: String::new(), here: Here::default() };
     }
+    // "Work now": work at once, over Free time, a meal, leisure or admin, until its end; sleep comes first.
+    if let Some(until) = overrides.work_now.filter(|w| *w > stamp) {
+        return Mode { quiet: false, time: Time::Work, week, reason: Reason::WorkNow, until: at(until), back: None, label: String::new(), here: Here::default() };
+    }
     // Free time: leisure whatever the hour, sleep first; the night's start ends it (docs/pauses.md).
     if let Some(since) = overrides.free_from().filter(|since| *since <= stamp) {
         let end = crate::pause::free_until(since, blocks, now.time_zone());
@@ -544,6 +552,21 @@ pub fn mode(windows: &[AdminWindow], days_off: &DaysOff, overrides: &Overrides, 
     let cut = matches!(hours.reason, Reason::Working | Reason::AdminTime | Reason::Evening | Reason::DayOff | Reason::NoHours | Reason::Extended);
     let until = if cut { earliest(hours.until.clone(), blocks.next_start(stamp).and_then(at)) } else { hours.until.clone() };
     Mode { quiet: !(hours.time.works() || hours.time == Time::Any), time: hours.time, week, reason: hours.reason, until, back: hours.until, label: hours.label, here: Here::default() }
+}
+
+/// When "Work now" pressed in `mode` ends (Unix seconds): with the time it was
+/// pressed in, a meal's end, Free time's, the evening's or admin's hours' (a
+/// meal or the night that comes first ends it, `mode.until`), at midnight at
+/// the latest. None when it is not offered: work's hours already (or no hours
+/// at all), "Work now" already, sleep, a pause.
+pub fn work_now_until(mode: &Mode, now: &Zoned) -> Option<i64> {
+    if !mode.quiet || mode.sleeps() || mode.reason == Reason::Paused || mode.reason == Reason::WorkNow {
+        return None;
+    }
+    let stamp = now.timestamp().as_second();
+    let midnight = now.date().tomorrow().ok().and_then(|d| d.to_zoned(now.time_zone().clone()).ok()).map_or(stamp + 86_400, |z| z.timestamp().as_second());
+    let end = mode.until.as_ref().map_or(midnight, |u| u.timestamp().as_second().min(midnight));
+    (end > stamp).then_some(end)
 }
 
 /// What the task pages need of the moment: whether work rests, whether
@@ -853,11 +876,29 @@ mod tests {
         assert_eq!((m.time, m.reason.clone(), m.until.unwrap().datetime().to_string()), (Time::Sleep, Reason::WindingDown, "2026-10-03T07:00:00".into()));
         assert_eq!(mode_at("23:30", &none).reason, Reason::Sleep);
         assert_eq!((mode_at("+06:00", &none).time, mode_at("+06:00", &none).reason), (Time::Sleep, Reason::Sleep), "the night ending this morning");
-        // Sleep and meals come first, whatever the overrides: "Work now" may span a night.
+        // Sleep comes first, whatever the overrides; "Work now" goes over a meal (the test report of 30 November 2026).
         let work_now = Overrides { work_now: Some(friday("23:59").timestamp().as_second() + 86_400 * 3), ..Overrides::default() };
         assert_eq!(mode_at("23:30", &work_now).time, Time::Sleep);
-        assert_eq!(mode_at("12:30", &work_now).time, Time::Meals);
+        assert_eq!((mode_at("12:30", &work_now).time, mode_at("12:30", &work_now).reason), (Time::Work, Reason::WorkNow));
         assert_eq!(mode_at("10:00", &work_now).reason, Reason::WorkNow);
+        // "Work now" pressed: until the time it is pressed in ends, at midnight at the latest;
+        // over a meal, the evening, Free time; never offered asleep, nor in work's hours.
+        let pressed = |time: &str, overrides: &Overrides| work_now_until(&mode_at(time, overrides), &friday(time)).map(|end| jiff::Timestamp::from_second(end).unwrap().to_zoned(friday(time).time_zone().clone()).datetime().to_string());
+        assert_eq!(pressed("12:30", &none).as_deref(), Some("2026-10-02T13:00:00"), "lunch's end");
+        assert_eq!(pressed("20:30", &none).as_deref(), Some("2026-10-02T22:00:00"), "the evening, until the night begins");
+        assert_eq!(pressed("10:00", &none), None, "work's hours already");
+        assert_eq!(pressed("23:30", &none), None, "asleep");
+        let free = Overrides { free_since: Some(friday("15:00").timestamp().as_second()), ..Overrides::default() };
+        assert_eq!(mode_at("15:30", &free).reason, Reason::FreeTime);
+        let until = work_now_until(&mode_at("15:30", &free), &friday("15:30")).expect("offered in Free time");
+        let both = Overrides { work_now: Some(until), ..free.clone() };
+        assert_eq!((mode_at("15:30", &both).time, mode_at("15:30", &both).reason), (Time::Work, Reason::WorkNow), "work over Free time");
+        assert_eq!(mode_at("15:30", &both).until.unwrap().timestamp().as_second(), until);
+        assert_eq!(work_now_until(&mode_at("15:30", &both), &friday("15:30")), None, "pressed already");
+        // Ended by itself: what the time was, again; "Work now" is never written in the hours.
+        let lunch = Overrides { work_now: Some(friday("13:00").timestamp().as_second()), ..Overrides::default() };
+        assert_eq!(mode_at("12:30", &lunch).reason, Reason::WorkNow);
+        assert_eq!(mode_at("13:00", &lunch).reason, Reason::Working, "back to the hours at the meal's end");
         let done = Overrides { rest_until: Some(friday("23:59").timestamp().as_second()), ..Overrides::default() };
         assert_eq!(mode_at("12:30", &done).time, Time::Meals);
         assert_eq!(mode_at("11:00", &done).reason, Reason::DoneForTheDay);

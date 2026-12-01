@@ -650,6 +650,13 @@ pub struct MailSettings {
     pub leave_on_spam: Option<bool>,
 }
 
+impl TaskSettings {
+    /// How a new task's domain is preset: as said, else the hours within its list.
+    pub fn new_area(&self) -> crate::areas::NewTaskArea {
+        self.new_area.as_deref().and_then(crate::areas::NewTaskArea::parse).unwrap_or_default()
+    }
+}
+
 impl MailSettings {
     /// Whether saying Spam also leaves the message's list: on unless you said otherwise.
     pub fn leave_on_spam(&self) -> bool {
@@ -662,6 +669,10 @@ pub struct TaskSettings {
     /// The list new tasks go into: "account/id".
     #[serde(default)]
     pub list: Option<String>,
+    /// How a new task's domain is preset in its form: "hours" (unsaid) or
+    /// "list" (`areas::NewTaskArea`). An older Sioul ignores the key.
+    #[serde(default)]
+    pub new_area: Option<String>,
     /// Minutes counted for a task without an estimate.
     #[serde(default)]
     pub estimate: Option<u32>,

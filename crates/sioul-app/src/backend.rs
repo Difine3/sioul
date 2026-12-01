@@ -95,6 +95,9 @@ pub mod qobject {
         #[qproperty(QString, dose_marks)]
         #[qproperty(f64, dose_read_at)]
         #[qproperty(QString, tasks)]
+        // The tasks whose writes are under way or failed, by UID (`taskwrites::shown`):
+        // {saving, problem, failed}; "" when none, the usual case.
+        #[qproperty(QString, task_saves)]
         #[qproperty(QString, notes)]
         #[qproperty(QString, focus_session)]
         #[qproperty(QString, reading)]
@@ -1410,13 +1413,39 @@ pub mod qobject {
         #[qinvokable]
         fn capture(self: &Sioul, line: &QString) -> QString;
 
-        /// A task from a typed line; a step of `parent` when given. Returns {"uid"} or {"error"}.
+        /// A step of `parent` from a typed line, in its list. Returns {"uid"} or {"error"}.
         #[qinvokable]
-        fn add_task(self: Pin<&mut Sioul>, line: &QString, parent: &QString, list: &QString) -> QString;
+        fn add_step(self: Pin<&mut Sioul>, line: &QString, parent: &QString) -> QString;
 
-        /// "completed", "in-process", "needs-action", "cancelled"; returns what it changed, in a sentence.
+        /// "completed", "in-process", "needs-action", "cancelled", written on the
+        /// task's own line off the window's thread (`taskwrites`): what it changed
+        /// is said on the status line, what failed on the task (`task_saves`).
+        /// Returns "", or, when another tick of the task is still on its way, the line that
+        /// says so (also put on the status line): a second click is not a second order.
         #[qinvokable]
         fn set_task_status(self: Pin<&mut Sioul>, uid: &QString, status: &QString) -> QString;
+
+        /// The form's fields of a task made (JSON, with `read`), saved on its line
+        /// off the window's thread; what failed is said on the task (`task_saves`).
+        #[qinvokable]
+        fn save_task_apart(self: Pin<&mut Sioul>, uid: &QString, edit: &QString);
+
+        /// A date asked its start would make refused, in words ("" when none):
+        /// the form says it at once, before anything is written.
+        #[qinvokable]
+        fn task_dates_refusal(self: &Sioul, start: &QString, due: &QString) -> QString;
+
+        /// A new task from its form, in `list`: refused at once when it cannot
+        /// be made ({"error"}), else its UID at once ({"uid"}), written on its line.
+        #[qinvokable]
+        fn make_task(self: Pin<&mut Sioul>, edit: &QString, list: &QString) -> QString;
+
+        /// What failed on a task's line, asked again; or set aside, the task as its file says.
+        #[qinvokable]
+        fn retry_task_save(self: Pin<&mut Sioul>, uid: &QString);
+
+        #[qinvokable]
+        fn set_aside_task_save(self: Pin<&mut Sioul>, uid: &QString);
 
         /// How a task was, felt: today's rating ({cognitive, emotional, anxiety,
         /// body, gain}, null for unsaid), written alone; returns what went wrong, else "".
@@ -1459,13 +1488,6 @@ pub mod qobject {
         #[qinvokable]
         fn search_tasks(self: &Sioul, query: &QString, except: &QString) -> QString;
 
-        /// Makes a task list in an account ("local": kept here only); returns "account/id", or what went wrong.
-        #[qinvokable]
-        fn new_list(self: Pin<&mut Sioul>, account: &QString, name: &QString) -> QString;
-
-        /// The accounts a task list can be made in, as JSON.
-        #[qinvokable]
-        fn list_accounts(self: &Sioul) -> QString;
 
         /// Starts a focus session on a task.
         #[qinvokable]
@@ -2948,6 +2970,16 @@ pub mod qobject {
         #[qinvokable]
         fn work_until_tonight(self: Pin<&mut Sioul>);
 
+        /// The calendars and task lists asked of their servers now, at most once in five
+        /// minutes (`pim::refresh_lists`): a page of lists shown.
+        #[qinvokable]
+        fn refresh_lists(self: &Sioul);
+
+        /// "Work now": work at once, over a meal, Free time, leisure or admin's hours,
+        /// until the time it is pressed in ends (`quiet::work_now_until`); the hours unchanged.
+        #[qinvokable]
+        fn work_now(self: Pin<&mut Sioul>);
+
         /// Free time on or off (docs/pauses.md, `pauses::set_free`): on, "true"
         /// when a focus session stopped; off, the line said once on the end of work, else "".
         #[qinvokable]
@@ -3820,6 +3852,7 @@ pub struct SioulRust {
     dose_marks: QString,
     dose_read_at: f64,
     tasks: QString,
+    task_saves: QString,
     notes: QString,
     focus_session: QString,
     reading: QString,
@@ -4465,6 +4498,8 @@ pub(crate) fn mode_json() -> String {
         // Sharing set up here: the Porch offers to join your other devices while it is not.
         "shares": crate::share::configured(),
         "work_now": mode.reason == Reason::WorkNow,
+        // "Work now" offered (a meal, Free time, leisure, admin's hours), and until when: "" when not.
+        "work_now_until": sioul_core::quiet::work_now_until(&mode, &now).and_then(|end| jiff::Timestamp::from_second(end).ok()).map(|end| sioul_core::quiet::until_text(tr(), &end.to_zoned(now.time_zone().clone()), &now)).unwrap_or_default(),
         "today": today,
         // The work day or the day can be closed now (docs/reviews.md); nothing at work or asleep.
         "review": crate::reviews::offer_json(&now, &mode),
@@ -5595,6 +5630,8 @@ impl qobject::Sioul {
         show(&qt, &shared);
         pim::show_pim(&qt, &shared);
         work::show_work(&qt, &shared);
+        // The tasks' changes the last run closed or was stopped before writing: sent now.
+        crate::taskwrites::resume(&qt, &shared);
         start_watchers(&qt, &shared);
         // What an AI agent changes through `sioul mcp`, said with Undo (agents.rs).
         crate::agents::watch(&qt, &shared);
@@ -6404,6 +6441,9 @@ impl qobject::Sioul {
     }
 
     fn flush(self: Pin<&mut Self>) {
+        // The tasks' changes on their way: written, three seconds at most; what is left is kept
+        // on disk and sent at the next start (`taskwrites`, review F5).
+        crate::taskwrites::wait_idle(std::time::Duration::from_secs(3));
         mail::flush(&self.shared());
         // A text's Read waiting for its ten seconds: read in Texts now.
         crate::notices::flush();
@@ -7350,12 +7390,48 @@ impl qobject::Sioul {
         QString::from(&work::captured(&self.shared(), &line.to_string()))
     }
 
-    fn add_task(self: Pin<&mut Self>, line: &QString, parent: &QString, list: &QString) -> QString {
-        QString::from(&work::add(&self.qt_thread(), &self.shared(), &line.to_string(), &parent.to_string(), &list.to_string()))
+    fn add_step(self: Pin<&mut Self>, line: &QString, parent: &QString) -> QString {
+        QString::from(&work::add_step(&self.qt_thread(), &self.shared(), &line.to_string(), &parent.to_string()))
     }
 
-    fn set_task_status(self: Pin<&mut Self>, uid: &QString, status: &QString) -> QString {
-        QString::from(&work::set_status(&self.qt_thread(), &self.shared(), &uid.to_string(), &status.to_string()))
+    fn set_task_status(mut self: Pin<&mut Self>, uid: &QString, status: &QString) -> QString {
+        // Another tick of this task still on its way: said, never dropped in silence (review F2).
+        if !crate::taskwrites::status(&self.qt_thread(), &self.shared(), &uid.to_string(), &status.to_string()) {
+            let line = tr().text("task-status-waits", None);
+            self.as_mut().set_status(QString::from(&line));
+            return QString::from(&line);
+        }
+        QString::default()
+    }
+
+    fn save_task_apart(self: Pin<&mut Self>, uid: &QString, edit: &QString) {
+        crate::taskwrites::save(&self.qt_thread(), &self.shared(), &uid.to_string(), &edit.to_string());
+    }
+
+    fn task_dates_refusal(&self, start: &QString, due: &QString) -> QString {
+        QString::from(&sioul_core::tasks::dates_refusal(&start.to_string(), &due.to_string()).map(|word| tr().text(word, None)).unwrap_or_default())
+    }
+
+    fn make_task(self: Pin<&mut Self>, edit: &QString, list: &QString) -> QString {
+        let (edit, list) = (edit.to_string(), list.to_string());
+        let refused = serde_json::from_str::<sioul_core::tasks::TaskEdit>(&edit).map_err(|e| e.to_string()).and_then(|read| work::new_refusal(&read, &list));
+        let answer = match refused {
+            Err(error) => serde_json::json!({ "error": error }),
+            Ok(()) => {
+                let uid = sioul_core::vdir::new_name();
+                crate::taskwrites::make(&self.qt_thread(), &self.shared(), &uid, &edit, &list);
+                serde_json::json!({ "uid": uid })
+            }
+        };
+        QString::from(&answer.to_string())
+    }
+
+    fn retry_task_save(self: Pin<&mut Self>, uid: &QString) {
+        crate::taskwrites::retry(&uid.to_string());
+    }
+
+    fn set_aside_task_save(self: Pin<&mut Self>, uid: &QString) {
+        crate::taskwrites::set_aside(&uid.to_string());
     }
 
     fn set_felt(self: Pin<&mut Self>, uid: &QString, felt: &QString) -> QString {
@@ -7395,14 +7471,6 @@ impl qobject::Sioul {
 
     fn search_tasks(&self, query: &QString, except: &QString) -> QString {
         QString::from(&work::search(&self.shared(), &query.to_string(), &except.to_string()))
-    }
-
-    fn new_list(self: Pin<&mut Self>, account: &QString, name: &QString) -> QString {
-        QString::from(&work::new_list(&self.qt_thread(), &self.shared(), &account.to_string(), &name.to_string()))
-    }
-
-    fn list_accounts(&self) -> QString {
-        QString::from(&work::list_accounts())
     }
 
     fn focus_start(self: Pin<&mut Self>, uid: &QString, minutes: i32) {
@@ -8936,9 +9004,8 @@ impl qobject::Sioul {
         let path = sioul_core::quiet::Overrides::default_path();
         let previous = sioul_core::quiet::Overrides::load(&path);
         let mut next = previous.clone();
-        next.work_until = None;
-        next.rest_until = Some(closed.back.timestamp().as_second());
-        next.rest_from = Some(sioul_core::zone::now().timestamp().as_second());
+        // "A little longer" and "Work now" end with the day (review F6).
+        sioul_core::pause::close_day(&mut next, closed.back.timestamp().as_second(), sioul_core::zone::now().timestamp().as_second());
         next.first_step = Some(closed.first.text.clone()).filter(|s| !s.is_empty());
         next.first_step_task = Some(closed.first.uid.clone()).filter(|s| !s.is_empty());
         next.first_step_day = Some(closed.back.date());
@@ -8994,6 +9061,14 @@ impl qobject::Sioul {
             o.rest_until = None;
             o.work_now = None;
         });
+    }
+
+    fn refresh_lists(&self) {
+        crate::pim::refresh_lists(&self.shared());
+    }
+
+    fn work_now(self: Pin<&mut Self>) {
+        crate::pauses::work_now(self);
     }
 
     fn work_until_tonight(self: Pin<&mut Self>) {

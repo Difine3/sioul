@@ -1,0 +1,694 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright © 2026 Aurélien Pierre
+
+//! A task's writes, off the window's thread (docs/tasks.md, "Saving a
+//! change"). Ticking a task built the plan twice on the window's thread, and
+//! a form's save after a sync read every task, event and contact there too:
+//! the window froze, the person ticked again, and two contradictory orders
+//! went to the server (the test report of 30 November 2026).
+//!
+//! Every order (a tick, a form's save, a new task made under the UID given
+//! at once) goes into one queue, written one after the other by one worker
+//! thread: a task's own orders in their order, and two tasks ticked in a
+//! breath one after the other, so that the second reads what the first wrote
+//! (a bigger task closes with its last step) and the plans built for them
+//! never pile up. The window reads each task's state (`task_saves`):
+//!
+//! - **saving** while an order of it waits or is written;
+//! - **settling** once written, until the plan that read the write is
+//!   published (`plan_read`), so that the row and the form keep what was
+//!   asked rather than the older plan's state for the length of a re-plan,
+//!   20 seconds at most;
+//! - **failed**: the first order that failed, said with Try again and Leave
+//!   it; the task's later orders wait behind it (`held`), so that nothing is
+//!   written over a change that did not go in. Try again sends it and them in
+//!   their order; Leave it drops it alone and sends them.
+//!
+//! A tick is refused while another tick of the same task waits, is written
+//! or settles: a second click never sends a second order. A tick after a
+//! form's save is queued behind it. What waits is kept on disk at each
+//! change (`state/task-writes.json`) and sent again at the next start
+//! (`resume`); closing the window waits a few seconds for the queue
+//! (`wait_idle`).
+
+use crate::backend::{QtThread, Shared, tr};
+use cxx_qt_lib::QString;
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, VecDeque};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// One order for one task.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "order", rename_all = "lowercase")]
+pub(crate) enum Order {
+    /// Done, started, open again, dropped (`work::set_status_said`).
+    Status { status: String },
+    /// The form's fields saved over the file (`work::save_said`): its edit as JSON.
+    Save { edit: String },
+    /// A new task made under the UID given at once (`work::make_as`): its edit as JSON, and its list.
+    Make { edit: String, list: String },
+}
+
+impl Order {
+    /// Its kind, for the window: what failed, in which words.
+    fn kind(&self) -> &'static str {
+        match self {
+            Order::Status { status } if status == "completed" => "done",
+            Order::Status { .. } => "status",
+            Order::Save { .. } => "save",
+            Order::Make { .. } => "make",
+        }
+    }
+
+    fn status(&self) -> Option<&str> {
+        match self {
+            Order::Status { status } => Some(status),
+            _ => None,
+        }
+    }
+}
+
+/// What writes an order: its sentence when it says one, else its problem.
+pub(crate) type Run = Arc<dyn Fn(&str, &Order) -> Result<String, String> + Send + Sync>;
+/// Where the window is told what the lines hold (`shown`, as JSON; "" for nothing).
+pub(crate) type Tell = Arc<dyn Fn(String) + Send + Sync>;
+
+struct Job {
+    uid: String,
+    order: Order,
+    run: Run,
+    tell: Tell,
+}
+
+/// One task's state.
+#[derive(Default)]
+struct Line {
+    /// Its jobs in the queue.
+    waiting: usize,
+    /// The order being written now.
+    current: Option<Order>,
+    /// The first order that failed, and why; its later orders held behind it.
+    failed: Option<(Job, String)>,
+    held: Vec<Job>,
+    /// Written: the count of writes then (`timeline::written`) and when, until
+    /// a plan read after it is published; the status a tick wrote, shown meanwhile.
+    settling: Option<(u64, Instant)>,
+    written_status: Option<String>,
+}
+
+/// How long the window keeps what was written, at most, waiting for its plan.
+const SETTLING: Duration = Duration::from_secs(20);
+
+impl Line {
+    fn saving(&self) -> bool {
+        self.waiting > 0 || self.current.is_some()
+    }
+
+    fn settling(&self) -> bool {
+        !self.saving() && self.failed.is_none() && self.settling.is_some_and(|(_, at)| at.elapsed() < SETTLING)
+    }
+
+    fn empty(&self) -> bool {
+        !self.saving() && self.failed.is_none() && self.held.is_empty() && !self.settling()
+    }
+}
+
+#[derive(Default)]
+struct State {
+    lines: BTreeMap<String, Line>,
+    queue: VecDeque<Job>,
+    running: bool,
+    /// The window to tell when no job is at hand (a plan read, a settling's end).
+    tell: Option<Tell>,
+}
+
+static STATE: Mutex<Option<State>> = Mutex::new(None);
+
+struct Guard(MutexGuard<'static, Option<State>>);
+
+impl std::ops::Deref for Guard {
+    type Target = State;
+    fn deref(&self) -> &State {
+        self.0.as_ref().expect("made in state()")
+    }
+}
+
+impl std::ops::DerefMut for Guard {
+    fn deref_mut(&mut self) -> &mut State {
+        self.0.as_mut().expect("made in state()")
+    }
+}
+
+fn state() -> Guard {
+    let mut guard = STATE.lock().unwrap_or_else(|e| e.into_inner());
+    guard.get_or_insert_with(State::default);
+    Guard(guard)
+}
+
+/// What the window shows of one task's line.
+#[derive(Serialize, Debug, PartialEq, Eq)]
+pub(crate) struct Shown {
+    /// An order of it waits or is being written.
+    pub saving: bool,
+    /// Written, its plan not read yet: what was asked stays shown, no second tick.
+    pub settling: bool,
+    /// The first order that failed, in words; "" when none.
+    pub problem: String,
+    /// What failed: "done", "status", "save", "make"; "" when nothing did.
+    pub failed: String,
+    /// The status a tick asks or wrote ("completed"…), shown on its row at
+    /// once and until its plan is read; "" when none.
+    pub to: String,
+}
+
+fn shown_of(state: &State) -> BTreeMap<String, Shown> {
+    let mut statuses: BTreeMap<&str, &str> = BTreeMap::new();
+    for job in &state.queue {
+        if let Some(status) = job.order.status() {
+            statuses.entry(job.uid.as_str()).or_insert(status);
+        }
+    }
+    state
+        .lines
+        .iter()
+        .filter(|(_, line)| !line.empty())
+        .map(|(uid, line)| {
+            let (failed, problem) = line.failed.as_ref().map(|(job, problem)| (job.order.kind().to_string(), problem.clone())).unwrap_or_default();
+            let asked = line.current.as_ref().and_then(Order::status).or_else(|| statuses.get(uid.as_str()).copied()).or_else(|| line.held.iter().find_map(|j| j.order.status()));
+            let to = asked.map(str::to_string).or_else(|| if line.settling() { line.written_status.clone() } else { None }).unwrap_or_default();
+            (uid.clone(), Shown { saving: line.saving(), settling: line.settling(), problem, failed, to })
+        })
+        .collect()
+}
+
+/// Every task whose line holds something, by UID.
+#[cfg(test)]
+pub(crate) fn shown() -> BTreeMap<String, Shown> {
+    shown_of(&state())
+}
+
+/// What the window is told: "" when nothing at all, so that every row reads
+/// nothing in the usual case.
+fn told(state: &State) -> String {
+    let now = shown_of(state);
+    if now.is_empty() { String::new() } else { crate::backend::json(&now) }
+}
+
+/// Where what waits is kept: sent again at the next start.
+fn kept_path() -> PathBuf {
+    sioul_core::config::state_dir().join("task-writes.json")
+}
+
+#[derive(Serialize, Deserialize, Debug, PartialEq, Eq)]
+struct Kept {
+    uid: String,
+    #[serde(flatten)]
+    order: Order,
+}
+
+/// What waits, what is being written included, kept on disk in its order;
+/// the file taken away when nothing waits.
+fn keep(state: &State) {
+    let mut kept: Vec<Kept> = state.lines.iter().filter_map(|(uid, line)| line.current.clone().map(|order| Kept { uid: uid.clone(), order })).collect();
+    kept.extend(state.queue.iter().map(|job| Kept { uid: job.uid.clone(), order: job.order.clone() }));
+    for line in state.lines.values() {
+        kept.extend(line.held.iter().map(|job| Kept { uid: job.uid.clone(), order: job.order.clone() }));
+    }
+    let path = kept_path();
+    if kept.is_empty() {
+        if crate::files::exists(&path) {
+            let _ = crate::files::remove_file(&path);
+        }
+        return;
+    }
+    if let Some(parent) = path.parent() {
+        let _ = crate::files::create_dir_all(parent);
+    }
+    if let Err(e) = crate::files::write(&path, crate::backend::json(&kept)) {
+        eprintln!("task writes: what waits could not be kept on disk ({e}): it is sent while Sioul runs");
+    }
+}
+
+/// The real writer and window.
+fn real(qt: &QtThread, shared: &Arc<Shared>) -> (Run, Tell) {
+    let (qt_run, shared) = (qt.clone(), Arc::clone(shared));
+    let run: Run = Arc::new(move |uid: &str, order: &Order| match order {
+        Order::Status { status } => crate::work::set_status_said(&qt_run, &shared, uid, status),
+        Order::Save { edit } => crate::work::save_said(&qt_run, &shared, uid, edit),
+        Order::Make { edit, list } => crate::work::make_as(&qt_run, &shared, uid, edit, list),
+    });
+    let qt_tell = qt.clone();
+    let tell: Tell = Arc::new(move |saves: String| {
+        let _ = qt_tell.queue(move |mut sioul| sioul.as_mut().set_task_saves(QString::from(&saves)));
+    });
+    (run, tell)
+}
+
+/// A tick: refused while another tick of this task waits, is written or
+/// settles (a second click is not a second order); queued after the task's
+/// other orders. Returns whether it was taken.
+pub(crate) fn status(qt: &QtThread, shared: &Arc<Shared>, uid: &str, status: &str) -> bool {
+    let (run, tell) = real(qt, shared);
+    ask(uid, Order::Status { status: status.to_string() }, run, tell)
+}
+
+/// The form's fields: always taken, written after what the task's line holds.
+pub(crate) fn save(qt: &QtThread, shared: &Arc<Shared>, uid: &str, edit: &str) {
+    let (run, tell) = real(qt, shared);
+    ask(uid, Order::Save { edit: edit.to_string() }, run, tell);
+}
+
+/// A new task, its UID given now, written on its line.
+pub(crate) fn make(qt: &QtThread, shared: &Arc<Shared>, uid: &str, edit: &str, list: &str) {
+    let (run, tell) = real(qt, shared);
+    ask(uid, Order::Make { edit: edit.to_string(), list: list.to_string() }, run, tell);
+}
+
+/// What a previous run left waiting (closed, or stopped by the system,
+/// before it was written), sent now; the file taken away once read.
+pub(crate) fn resume(qt: &QtThread, shared: &Arc<Shared>) -> usize {
+    let (run, tell) = real(qt, shared);
+    resume_with(run, tell)
+}
+
+fn resume_with(run: Run, tell: Tell) -> usize {
+    let path = kept_path();
+    let Ok(text) = crate::files::read_to_string(&path) else { return 0 };
+    let kept: Vec<Kept> = serde_json::from_str(&text).unwrap_or_else(|e| {
+        eprintln!("task writes: what the last run left does not read ({e}): set aside");
+        Vec::new()
+    });
+    let _ = crate::files::remove_file(&path);
+    if !kept.is_empty() {
+        eprintln!("task writes: {} change(s) the last run did not write, sent now", kept.len());
+    }
+    let count = kept.len();
+    for job in kept {
+        push(job.uid, job.order, Arc::clone(&run), Arc::clone(&tell));
+    }
+    count
+}
+
+/// What failed on a task's line, asked again, then what waited behind it.
+pub(crate) fn retry(uid: &str) -> bool {
+    resume_line(uid, true)
+}
+
+/// What failed on a task's line, set aside (the task stays as its file says);
+/// what waited behind it goes on.
+pub(crate) fn set_aside(uid: &str) {
+    resume_line(uid, false);
+}
+
+fn resume_line(uid: &str, again: bool) -> bool {
+    let mut state = state();
+    let Some(line) = state.lines.get_mut(uid) else { return false };
+    let Some((failed, _)) = line.failed.take() else { return false };
+    let held: Vec<Job> = std::mem::take(&mut line.held);
+    let tell = Arc::clone(&failed.tell);
+    let mut jobs: Vec<Job> = if again { vec![failed] } else { Vec::new() };
+    jobs.extend(held);
+    if jobs.is_empty() {
+        state.lines.retain(|_, line| !line.empty());
+        keep(&state);
+        let text = told(&state);
+        drop(state);
+        tell(text);
+        return true;
+    }
+    for job in jobs {
+        state.lines.entry(job.uid.clone()).or_default().waiting += 1;
+        state.queue.push_back(job);
+    }
+    start(state, tell);
+    true
+}
+
+/// The plan read after `written` writes (`timeline::Stamp::written`) is
+/// published: what was written by then no longer needs holding on the rows
+/// and forms.
+pub(crate) fn plan_read(written: u64) {
+    let mut state = state();
+    let mut changed = false;
+    for line in state.lines.values_mut() {
+        if line.settling.is_some_and(|(at, _)| at <= written) {
+            line.settling = None;
+            line.written_status = None;
+            changed = true;
+        }
+    }
+    state.lines.retain(|_, line| !line.empty());
+    if changed && let Some(tell) = state.tell.clone() {
+        let text = told(&state);
+        drop(state);
+        tell(text);
+    }
+}
+
+/// Waits, `limit` at most, until nothing waits to be written (closing the
+/// window); true when nothing does. What still waits stays kept on disk.
+pub(crate) fn wait_idle(limit: Duration) -> bool {
+    let begin = Instant::now();
+    loop {
+        {
+            let state = state();
+            if state.queue.is_empty() && state.lines.values().all(|line| line.current.is_none()) {
+                return true;
+            }
+            if begin.elapsed() >= limit {
+                keep(&state);
+                eprintln!("task writes: closing while a change is being written: kept, sent at the next start");
+                return false;
+            }
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    }
+}
+
+/// An order put on the queue, the worker started when none runs.
+fn ask(uid: &str, order: Order, run: Run, tell: Tell) -> bool {
+    if order.status().is_some() {
+        let state = state();
+        let line = state.lines.get(uid);
+        let ticked = line.is_some_and(|l| l.current.as_ref().is_some_and(|o| o.status().is_some()) || l.held.iter().any(|j| j.order.status().is_some()) || (l.settling() && l.written_status.is_some()));
+        if ticked || state.queue.iter().any(|j| j.uid == uid && j.order.status().is_some()) {
+            return false;
+        }
+    }
+    push(uid.to_string(), order, run, tell);
+    true
+}
+
+fn push(uid: String, order: Order, run: Run, tell: Tell) {
+    let mut state = state();
+    let line = state.lines.entry(uid.clone()).or_default();
+    line.waiting += 1;
+    // A new tick: what an earlier one wrote no longer holds the row.
+    if order.status().is_some() {
+        line.written_status = None;
+        line.settling = None;
+    }
+    state.queue.push_back(Job { uid, order, run, tell: Arc::clone(&tell) });
+    start(state, tell);
+}
+
+/// The worker started when none runs; the window told.
+fn start(mut state: Guard, tell: Tell) {
+    state.tell = Some(Arc::clone(&tell));
+    keep(&state);
+    let text = told(&state);
+    let begin = !state.running;
+    state.running = true;
+    drop(state);
+    tell(text);
+    if begin {
+        std::thread::spawn(work);
+    }
+}
+
+/// The worker: every order, one after the other, until the queue is empty.
+fn work() {
+    loop {
+        let job = {
+            let mut state = state();
+            let Some(job) = state.queue.pop_front() else {
+                state.running = false;
+                return;
+            };
+            let line = state.lines.entry(job.uid.clone()).or_default();
+            line.waiting = line.waiting.saturating_sub(1);
+            // Behind an order that failed: held, written once it is tried again or left.
+            if line.failed.is_some() {
+                line.held.push(job);
+                keep(&state);
+                continue;
+            }
+            line.current = Some(job.order.clone());
+            job
+        };
+        // A panic on bad data is a failure said, never a queue that waits for ever.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| (job.run)(&job.uid, &job.order))).unwrap_or_else(|_| Err(tr().text("task-save-failed-unknown", None)));
+        let written = sioul_core::timeline::written();
+        let tell = Arc::clone(&job.tell);
+        let mut state = state();
+        let line = state.lines.entry(job.uid.clone()).or_default();
+        line.current = None;
+        match result {
+            Ok(_) => {
+                line.settling = Some((written, Instant::now()));
+                if let Some(status) = job.order.status() {
+                    line.written_status = Some(status.to_string());
+                }
+                // Its plan may never come (nothing changed it): the row let go after a while.
+                let uid = job.uid.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(SETTLING + Duration::from_millis(50));
+                    settle_late(&uid);
+                });
+            }
+            Err(problem) => line.failed = Some((job, problem)),
+        }
+        state.lines.retain(|_, line| !line.empty());
+        keep(&state);
+        let text = told(&state);
+        drop(state);
+        tell(text);
+    }
+}
+
+/// A settling past its time: the line let go, the window told.
+fn settle_late(uid: &str) {
+    let mut state = state();
+    if state.lines.get(uid).is_some_and(Line::empty) {
+        state.lines.remove(uid);
+        if let Some(tell) = state.tell.clone() {
+            let text = told(&state);
+            drop(state);
+            tell(text);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    /// The window, stood in for: what it was told, in order.
+    fn window() -> (Arc<Mutex<Vec<String>>>, Tell) {
+        let told = Arc::new(Mutex::new(Vec::new()));
+        let into = Arc::clone(&told);
+        (told, Arc::new(move |saves: String| into.lock().unwrap().push(saves)))
+    }
+
+    /// Waits until nothing of this task waits or is being written.
+    fn settled(uid: &str) {
+        let begin = Instant::now();
+        loop {
+            let busy = {
+                let state = state();
+                state.lines.get(uid).is_some_and(Line::saving) || state.queue.iter().any(|j| j.uid == uid)
+            };
+            if !busy {
+                return;
+            }
+            assert!(begin.elapsed() < Duration::from_secs(60), "the queue never ended");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    fn status(status: &str) -> Order {
+        Order::Status { status: status.into() }
+    }
+
+    fn save(edit: &str) -> Order {
+        Order::Save { edit: edit.into() }
+    }
+
+    /// A test's line let go, its plan read (never another test's, run beside it).
+    fn forget(uid: &str) {
+        state().lines.remove(uid);
+    }
+
+    /// A slow server, the window's thread free: a tick returns at once while
+    /// its write takes long; a second tick meanwhile is not taken; written,
+    /// the row keeps the tick (settling, no second tick) until its plan is
+    /// read (review F1). A failing write is said, and Try again sends it once more.
+    #[test]
+    fn a_tick_runs_apart_and_a_second_one_is_not_taken() {
+        sioul_core::config::stand_ins_only();
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let fails = Arc::new(AtomicUsize::new(0));
+        let (log, fail) = (Arc::clone(&written), Arc::clone(&fails));
+        let slow: Run = Arc::new(move |uid: &str, order: &Order| {
+            std::thread::sleep(Duration::from_millis(400));
+            log.lock().unwrap().push(format!("{uid} {order:?}"));
+            if fail.load(Ordering::SeqCst) > 0 {
+                fail.fetch_sub(1, Ordering::SeqCst);
+                return Err("The server did not answer.".into());
+            }
+            Ok(String::new())
+        });
+        let (told, tell) = window();
+        let uid = "tick-apart";
+        let begin = Instant::now();
+        assert!(ask(uid, status("completed"), Arc::clone(&slow), Arc::clone(&tell)), "the first tick is taken");
+        assert!(begin.elapsed() < Duration::from_millis(200), "the window's thread waited for the write: {:?}", begin.elapsed());
+        assert!(shown()[uid].saving, "saving, said");
+        assert_eq!(shown()[uid].to, "completed", "the row shows the tick at once");
+        assert!(told.lock().unwrap().last().is_some_and(|t| t.contains(uid) && t.contains("\"saving\":true")), "the window told");
+        assert!(!ask(uid, status("needs-action"), Arc::clone(&slow), Arc::clone(&tell)), "a second tick while the first is written is not taken");
+        settled(uid);
+        assert_eq!(*written.lock().unwrap(), vec![format!("{uid} {:?}", status("completed"))], "one order reached the server");
+        // Written, its plan not read yet: still shown done, no second tick.
+        let after = &shown()[uid];
+        assert_eq!((after.saving, after.settling, after.to.as_str()), (false, true, "completed"));
+        assert!(!ask(uid, status("completed"), Arc::clone(&slow), Arc::clone(&tell)), "no second tick while its plan is made");
+        plan_read(sioul_core::timeline::written());
+        assert!(!shown().contains_key(uid), "the plan read: nothing held");
+
+        // A failing server: said on the task, then asked again.
+        fails.store(1, Ordering::SeqCst);
+        assert!(ask(uid, status("needs-action"), Arc::clone(&slow), Arc::clone(&tell)));
+        settled(uid);
+        let said = &shown()[uid];
+        assert_eq!((said.saving, said.failed.as_str(), said.problem.as_str()), (false, "status", "The server did not answer."));
+        assert!(retry(uid), "Try again");
+        settled(uid);
+        assert!(shown().get(uid).is_none_or(|s| s.problem.is_empty()), "tried again and written: nothing failed");
+        assert_eq!(written.lock().unwrap().len(), 3, "each order once: {:?}", written.lock().unwrap());
+        forget(uid);
+    }
+
+    /// A tick asked while a form's save of the same task is written is queued
+    /// behind it, never refused (review F2); saves are all taken, in order.
+    #[test]
+    fn a_tick_after_a_save_is_queued_behind_it() {
+        sioul_core::config::stand_ins_only();
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&written);
+        let slow: Run = Arc::new(move |_: &str, order: &Order| {
+            std::thread::sleep(Duration::from_millis(50));
+            log.lock().unwrap().push(format!("{order:?}"));
+            Ok(String::new())
+        });
+        let (_, tell) = window();
+        let uid = "saves-then-tick";
+        for n in 0..3 {
+            assert!(ask(uid, save(&n.to_string()), Arc::clone(&slow), Arc::clone(&tell)));
+        }
+        assert!(ask(uid, status("completed"), Arc::clone(&slow), Arc::clone(&tell)), "a tick after the form's saves is taken");
+        settled(uid);
+        let expected: Vec<String> = ["0", "1", "2"].iter().map(|n| format!("{:?}", save(n))).chain(std::iter::once(format!("{:?}", status("completed")))).collect();
+        assert_eq!(*written.lock().unwrap(), expected);
+        forget(uid);
+    }
+
+    /// Two tasks ticked in a breath are written one after the other, never at
+    /// once (review F3: the second reads what the first wrote).
+    #[test]
+    fn two_tasks_are_written_one_after_the_other() {
+        sioul_core::config::stand_ins_only();
+        let spans = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&spans);
+        let slow: Run = Arc::new(move |uid: &str, _: &Order| {
+            let begin = Instant::now();
+            std::thread::sleep(Duration::from_millis(150));
+            log.lock().unwrap().push((uid.to_string(), begin, Instant::now()));
+            Ok(String::new())
+        });
+        let (_, tell) = window();
+        assert!(ask("step-one", status("completed"), Arc::clone(&slow), Arc::clone(&tell)));
+        assert!(ask("step-two", status("completed"), Arc::clone(&slow), Arc::clone(&tell)));
+        settled("step-one");
+        settled("step-two");
+        let spans = spans.lock().unwrap();
+        let one = spans.iter().find(|s| s.0 == "step-one").unwrap();
+        let two = spans.iter().find(|s| s.0 == "step-two").unwrap();
+        assert!(two.1 >= one.2, "the second began after the first ended");
+        drop(spans);
+        forget("step-one");
+        forget("step-two");
+    }
+
+    /// A failure holds the task's later orders (review m1): nothing is written
+    /// over it; Leave it drops it alone and sends the rest in order.
+    #[test]
+    fn a_failure_holds_what_comes_after_it() {
+        sioul_core::config::stand_ins_only();
+        let written = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&written);
+        let refusing: Run = Arc::new(move |_: &str, order: &Order| {
+            std::thread::sleep(Duration::from_millis(30));
+            if *order == save("date") {
+                return Err("Refused.".into());
+            }
+            log.lock().unwrap().push(format!("{order:?}"));
+            Ok(String::new())
+        });
+        let (_, tell) = window();
+        let uid = "held-behind";
+        for edit in ["date", "title", "notes"] {
+            ask(uid, save(edit), Arc::clone(&refusing), Arc::clone(&tell));
+        }
+        settled(uid);
+        assert!(written.lock().unwrap().is_empty(), "nothing written over the change that failed: {:?}", written.lock().unwrap());
+        assert_eq!(shown()[uid].failed, "save");
+        set_aside(uid);
+        settled(uid);
+        assert_eq!(*written.lock().unwrap(), vec![format!("{:?}", save("title")), format!("{:?}", save("notes"))]);
+        forget(uid);
+    }
+
+    /// What waits is kept on disk at each change and sent at the next start;
+    /// closing waits a little for the queue, never for ever (review F5).
+    #[test]
+    fn what_waits_is_kept_and_sent_at_the_next_start() {
+        sioul_core::config::stand_ins_only();
+        let gate = Arc::new(Mutex::new(()));
+        let held = gate.lock().unwrap();
+        let wait = Arc::clone(&gate);
+        let blocked: Run = Arc::new(move |_: &str, _: &Order| {
+            let _open = wait.lock();
+            Ok(String::new())
+        });
+        let (_, tell) = window();
+        let uid = "kept-at-close";
+        ask(uid, save("first"), Arc::clone(&blocked), Arc::clone(&tell));
+        ask(uid, status("completed"), Arc::clone(&blocked), Arc::clone(&tell));
+        assert!(!wait_idle(Duration::from_millis(100)), "still writing: closing does not wait for ever");
+        let kept: Vec<Kept> = serde_json::from_str(&crate::files::read_to_string(kept_path()).unwrap()).unwrap();
+        let mine: Vec<&Order> = kept.iter().filter(|k| k.uid == uid).map(|k| &k.order).collect();
+        assert_eq!(mine, vec![&save("first"), &status("completed")], "kept on disk, in order");
+        drop(held);
+        assert!(wait_idle(Duration::from_secs(30)), "the queue empties once the writer answers");
+        // The next start finds what a run left: sent, and no longer kept.
+        let sent = Arc::new(Mutex::new(Vec::new()));
+        let log = Arc::clone(&sent);
+        let recording: Run = Arc::new(move |uid: &str, order: &Order| {
+            log.lock().unwrap().push((uid.to_string(), order.clone()));
+            Ok(String::new())
+        });
+        crate::files::write(kept_path(), crate::backend::json(&vec![Kept { uid: uid.into(), order: save("again") }])).unwrap();
+        assert_eq!(resume_with(recording, tell), 1);
+        settled(uid);
+        assert!(sent.lock().unwrap().contains(&(uid.to_string(), save("again"))));
+        assert!(!crate::files::read_to_string(kept_path()).unwrap_or_default().contains("again"), "sent: no longer kept");
+        forget(uid);
+    }
+
+    /// A panic while writing is a failure said, never a queue that waits for ever.
+    #[test]
+    fn a_panic_is_a_failure_said() {
+        sioul_core::config::stand_ins_only();
+        let broken: Run = Arc::new(|_: &str, _: &Order| panic!("bad data"));
+        let (_, tell) = window();
+        let uid = "panics";
+        assert!(ask(uid, save("{}"), broken, tell));
+        settled(uid);
+        assert_eq!(shown()[uid].failed, "save");
+        set_aside(uid);
+    }
+}

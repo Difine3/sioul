@@ -5,8 +5,11 @@
 // its account, its name, whether it holds events, tasks or both, its colour,
 // whose it is (WhoseFields.qml, the control of each agenda's line), what it
 // is for and when a personal one reaches you. Used by Agenda ⚙ ▸ Your agendas
-// ("New agenda…") and by Settings ▸ Extensions, when an extension's agenda
-// gets a new calendar (its account and its name proposed, events only). Made
+// ("New agenda…"), by Settings ▸ Extensions, when an extension's agenda
+// gets a new calendar (its account and its name proposed, events only), and
+// by the Tasks page ("New task list…", tasks only: `tasksOnly`; a Google
+// account makes it in Google Tasks). Never on this device by itself: the
+// place is chosen in the form (decided 27 November 2026). Made
 // here and on its server by the next sync (`servers::make`, which writes the
 // role's fields, `agendas::set_field`); a person chosen in the list is
 // written as the line writes it (`setAgendaPerson`). `made` gives its place.
@@ -28,6 +31,10 @@ ColumnLayout {
     property var persons: ({})
     // For an extension's agenda: events alone, its tasks not offered.
     property bool eventsOnly: false
+    // A list of tasks alone (the Tasks page): events not offered.
+    property bool tasksOnly: false
+    // Cancel offered (a form shown in place of nothing, the Tasks page's first list: none).
+    property bool offersCancel: true
     property string problem: ""
     property string colour: form.colours[0]
     // Whose it is, until Make: the role, the person chosen, a shared one's name.
@@ -45,8 +52,8 @@ ColumnLayout {
     function begin(account, name) {
         accountChoice.currentIndex = Math.max(0, form.accounts.findIndex(a => a.id === account))
         newName.text = name || ""
-        newEvents.checked = true
-        newTasks.checked = false
+        newEvents.checked = !form.tasksOnly
+        newTasks.checked = form.tasksOnly
         form.colour = form.colours[0]
         form.whose = "yours"
         form.personId = ""
@@ -66,7 +73,7 @@ ColumnLayout {
     function make() {
         const areas = [[newWork, "work"], [newAdmin, "admin"], [newLeisure, "leisure"]].filter(p => p[0].checked).map(p => p[1]).join("+")
         const named = form.whose !== "yours" && form.personId === ""
-        const answer = JSON.parse(form.sioul.newAgenda(JSON.stringify({ account: form.account.id, name: newName.text.trim(), colour: form.colour, events: form.eventsOnly || newEvents.checked, tasks: !form.eventsOnly && newTasks.enabled && newTasks.checked, whose: form.whose, person: named ? form.name : "", area: areas, reaches: newWork.checked || newReaches.currentIndex === 0 ? "" : newReaches.choices[newReaches.currentIndex] })) || "{}")
+        const answer = JSON.parse(form.sioul.newAgenda(JSON.stringify({ account: form.account.id, name: newName.text.trim(), colour: form.colour, events: !form.tasksOnly && (form.eventsOnly || newEvents.checked), tasks: !form.eventsOnly && (form.tasksOnly || (newTasks.enabled && newTasks.checked)), whose: form.whose, person: named ? form.name : "", area: areas, reaches: newWork.checked || newReaches.currentIndex === 0 ? "" : newReaches.choices[newReaches.currentIndex] })) || "{}")
         form.problem = answer.problem || ""
         if (form.problem !== "")
             return
@@ -102,7 +109,7 @@ ColumnLayout {
         Accessible.name: placeholderText
     }
     Flow {
-        visible: !form.eventsOnly
+        visible: !form.eventsOnly && !form.tasksOnly
         Layout.fillWidth: true
         spacing: form.theme.gap
 
@@ -222,6 +229,7 @@ ColumnLayout {
 
         Button {
             objectName: "agendaNewKeep"
+            visible: form.offersCancel
             text: form.sioul.text("ui-cancel")
             onClicked: form.kept()
         }
@@ -229,7 +237,7 @@ ColumnLayout {
             objectName: "agendaNewMake"
             highlighted: true
             enabled: newName.text.trim() !== "" && form.account !== null
-            text: form.sioul.text("agenda-new-make")
+            text: form.sioul.text(form.tasksOnly ? "task-make-list" : "agenda-new-make")
             onClicked: form.make()
         }
     }

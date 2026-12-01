@@ -1,5 +1,5 @@
 ---
-description: Les heures dans Sioul – heures de travail et heures pour vos démarches, réglées à l’avance ; les loisirs tout le reste du temps ; les repas et le sommeil réglés à côté ; chaque adresse, site, budget et tâche y est rattaché ; à quoi sert chacun de vos appareils, et ce qui y arrive quand ; le calme, « Joignable », « Ne pas déranger » et « Travailler jusqu’à ce soir ».
+description: Les heures dans Sioul – heures de travail et heures pour vos démarches, réglées à l’avance ; les loisirs tout le reste du temps ; les repas et le sommeil réglés à côté ; chaque adresse, site, budget et tâche y est rattaché ; à quoi sert chacun de vos appareils, et ce qui y arrive quand ; le calme, « Travailler maintenant », « Joignable », « Ne pas déranger » et « Travailler jusqu’à ce soir ».
 ---
 
 # Les heures : travail, démarches, loisirs, repas, sommeil {#hours-work-your-admin-leisure-meals-sleep}
@@ -33,7 +33,7 @@ Le moment présent est toujours l’un de ces cinq :
 
 | Moment | Ce que c’est | Où il se règle |
 |---|---|---|
-| **Travail** | vos heures de travail, et le travail que vous demandez en dehors (**Travailler encore une demi-heure** et les autres, **Travailler jusqu’à ce soir**) | [Paramètres ▸ Heures](settings.md#hours) |
+| **Travail** | vos heures de travail, et le travail que vous demandez en dehors (**Travailler maintenant**, **Travailler encore une demi-heure** et les autres, **Travailler jusqu’à ce soir**) | [Paramètres ▸ Heures](settings.md#hours) |
 | **Démarches** | vos heures pour vos démarches | [Paramètres ▸ Heures](settings.md#hours) |
 | **Repas** | chaque repas, de sa préparation à sa fin | [Paramètres ▸ Heures](settings.md#hours), [Repas, repos et sommeil](health.md#meals-rest-and-sleep) |
 | **Sommeil** | la nuit, du moment de se détendre au réveil ; chaque sieste, avec ses minutes pour revenir | [Paramètres ▸ Heures](settings.md#hours), [Repas, repos et sommeil](health.md#meals-rest-and-sleep) |
@@ -160,7 +160,7 @@ Une phrase dans la ligne d’état dit jusqu’à quand : « Le travail revi
 
 **Clore est proposé, jamais imposé.** Une fois vos dernières heures du jour finies, la ligne d’état propose **Travail fini pour aujourd’hui** ([Tâches](tasks.md#the-end-of-the-day)) ; le soir, **Journée finie, avant de dormir** ([Santé](health.md#before-sleep)). Sur un petit écran, la proposition prend la place de la phrase tant qu’elle est là. Rien pendant le sommeil.
 
-**Le chemin du retour n’est jamais suggéré.** Il est là si vous en avez besoin : la phrase de la ligne d’état ouvre un menu, avec **Travailler encore une demi-heure**, une heure, deux heures, quatre heures ; **Revenir aux heures habituelles** ; ou, le jour où vous l’avez close, **Reprendre le plan du jour**. Pendant un repas ou le sommeil, la phrase n’ouvre pas de menu : ils passent d’abord.
+**Le chemin du retour n’est jamais suggéré.** Il est là si vous en avez besoin : la phrase de la ligne d’état ouvre un menu, avec **Travailler encore une demi-heure**, une heure, deux heures, quatre heures ; **Revenir aux heures habituelles** ; ou, le jour où vous l’avez close, **Reprendre le plan du jour**. Pendant un repas ou le sommeil, la phrase n’ouvre pas de menu : ils passent d’abord. **Travailler maintenant**, à côté, est la seule pression qui marche à toute heure sauf pendant le sommeil ([plus bas](#work-now)).
 
 ## Le sommeil {#sleep}
 
@@ -171,13 +171,15 @@ Du moment de se détendre au réveil, et pendant une sieste, rien ne dérange 
 - **les prises viennent quand même** : c’est vous qui avez réglé leurs heures, et une prise à 05:00 est faite pour vous réveiller. Pour qu’elles restent silencieuses pendant le sommeil, choisissez **Prises au réveil** sous **Ce que vous avez réglé ou demandé**, dans Paramètres ▸ Ce qui vous joint ▸ [Les avis de Sioul](notifications.md#doses) : elles viennent au réveil. Sioul ne fait jamais taire une prise sans ce choix ;
 - si vous ouvrez Sioul, le Porche montre ce que vos listes laissent passer à ce moment, rien sur l’argent ni sur les lettres papier ; un courriel sur un projet vient parmi les personnes que vous connaissez ;
 - chaque adresse se replie sur la page Courriels ; seuls les sites de loisirs sont listés ;
-- Tâches ▸ Maintenant attend derrière une phrase et **Montrer quand même** ; une idée peut encore être notée pour plus tard dans la ligne sous les onglets ; les autres onglets montrent tout. Projets et Temps montrent ceux des loisirs, tout le reste à une case près.
+- Tâches ▸ Maintenant attend derrière une phrase et **Montrer quand même** ; les autres onglets montrent tout. Projets et Temps montrent ceux des loisirs, tout le reste à une case près.
 
 Sans nuit réglée dans Paramètres ▸ Heures, les nuits sont des loisirs et rien n’éloigne les notifications : le Porche la demande dans une carte, **Régler ma nuit** ou **Laisser ainsi**.
 
-## Joignable, et travailler jusqu’à ce soir {#work-now}
+## Travailler maintenant, Joignable, et travailler jusqu’à ce soir {#work-now}
 
-**Travailler maintenant** n’existe plus depuis la version 0.0.7, et ses deux rôles se séparent.
+**Travailler maintenant** est une pression, toujours à portée, sur un ordinateur comme sur un téléphone : dans la ligne d’état, pendant un repas, le temps libre, les loisirs ou les heures de vos démarches, et dans Tâches ▸ Maintenant. Les tâches de travail se montrent tout de suite, comme pendant vos heures de travail, par-dessus le repas ou le temps libre. Cela s’arrête de soi-même quand finit le moment où vous l’avez pressé (la fin du repas, du temps libre, de la soirée quand la nuit ou le repas suivant commence), à minuit au plus tard, ou plus tôt avec **Revenir aux heures habituelles** dans le menu de la ligne d’état. Pressé pendant le temps libre, il termine d’abord le temps libre, comme le retour ; presser Temps libre, une pause ou **Travail fini pour aujourd’hui** l’arrête. Vos heures ne sont jamais changées. Le sommeil passe d’abord : ce n’est pas proposé pendant que vous dormez, ni pendant une pause. Cela voyage vers vos autres appareils comme le reste du moment ; un Sioul plus ancien le lit aussi comme du travail, après les repas et le temps libre.
+
+Vous joindre est une autre affaire :
 
 <figure markdown="span">
   [![Le Porche pendant que vous êtes joignable : dans la barre de titre, le bouton de ce qui vous joint dit « Joignable jusqu’à 15:50. » dans la couleur d’accent ; le Porche ouvert, Montrer tous les courriels maintenant sous sa première ligne, puis ce qui est arrivé.](../assets/screens/fr/reachable.png){ loading=lazy }](../assets/screens/fr/reachable.png "Ouvrir l’image en grand")
@@ -187,7 +189,7 @@ Sans nuit réglée dans Paramètres ▸ Heures, les nuits sont des loisirs et ri
 - **Pour tout voir et tout entendre un moment**, choisissez **Joignable** dans la carte Ce qui vous joint maintenant, derrière le bouton de la ligne d’état ([Ce qui vous joint](notifications.md#reachable)), ou dans le menu de ce bouton (un clic droit, ou un appui long) : pendant une demi-heure, une heure ou deux heures, jusqu’à la fin des heures où vous êtes, jusqu’à ce soir, ou jusqu’à ce que vous l’arrêtiez ; quel que soit votre choix, au plus tard au début de la nuit (choisi la nuit, jusqu’à votre réveil), et le menu le dit quand une durée y arrive. Tant qu’il dure, sur chacun de vos appareils qui a cette version de Sioul, tous ceux qui écrivent et ne sont pas bloqués, et les personnes que vous connaissez qui appellent, vous joignent tout de suite (une conversation que vous avez réglée sur jamais reste retenue) ; le Porche s’ouvre avec toutes ses voies et toutes vos adresses, annonce les nouveaux courriels et les relève chaque minute ; ce que retient votre téléphone revient dès le choix. Ni un moment indisponible, ni la nuit, ni le temps libre ne mettent « Ne pas déranger » pendant ce temps. Les numéros que personne ne connaît restent au filtrage des appels ([Les appels](calls.md#the-call-screening)). **Comme d’habitude**, dans la carte ou le menu, y met fin, et une pause aussi ; il n’est pas proposé pendant une pause.
 - **Pour montrer le travail en dehors de vos heures**, le menu de la ligne d’état garde **Travailler encore une demi-heure** à **Travailler encore quatre heures**, et ajoute **Travailler jusqu’à ce soir**.
 
-Plus rien ne prend fin quand Sioul démarre ou se ferme : chacun a sa propre fin. Un « Travailler maintenant » réglé par un Sioul plus ancien sur un autre appareil se lit comme du travail jusqu’à sa fin.
+Plus rien ne prend fin quand Sioul démarre ou se ferme : chacun a sa propre fin.
 
 ## Quand aucune heure n’est réglée {#when-no-hours-are-set}
 

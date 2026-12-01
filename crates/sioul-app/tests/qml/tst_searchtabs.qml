@@ -145,7 +145,6 @@ Item {
         function forgetNewTasks() {}
         function showTasksAnyway(on) {}
         function showTasks(by, done, query, project) {}
-        function listAccounts() { return "[]" }
         function foldTask(uid, open) {}
         function setTaskStatus(uid, status) { return "" }
         function focusStart(uid, minutes) {}
@@ -330,15 +329,14 @@ Item {
             return root.all(root.named(search, "thingsFound").contentItem, c => c.objectName === "thingRow").map(r => r.modelData.uid).sort()
         }
 
-        // In Tasks ▸ Search the page's project, type and category, and the line that adds a
-        // task, are not shown and take no room: the words' field comes right under the row of
-        // Routines, Agendas and ⚙. Back on List, they show again as they were, untouched by
+        // In Tasks ▸ Search the page's project, type and category are not shown and take no
+        // room: the words' field comes right under the row of New task, Routines, Agendas and ⚙. Back on List, they show again as they were, untouched by
         // what was changed in Search; the search started on them.
         function test_tasks_search_has_one_set_of_filters() {
             const page = tasksPage()
             page.mode = "list"
             tryVerify(() => page.projectFilter === "home", 2000, "the page's project")
-            const own = ["taskProjectFilter", "taskKindFilter", "taskCategoryFilter", "taskCaptureLine"]
+            const own = ["taskProjectFilter", "taskKindFilter", "taskCategoryFilter"]
             for (const name of own)
                 verify(root.seen(root.named(page, name)), name + " shown in List")
             compare(root.named(page, "taskKindFilter").currentText, "Call")

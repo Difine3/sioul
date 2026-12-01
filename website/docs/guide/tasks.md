@@ -9,7 +9,7 @@ description: Tasks in Sioul - one next step with its reason, tasks that wait for
 A plan written as a list is a wall: every line is there at once, and the next step has to be found again each time. Sioul turns the plan into tasks that wait for each other, and shows the one step to take now, with the reason. It lays out your day by itself, around your events, your meals and your rest, in the hours you keep for each kind of work, and nothing is ever overdue. You say how the day is, clear, haze or fog, and a hard day holds less. Your tasks are standard tasks on your own calendar server, which your phone and your other programs see.
 
 <figure markdown="span">
-  [![The Tasks page on "Now". At the top, the tabs Now, The day, List, Board, Gantt and Search; under them, Routines, three choices (every project, all kinds, any category), Agendas and ⚙; then the field for a task in one line with New task, and "How is today?" with Clear, Haze and Fog. In the middle, a line saying how long the steps until Monday take and how much room there is, then one card, "The next step": its title, the project it is part of, why it comes now, about how long it takes and where you stopped, with Start, Done, Not now, Details and What makes it hard?. Below, "After that" and the following step, about how long it takes and what it waits for; then "Other choices" and "Done this week", folded.](../assets/screens/tasks-now.png){ loading=lazy }](../assets/screens/tasks-now.png "Open the picture at full size")
+  [![The Tasks page on "Now". At the top, the tabs Now, The day, List, Board, Gantt and Search; under them, New task, New task list, Routines, three choices (every project, all kinds, any category), Agendas and ⚙; then "How is today?" with Clear, Haze and Fog. In the middle, a line saying how long the steps until Monday take and how much room there is, then one card, "The next step": its title, the project it is part of, why it comes now, about how long it takes and where you stopped, with Start, Done, Not now, Details and What makes it hard?. Below, "After that" and the following step, about how long it takes and what it waits for; then "Other choices" and "Done this week", folded.](../assets/screens/tasks-now.png){ loading=lazy }](../assets/screens/tasks-now.png "Open the picture at full size")
   <figcaption>Now: one step, why it comes now, and the one after it.</figcaption>
 </figure>
 
@@ -41,18 +41,28 @@ Finishing says what it changed, once, in the status line: "Done. This frees: Sen
 
 ## A new task {#a-new-task}
 
-**New task**, beside the line at the top of the page, opens a new task's whole form on the right (on a small screen, it takes the page), its title first. **New ▾ ▸ A task** does the same from anywhere, and so does **Add ▾ ▸ A task** on a message, an event, a note, a contact or a project, its title and its tie already given.
+**New task**, first in the page's head, opens a new task's whole form on the right (on a small screen, it takes the page). **New ▾ ▸ A task** does the same from anywhere, and so does **Add ▾ ▸ A task** on a message, an event, a note, a contact or a project, its title and its tie already given.
 
-- Every field is there at once: the list, the dates, how long it takes, what it waits for, the time before and after, what it costs and what it gives back, the notes.
+- **Its list and what it is for come first**, above its title. The list decides who can see the task, since a list can be shared with colleagues or family: it is chosen before anything is written. What it is **For** (work, your admin, leisure: see [Hours](hours.md)) is ticked in advance, and a short line says so: your hours choose, within what the list is for. A list for work and your admin, in your working hours, gives work; a personal list in the evening gives leisure; a list for nothing the hours are for gives its own (a work list in the evening: work). Choosing another list ticks them again, until you tick a box yourself. A task made from a project, or with tags, that already say what it is for (a client's project: work) is not ticked over them: it follows them, and the line says so. The boxes work at once, before the task is made. With no list and no hours yet, nothing is ticked, and the task follows its tags.
+- In the Tasks ⚙, **New tasks go into** sets the list the form starts on (new tasks from AI agents go there too), and **What a new task is for** chooses between *As the hours say, within its list* and *As its list says*, the list's whole domain whatever the hour.
+- Every other field is there at once: the dates, how long it takes, what it waits for, the time before and after, what it costs and what it gives back, the notes.
 - The task is made as soon as it has a title: press Enter, or go on to another field. From then on, each field is kept as you change it, as for any task.
 - Closing the form keeps what you typed: with a title, the task is made; without one, nothing is. A task made by mistake is deleted like any other, with **Undo**.
 
-## Making a task in one line {#making-a-task-in-one-line}
+**New task list…**, the button beside **New task**, makes a list for tasks where you choose: on one of your servers, or on this device only. It is the form that makes an agenda in Agenda ⚙ ▸ **Your agendas**, for tasks alone: its place, its name, its colour, whose it is and what it is for. Sioul never makes a list on this device by itself. With no list yet, the page shows the same form in its place.
 
-The line at the top of the page takes a task in one sentence, from anywhere on the page:
+A list made or removed on its server, or in another app, appears or goes while Sioul runs, without restarting it: at each sync, and as soon as you open Tasks or the Agenda (at most once every five minutes).
+
+## Saving a change {#saving-a-change}
+
+The circle before a task marks it done: its tip and screen readers say **Mark as done**, and a faint ✓ shows in it as you point at it. The window never waits for the write. The row shows the task done at once, and says **Saving…** until it is written here, then sent to its server. A second click meanwhile sends nothing, so two opposite orders never reach the server. Once written, the row keeps it until the views have read it, so nothing flickers back. When a change cannot be written, the row and the task's card say why, calmly, with **Try again** and **Leave it**; the task's later changes wait behind it, so nothing is written over it. A new task whose list is gone meanwhile (removed on its server or in another app) is never put in another list: **Back to the form** gives its form again to choose one. A change still waiting when Sioul closes is written at the next start. The same holds for every field of a task's form, the date asked among them: each change is written in its turn, apart from the window, and a date asked that would come before the start is said at once, nothing written.
+
+## A step in one line {#making-a-task-in-one-line}
+
+In a task's form, the line under its steps ("A step, in one line") takes a step in one sentence; it goes into the task's own list, with its project:
 
 ```
-Call the tax office tomorrow ~15m #taxes {30/10}
+Call the tax office tomorrow ~15m {30/10}
 ```
 
 At the end of the line, in English or French:
@@ -65,9 +75,9 @@ At the end of the line, in English or French:
 | `{30/10}` | the date asked, from outside: a deadline |
 | `@call`, `@write`, `@online`, `@out`, `@read`, `@think`, `@make` | its kind |
 
-What Sioul understood shows as small labels before you press Enter. A first word that says it plainly also gives the kind: "Call…" is a call. "Ask…" says nothing, since it could be a call or a message. Enter makes the task and opens it on the right.
+What Sioul understood shows as small labels before you press Enter. A first word that says it plainly also gives the kind: "Call…" is a call. "Ask…" says nothing, since it could be a call or a message.
 
-Tasks live in a task list, on your calendar server or on this device only. The first time, **Make the list** makes one in a click.
+A task of its own is made in its form, never in one line: a line would leave its list and what it is for unsaid.
 
 ## Nothing is overdue {#nothing-is-overdue}
 
@@ -157,7 +167,7 @@ Three choices under the tabs, **Every project**, **All kinds** and **Any categor
 
 **Your hours shape Now alone.** The day, List, Board, Gantt and Search show every task, work, admin and leisure, whatever the hour: a work task is there in the evening too, and The day shows today's steps of all of them. Now stays calm and shows what the hour is for.
 
-**Agendas**, beside them, is the agenda's own filter, its task lists here ([Agenda](agenda.md#several-agendas)). On Now, a list it leaves out, a work list in the evening or one you unticked, keeps its tasks out, the plan whole. On List, Board, Gantt and Search, only what you said leaves a list out: one you unticked there or keep hidden; the hours never do. What you tick holds until your working hours change. A list you only read stays as it is: its tasks open for reading.
+**Agendas**, beside them, is the agenda's own filter, its task lists here ([Agenda](agenda.md#several-agendas)). On Now, a list it leaves out, a work list in the evening or one you unticked, keeps its tasks out, the plan whole. On List, Board, Gantt and Search, only what you said leaves a list out, as on the Agenda's Day, Week and Month: one you unticked there or keep hidden, or every list outside a set you chose; the hours never do. What you tick holds until your working hours change. A list you only read stays as it is: its tasks open for reading.
 
 ## Search, and changing several at once {#search}
 
@@ -191,7 +201,7 @@ A task opens in its card on the right, beside the list (on a small screen, it ta
 
 - **its tags**, each with × to take it off, and one more typed, or chosen among those in use ("+ tag");
 - **its steps**, and one more in a line ("A step, in one line"), which goes after the others. Their order is yours: each step has a handle ⠿; drag a step with a mouse to another place, or use its menu (right click, or a long press on a touch screen), **Move up** and **Move down**; on the keyboard, Alt+↑ and Alt+↓. The same menu offers **Break this step down** (the step opened, to give it steps of its own), **Make it a task of its own**, and **Fold into the list**, which makes the step an item of the task's list to tick (a step with more than words and a tick, such as a length or a wait, says what it would lose first); **a step of…**: the task it is part of, found by its title ("A step of… (a task's title)"); it moves into that task's list with its own steps, after the steps there. A step shows "A step of …" instead, with × to make it a task of its own again. A task's menu in the lists offers **Make it a step of…** too, and, for a step, **Make it a task of its own**. Each change says so in the status line, with **Undo**; **what it waits for** ("Waits for…": another task, found by its title), and, for the next wait you add, **Then wait**: a gap in days, weeks or months after the other is done ("the answer comes within two weeks", "two months' silence is a refusal"; 0, none), months counted on the calendar (from 31 December, two months end on the last day of February);
-- under **More**: **Can start from**, **Date asked** with its hour ([A date asked and its hour](#a-date-asked-and-its-hour)), **Takes about**, **Before** and **After** (the time to get ready, get there and come back: kept free around it in your plan, never counted as a pause; the day never cuts such a task in parts), what it costs and what it gives back, **Project**, **Billed** ([Time](time.md)), **What it takes**, **Kind**, **For** (work, your admin, leisure: see [Hours](hours.md)), **Needs an open office** (and its office's own hours, when they are not the usual ones), **Comes back** (repeating), **List**, and **Notes, in Markdown**, with **Add a list to tick** under them. Another **List** moves the task there; when that list would not keep everything (Google Tasks keeps less), Sioul says what, and asks first.
+- under **More**: **Can start from**, **Date asked** with its hour ([A date asked and its hour](#a-date-asked-and-its-hour)), **Takes about**, **Before** and **After** (the time to get ready, get there and come back: kept free around it in your plan, never counted as a pause; the day never cuts such a task in parts), what it costs and what it gives back, **Project**, **Billed** ([Time](time.md)), **What it takes**, **Kind**, **Needs an open office** (and its office's own hours, when they are not the usual ones), **Comes back** (repeating), and **Notes, in Markdown**, with **Add a list to tick** under them. Its **List** and what it is **For** (work, your admin, leisure: see [Hours](hours.md)) stand at the top of the form, above its title. Another **List** moves the task there; when that list would not keep everything (Google Tasks keeps less), Sioul says what, and asks first.
 
 Anything can become a task: a message, a line of a note, an event to prepare.
 
@@ -216,7 +226,7 @@ Then a short screen, read in ten seconds, says:
 - a date asked before then, if there is one, with **Ask for more time**, which writes a draft to the people the task involves for you to read and send (nothing is sent by itself), or you leave it;
 - and what still gets through: one-time codes, and messages from the people you marked as close.
 
-There is no count of what was not done. The next working day opens on that first step. Until then, work rests ([quiet time](hours.md#quiet-time)). A thought that comes in the evening can be noted in one line; it waits, out of sight, for work to come back.
+There is no count of what was not done. The next working day opens on that first step. Until then, work rests ([quiet time](hours.md#quiet-time)).
 
 **At the end of your hours**, the status line offers **Work done for today**, and one quiet notification says "Work hours are over", once, never while you sleep or during a meeting. On Linux and on Android, the notification has **Work done for today** too; on a Mac and on Windows it has no button, and a click on it brings Sioul forward (on Windows, opens the same sheet). Pressed once the day turned (05:00), it opens nothing. On Android it comes on time only with "Alarms & reminders" allowed (Settings ▸ Devices, this phone's card, or This tablet): without it, it mostly does not come. A day that ends without the button closes as usual; its review stays offered until the evening.
 
@@ -238,7 +248,7 @@ Google Tasks keeps less: a list there greys what Google does not keep (a day to 
 
 In quiet time ([Hours](hours.md#quiet-time)), **Now** keeps only what fits now: in leisure and during a meal, what is yours; work waits for work to come back. The other tabs show everything, whatever the hour. A task you make on the Tasks page stays in view on Now until you leave the page, whatever the hours, and its row says when it comes back: "Out of these hours: back tomorrow at 09:00."
 
-While you sleep ([Hours](hours.md#sleep): the night from winding down to waking, a nap), **Now** waits behind one sentence, "Sleep: nothing disturbs until 07:00.", and **Show anyway**. The line under the tabs notes a thought for later, in one line, out of sight until work comes back. The tabs stay in reach: **The day**, **List**, **Board**, **Gantt** and **Search** show everything. On Now, **New ▾ ▸ A task** shows it anyway, a new task's form open. Task reminders wait too, for waking.
+While you sleep ([Hours](hours.md#sleep): the night from winding down to waking, a nap), **Now** waits behind one sentence, "Sleep: nothing disturbs until 07:00.", and **Show anyway**. The tabs stay in reach: **The day**, **List**, **Board**, **Gantt** and **Search** show everything. On Now, **New ▾ ▸ A task** shows it anyway, a new task's form open. Task reminders wait too, for waking.
 
 ## Going further {#going-further}
 
@@ -364,7 +374,8 @@ The ⚙ at the top of the page:
 - **Categories**: renamed on every task that has them, or taken off them all.
 - **Task lists**: each list that holds only tasks. Yours is renamed here and on its server at the next sync, and **Remove…** removes it whole, even with tasks in it: one sentence first says what goes (how many tasks, from which server, what the server keeps), and a dated copy of the list is kept before it goes, the way back ([Your agendas on their servers](agenda.md#agendas-on-their-servers)). A list someone else shares with you has **Stop showing…** instead. A calendar that also takes events is renamed and removed with the calendars, in Agenda ⚙ ▸ **Your agendas**, and is not listed here; whose a list is, what it is for and who sees it stay there too.
 - **A task without an estimate counts** so many minutes: 30 unless you change it, from 5 to 240.
-- **New tasks go into**: the list a new task goes into, typed in one line or in its form (where another can be chosen).
+- **New tasks go into**: the list a new task's form starts on (another can be chosen there), and where new tasks from AI agents go. The list decides who can see a task, since a list can be shared.
+- **What a new task is for**: *As the hours say, within its list* (unless you change it) or *As its list says* ([A new task](#a-new-task)).
 - **Time blocks go into**: the calendar of the tasks you pin to a time; unless you choose one, "Planned tasks", made the first time on the server of each task's list (for a list on Google, the calendar new events go into; for a list kept on this device only, a calendar of this device, else the time stays on the task itself).
 - **An alarm in each block**: off unless you turn it on; five minutes before it, in the blocks made or moved from then on.
 - **A wait over**: when a wait after a step done is over (an answer due), a quiet reminder, once, when work is there. On unless you turn it off.
@@ -434,7 +445,7 @@ Things 3 and OmniFocus, which run on Apple's devices only (OmniFocus also on the
 | Tasks that wait for others | ✓ | ✗³ | ✗ | ✗ | ✗⁴ |
 | A day to start, apart from the date asked | ✓ | ✗⁵ | partly⁶ | ✗ | ✓ |
 | Plans your day by itself | ✓ | ✗ | partly⁷ | ✗ | ✗ |
-| A task in one typed line | ✓ | ✓ | ✓ | partly⁸ | partly⁹ |
+| A task in one typed line | partly (its steps, and the command line) | ✓ | ✓ | partly⁸ | partly⁹ |
 | Board and timeline views | ✓ | partly¹⁰ | ✓¹¹ | ✗ | ✗ |
 | A focus timer | ✓ | ✗¹² | ✓ | ✗ | partly¹³ |
 | Nothing counted against you: no red overdue, no points | ✓ | ✗¹⁴ | ✗¹⁵ | ? | ✗¹⁶ |

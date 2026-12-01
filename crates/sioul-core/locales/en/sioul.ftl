@@ -2237,13 +2237,14 @@ batch-task-status-needs-action = To do
 batch-task-status-in-process = Started
 batch-task-status-completed = Done
 batch-task-status-cancelled = Dropped
-task-capture-hint = A task in one line: “Call the tax office tomorrow ~15m #project {"{"}date asked{"}"}”
 chip-start = from
 chip-due = date asked
 chip-estimate = minutes
 chip-project = project
 chip-tag = tag
-task-first-list = Tasks live in a task list, on your calendar server or only here. One is made in a click:
+task-first-list = Tasks live in a task list, on one of your servers or only on this device. Choose where to make the first one:
+task-list-new = New task list…
+task-list-new-title = New task list
 task-default-list = Tasks
 task-make-list = Make the list
 task-all-projects = Every project
@@ -2255,6 +2256,20 @@ task-start = Start
 task-done = Done
 task-not-now = Not now
 task-open-again = Open again
+# A task's circle, in its tip and for screen readers: what a click does.
+task-mark-done = Mark as done
+task-mark-open = Mark as not done
+# A task whose change is being written (its own line, off the window's thread).
+task-saving = Saving…
+# A change that could not be written, said on the task's row and card.
+task-save-failed = Not saved: { $problem }
+task-save-failed-done = Not marked as done: { $problem }
+task-save-try-again = Try again
+task-save-leave = Leave it
+task-save-failed-unknown = Something went wrong while saving.
+task-status-waits = This task is already being marked: one moment.
+task-make-again = Back to the form
+task-list-gone = That list is no longer here: choose another list for this task.
 # Not to be done after all (STATUS:CANCELLED): kept, struck out, out of the plan.
 task-drop = Drop
 # A task's details: an office's hours not given, the usual ones.
@@ -2524,8 +2539,16 @@ set-planning-even-help = The week's load spread so that each day holds about the
 set-planning-gain-slots = Time for you
 set-planning-gain-slots-help = Two slots a day, one after the day's heaviest step and one in the evening, kept free and quiet: fill them as you like, or leave them empty.
 set-task-list = New tasks go into
-set-task-list-help = The list a task typed in one line goes into.
+set-task-list-help = The list a new task's form starts on, and where new tasks from agents go. The list decides who can see a task, since a list can be shared.
 set-task-list-first = The first list made for tasks
+set-task-new-area = What a new task is for
+set-task-new-area-help = Work, your admin or leisure, preset in a new task's form. Its list always bounds it, since the list decides who can see the task: a list can be shared. You can change it in the form before the task is made.
+set-task-new-area-hours = As the hours say, within its list
+set-task-new-area-list = As its list says
+# A new task's form: its domain preset, and why (the list decides who sees it).
+task-new-area-said = Preset from the hours and the list. The list decides who can see the task.
+task-new-area-said-list = Preset from the list, which decides who can see the task.
+task-new-area-said-tags = Set by its project or its tags, which it follows.
 set-task-blocks = Time blocks go into
 set-task-blocks-help = Where a task pinned to a time is written: an event, which every calendar shows, your phone's too. “Planned tasks” is made the first time it is needed, on the server of the task's list. A list on Google puts it in the calendar new events go into. A list on this device only never sends its time to a server you did not choose here: a calendar on this device takes it, else the time stays on the task. Sioul never adds a calendar on this device by itself.
 set-task-blocks-own = “Planned tasks”, with each task's list
@@ -3824,8 +3847,6 @@ closing-resting = Mail and tasks are resting. One-time codes still arrive, and m
 closing-plan = Stopping before you run out is part of the plan.
 first-step-line = { $day }. The plan starts with: { $step }
 day-today = today
-task-note-for-later = Note for when work comes back: one line, out of sight until then
-task-noted-for = Noted for { $day }.
 task-comes-back = Out of these hours: back { $day } at { $time }. Shown until you leave this page.
 task-comes-back-later = Out of these hours: back with them. Shown until you leave this page.
 set-task-kinds = Kinds of task
@@ -3836,6 +3857,9 @@ set-task-categories-help = The categories your tasks have, the most used first. 
 set-task-categories-remove = Take it off every task
 mode-working-late = Work stays in view until { $until }.
 mode-usual-hours = Back to the usual hours
+# "Work now": work at once over a meal, Free time or leisure, until that time ends; the hours unchanged.
+mode-work-now = Work now
+mode-work-now-tip = Work tasks show at once, until { $until }. Your hours stay as they are; Back to the usual hours ends it sooner.
 mode-work-now-line = Work shown until { $until }, by your choice.
 done-button = Work done for today
 done-button-help = A word on the day, if you like; then today's tasks move to their next day, and work rests until it comes back.

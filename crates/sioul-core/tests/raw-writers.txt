@@ -190,6 +190,11 @@ sioul-app/src/sites.rs	login	1	crate::files::write(chosen_path(), text)
 # sioul-app/src/spam.rs: the training's lock files (the window's, a phone's run by itself): no item.
 sioul-app/src/spam.rs	lock	1	crate::files::OpenOptions::new()
 
+# sioul-app/src/taskwrites.rs: the tasks' changes not written yet, kept to send at the next start (state, this device's own): no item.
+sioul-app/src/taskwrites.rs	keep	1	crate::files::remove_file(&path)
+sioul-app/src/taskwrites.rs	keep	1	crate::files::write(&path, crate::backend::json(&kept))
+sioul-app/src/taskwrites.rs	resume_with	1	crate::files::remove_file(&path)
+
 # sioul-app/src/texts.rs: the phone's texts: its ledgers, media sealed at rest, messages to send and their copies: no item.
 sioul-app/src/texts.rs	write_whole	1	crate::files::write(&fresh, bytes)
 sioul-app/src/texts.rs	write_whole	1	crate::files::rename(&fresh, path)

@@ -58,11 +58,22 @@ Item {
         function forgetNewTasks() {}
         function showTasksAnyway(on) {}
         function showTasks(by, done, query, project) {}
-        function listAccounts() { return "[]" }
         function foldTask(uid, open) {}
         function setTaskStatus(uid, status) { return "" }
         property var started: []
         function focusStart(uid, minutes) { mock.started = mock.started.concat([uid + " " + minutes]) }
+        // "Work now", the lists asked again on showing, and the agendas' form (review m6).
+        property int worked: 0
+        function workNow() { mock.worked += 1 }
+        property int refreshed: 0
+        function refreshLists() { mock.refreshed += 1 }
+        function agendasSetup() { return JSON.stringify({ agendas: [], accounts: [{ id: "dav", name: "you@example.org", google: false, kept: null }, { id: "local", name: "This device", google: false, kept: null }], persons: {} }) }
+        property var made: []
+        function newAgenda(text) {
+            mock.made = mock.made.concat([JSON.parse(text)])
+            return JSON.stringify({ place: "dav/errands", problem: "" })
+        }
+        function household() { return "{}" }
     }
 
     QtObject {
@@ -107,16 +118,16 @@ Item {
             return all(page, i => i.objectName === "taskModes:" + view && i.visible)[0] || null
         }
 
-        // One field to note a thought asleep: the line under the tabs, never the cover's too
-        // (the owner's picture of the wave, computer-night-tasks-now.png).
-        function test_one_field_to_note_a_thought_asleep() {
+        // No line types a task (30 November 2026: a task is made in its form, its domain and
+        // list first): asleep, the page holds no field above the cover, nor on it; "New task"
+        // is in the page's head.
+        function test_no_line_types_a_task() {
             const page = createTemporaryObject(pageComponent, root)
             waitForRendering(page)
-            const fields = all(page, i => i.placeholderText === "task-note-for-later" && i.visible)
-            compare(fields.length, 1, "one field")
+            compare(all(page, i => i.objectName === "taskCaptureLine").length, 0, "no line")
             const cover = all(page, i => i.objectName === "tasksRest")[0]
-            verify(fields[0].mapToItem(page, 0, 0).y < cover.mapToItem(page, 0, 0).y, "under the tabs, above the cover")
             compare(all(cover, i => i.placeholderText !== undefined).length, 0, "the cover holds no field")
+            verify(all(page, i => i.objectName === "taskNew" && i.visible).length === 1, "New task, in the head")
         }
 
         // A timer on any task, at any hour, from the full views: the row's menu offers Start,
@@ -136,6 +147,62 @@ Item {
             compare(twentyFive.objectName, "taskStart:25")
             twentyFive.triggered()
             compare(mock.started, ["figures 25"])
+        }
+
+        // The page's head offers "New task list…": the Agenda's form for a new agenda, for
+        // tasks alone, its place chosen there (the first server's, "This device" last); made,
+        // it asks for tasks alone, the dialog closes (review m6, item 5).
+        function test_new_task_list_opens_the_agenda_s_form_for_tasks() {
+            mock.made = []
+            const page = createTemporaryObject(pageComponent, root)
+            waitForRendering(page)
+            const button = all(page, i => i.objectName === "taskNewList" && i.visible)[0]
+            verify(button !== undefined, "in the head")
+            mouseClick(button)
+            // The dialog the button opened (`newList` gives the one made, open).
+            const dialog = page.newList()
+            compare(dialog.objectName, "taskNewListDialog")
+            tryVerify(() => dialog.opened, 2000, "the dialog")
+            const form = all(dialog.contentItem, o => o.tasksOnly !== undefined)[0]
+            verify(form.tasksOnly, "for tasks alone")
+            compare(all(dialog.contentItem, o => o.objectName === "agendaNewAccount")[0].currentText, "you@example.org", "a server first: never this device by itself")
+            const name = all(dialog.contentItem, o => o.objectName === "agendaNewName")[0]
+            name.text = "Errands"
+            all(dialog.contentItem, o => o.objectName === "agendaNewMake")[0].clicked()
+            compare(mock.made.length, 1)
+            compare([mock.made[0].events, mock.made[0].tasks, mock.made[0].account], [false, true, "dav"])
+            tryVerify(() => !dialog.opened, 2000, "closed once made")
+            // No list at all yet: the same form in the page, for tasks alone, nothing to cancel.
+            page.tasksText = JSON.stringify(Object.assign(JSON.parse(mock.tasks), { no_list: true }))
+            const first = all(page, i => i.objectName === "taskFirstList")[0]
+            tryVerify(() => first.visible, 2000, "the first list's form")
+            const inPage = all(first, o => o.tasksOnly !== undefined)[0]
+            verify(inPage.tasksOnly && !all(first, o => o.objectName === "agendaNewKeep")[0].visible)
+        }
+
+        // Showing the page asks the servers for lists made or removed elsewhere (item 6).
+        function test_showing_the_page_asks_for_the_lists_again() {
+            mock.refreshed = 0
+            const page = createTemporaryObject(pageComponent, root)
+            waitForRendering(page)
+            page.visible = false
+            page.visible = true
+            verify(mock.refreshed >= 1, "asked on showing: " + mock.refreshed)
+        }
+
+        // During a meal, Now's quiet panel offers "Work now" (item 7); pressed, asked once.
+        function test_work_now_is_offered_on_now_during_a_meal() {
+            const was = shell.moment
+            shell.moment = { quiet: true, sleep: false, reason: "meal", line: "Meal until 13:00.", work_now_until: "13:00" }
+            mock.worked = 0
+            const page = createTemporaryObject(pageComponent, root)
+            waitForRendering(page)
+            tryVerify(() => all(page, i => i.objectName === "tasksWorkNow" && i.visible).length === 1, 2000, "Work now on Now")
+            mouseClick(all(page, i => i.objectName === "tasksWorkNow" && i.visible)[0])
+            compare(mock.worked, 1)
+            shell.moment = Object.assign({}, shell.moment, { work_now_until: "" })
+            verify(all(page, i => i.objectName === "tasksWorkNow" && i.visible).length === 0, "not offered when it does not apply")
+            shell.moment = was
         }
 
         function test_the_cover_lies_on_now_alone() {

@@ -676,6 +676,17 @@ impl TaskAreas {
         Area::parse(&task.area).unwrap_or_else(|| self.by_tags(task))
     }
 
+    /// What a task's categories, projects and list say, when they say anything
+    /// (`by_tags` gives your own admin then): a new task's form presets
+    /// nothing over it (review F8: a client's task stays work in the evening).
+    pub fn said_by_tags(&self, task: &crate::tasks::Task) -> Option<Area> {
+        let mut area = self.by_categories(task);
+        for (_, of) in self.projects.iter().filter(|(id, _)| task.projects.contains(id)) {
+            area = area.with(*of);
+        }
+        (!area.is_empty()).then_some(area)
+    }
+
     /// What a task's categories, projects and list say, its own area aside.
     pub fn by_tags(&self, task: &crate::tasks::Task) -> Area {
         let mut area = self.by_categories(task);
@@ -720,9 +731,117 @@ impl TaskAreas {
     }
 }
 
+/// How a new task's domain is preset in its form (Tasks ⚙, `tasks.new_area`;
+/// docs/areas.md, "A new task's domain"): the list it goes into decides who
+/// can see it (a list can be shared), so the list always bounds it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum NewTaskArea {
+    /// The hours choose, among what the list is for: made in working hours
+    /// into a list for work and admin, it is work. When the list is for
+    /// nothing the hours are for, the list's own domain. The usual way.
+    #[default]
+    Hours,
+    /// The list's own domain, whole, whatever the hour.
+    List,
+}
+
+impl NewTaskArea {
+    pub fn parse(text: &str) -> Option<NewTaskArea> {
+        match text.trim() {
+            "hours" => Some(NewTaskArea::Hours),
+            "list" | "agenda" => Some(NewTaskArea::List),
+            _ => None,
+        }
+    }
+
+    pub fn id(self) -> &'static str {
+        match self {
+            NewTaskArea::Hours => "hours",
+            NewTaskArea::List => "list",
+        }
+    }
+}
+
+impl Time {
+    /// What this time is for, as a domain a task can have: work's or admin's
+    /// hours, or both; leisure outside them, at meals and during sleep;
+    /// nothing when no hours are set at all (`Any`).
+    pub fn area(self) -> Area {
+        match self {
+            Time::Work => Area::WORK,
+            Time::Admin => Area::ADMIN,
+            Time::Several(open) => open,
+            Time::Leisure | Time::Meals | Time::Sleep => Area::LEISURE,
+            Time::Any => Area::default(),
+        }
+    }
+}
+
+/// A new task's domain, preset in its form, as `new_task_area` says, unless
+/// its project or its tags already say one (`tags`, `TaskAreas::said_by_tags`):
+/// then nothing is preset, and the task follows them, as any task does (a
+/// client's task made in the evening stays work; review F8).
+pub fn new_task_preset(tags: Option<Area>, list: Option<Area>, now: Time, how: NewTaskArea) -> Area {
+    if tags.is_some_and(|t| !t.is_empty()) {
+        return Area::default();
+    }
+    new_task_area(list, now, how)
+}
+
+/// A new task's domain, preset in its form: from `list` (the domain of the
+/// list it goes into, none when there is no list yet) and `now` (the time by
+/// the hours, meals and sleep aside), as `how` says. Empty when neither says
+/// anything (a blank profile): the task then follows its tags.
+pub fn new_task_area(list: Option<Area>, now: Time, how: NewTaskArea) -> Area {
+    let hours = now.area();
+    match (list.filter(|a| !a.is_empty()), how) {
+        (None, _) => hours,
+        (Some(list), NewTaskArea::List) => list,
+        (Some(list), NewTaskArea::Hours) if hours.meets(list) => hours.both(list),
+        (Some(list), NewTaskArea::Hours) => list,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A new task's domain (the test report of 30 November 2026): the hours choose
+    /// within its list's domain; a list for nothing the hours are for gives its
+    /// own; "As its list says" gives the list's whole; a blank profile (no list,
+    /// no hours) says nothing.
+    #[test]
+    fn a_new_task_s_domain_follows_the_hours_within_its_list() {
+        let hours = NewTaskArea::Hours;
+        assert_eq!(new_task_area(Some(Area::MIXED), Time::Work, hours), Area::WORK, "working hours, a list for work and admin");
+        assert_eq!(new_task_area(Some(Area::PERSONAL), Time::Leisure, hours), Area::LEISURE, "the evening, a personal list");
+        assert_eq!(new_task_area(Some(Area::PERSONAL), Time::Work, hours), Area::PERSONAL, "working hours, a personal list: the list's");
+        assert_eq!(new_task_area(Some(Area::WORK), Time::Leisure, hours), Area::WORK, "the evening, a list for work: work");
+        assert_eq!(new_task_area(Some(Area::PERSONAL), Time::Any, hours), Area::PERSONAL, "no hours set: the list's");
+        assert_eq!(new_task_area(None, Time::Admin, hours), Area::ADMIN, "no list yet: the hours'");
+        assert_eq!(new_task_area(Some(Area::PERSONAL), Time::Leisure, NewTaskArea::List), Area::PERSONAL, "as its list says, whole");
+        assert_eq!(new_task_area(Some(Area::ALL), Time::Several(Area::MIXED), hours), Area::MIXED, "work and admin hours at once");
+        assert!(new_task_area(None, Time::Any, hours).is_empty(), "a blank profile: nothing said");
+        assert!(new_task_area(Some(Area::default()), Time::Any, NewTaskArea::List).is_empty());
+        assert_eq!(Time::Meals.area(), Area::LEISURE);
+        assert_eq!((NewTaskArea::parse("agenda"), NewTaskArea::parse("hours"), NewTaskArea::parse("x")), (Some(NewTaskArea::List), Some(NewTaskArea::Hours), None));
+    }
+
+    /// A new task tied to a client's project (work), made in the evening into a
+    /// personal list: nothing preset over the project, which keeps it work
+    /// (review F8); with no project nor tag saying anything, the hours as before.
+    #[test]
+    fn a_project_s_domain_wins_over_the_hours_preset() {
+        let areas = TaskAreas { projects: vec![("client".into(), Area::WORK)], ..TaskAreas::default() };
+        let task = crate::tasks::Task { projects: vec!["client".into()], ..crate::tasks::Task::default() };
+        let tags = areas.said_by_tags(&task);
+        assert_eq!(tags, Some(Area::WORK));
+        assert!(new_task_preset(tags, Some(Area::PERSONAL), Time::Leisure, NewTaskArea::Hours).is_empty(), "nothing preset over the project");
+        assert_eq!(areas.of(&crate::tasks::Task { area: String::new(), ..task.clone() }), Area::WORK, "the task follows its project");
+        let plain = crate::tasks::Task::default();
+        assert_eq!(areas.said_by_tags(&plain), None);
+        assert_eq!(new_task_preset(None, Some(Area::PERSONAL), Time::Leisure, NewTaskArea::Hours), Area::LEISURE, "nothing said: the hours within the list");
+    }
 
     #[test]
     fn a_task_leans_to_what_its_categories_say() {
@@ -1109,7 +1228,7 @@ mod tests {
     #[test]
     fn every_caller_of_the_rule_is_sorted() {
         // (file, calls of the hours' rule, calls of the device's, times made, of which given the lines, why)
-        let sorted: [(&str, usize, usize, usize, usize, &str); 36] = [
+        let sorted: [(&str, usize, usize, usize, usize, &str); 37] = [
             ("sioul-core/src/areas.rs", 2, 9, 0, 0, "the rule itself: `Here::brings` falls back on the hours with nothing said of the device, or for a thing with no area; `keeps_back` asks both to say which is the reason; `cell`, `anywhere`, `is_for` read the cells"),
             ("sioul-core/src/plan.rs", 3, 0, 0, 0, "the plan gives a task room in the hours of its area: the person's week, the same on every device"),
             ("sioul-core/src/attention.rs", 4, 12, 0, 0, "hours: this row and this address never meet in your week (`meets_at`); what you set or asked for, and what Reachable lets through, held by the hour alone (`own`, `site`); the hour's answer beside the device's, to say which holds a message (`letter`). Device: `Now::brings`, `keeps_back`, step 8 for dates, mail, other apps' messages and sites; `meets_somewhere` and a task reminder's devices (`is_for`)"),
@@ -1131,7 +1250,8 @@ mod tests {
             ("sioul-cli/src/accounts.rs", 0, 0, 1, 0, "the codes' watch of the command line: no area"),
             ("sioul-cli/src/mcp/read.rs", 0, 0, 1, 0, "agents read the hours alone"),
             ("sioul-cli/src/mcp/records.rs", 0, 0, 1, 0, "agents read the hours alone"),
-            ("sioul-app/src/hours.rs", 0, 0, 1, 0, "`hours_mode_at`, by the hours alone: the doses, Health, calls and texts; `mode_at` gives it this device's lines"),
+            ("sioul-app/src/pauses.rs", 0, 0, 1, 1, "`work_now`: the moment on this device once Free time ended, as `mode_at` makes it, for how long \"Work now\" lasts"),
+            ("sioul-app/src/hours.rs", 0, 0, 2, 0, "`hours_mode_at`, by the hours alone: the doses, Health, calls and texts; `mode_at` gives it this device's lines; `time_without_breaks`, the person's week without meals and sleep, presets a new task's domain"),
             ("sioul-app/src/work.rs", 0, 0, 1, 1, "the task pages' situation on this device: what Now and What comes keep; the full views and today's layout read none"),
             ("sioul-app/src/homecard.rs", 0, 0, 2, 2, "the home card's next step and its frames on this device"),
             ("sioul-app/src/appnotes.rs", 0, 0, 1, 1, "another app's notifications on a phone, on this device (`Clock::on`)"),

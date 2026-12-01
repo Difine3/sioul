@@ -670,13 +670,14 @@ impl FilterNow {
 
     /// The places of the agendas the full lists leave out: your word alone,
     /// never the hours (`agendas::hidden_by_hand`).
+    #[cfg(test)]
     pub(crate) fn hidden_by_hand(&self) -> std::collections::BTreeSet<String> {
         sioul_core::agendas::hidden_by_hand(&self.agendas, self.hours, self.over.as_ref(), &self.kept, self.now)
     }
 
-    /// The same for the Agenda's Day, Week and Month: a set chosen by its
-    /// button shows alone there (`agendas::hidden_by_hand_with_set`); the
-    /// Tasks page's full lists keep `hidden_by_hand`, as on main.
+    /// The same for the full views, the Agenda's Day, Week and Month and the
+    /// Tasks page's List, Board, Gantt and Search alike: a set chosen by its
+    /// button shows alone there (`agendas::hidden_by_hand_with_set`).
     pub(crate) fn hidden_in_agenda_full(&self) -> std::collections::BTreeSet<String> {
         sioul_core::agendas::hidden_by_hand_with_set(&self.agendas, self.hours, self.over.as_ref(), &self.kept, self.now)
     }
@@ -684,7 +685,7 @@ impl FilterNow {
     /// The filter as the full lists show it (`full`): each agenda on unless
     /// your word leaves it out, whatever the hours; else as `shown`.
     pub(crate) fn shown_as(&self, tasks: bool, full: bool) -> FilterShown {
-        self.shown_where(tasks, full, &|a| if tasks { a.tasks } else { a.events })
+        self.shown_where(full, &|a| if tasks { a.tasks } else { a.events })
     }
 
     /// The Agenda's filter where the plan's steps are drawn (the Day, the
@@ -693,19 +694,16 @@ impl FilterNow {
     /// 2026); else as `shown_as` for the Agenda.
     pub(crate) fn shown_with_lists(&self, full: bool) -> FilterShown {
         // A list you keep out of your plan draws no step here: not listed (review R7).
-        self.shown_where(false, full, &|a| a.events || (a.tasks && a.in_plan))
+        self.shown_where(full, &|a| a.events || (a.tasks && a.in_plan))
     }
 
-    /// The filter of the agendas `listed` keeps; `tasks`: the Tasks page's.
-    fn shown_where(&self, tasks: bool, full: bool, listed: &dyn Fn(&sioul_core::agendas::Agenda) -> bool) -> FilterShown {
+    /// The filter of the agendas `listed` keeps.
+    fn shown_where(&self, full: bool, listed: &dyn Fn(&sioul_core::agendas::Agenda) -> bool) -> FilterShown {
         use sioul_core::agendas::{Whose, default_on, shown};
-        // The Agenda's full views (`!tasks`) show a set chosen by its button alone; the Tasks page's, your turns alone.
-        let set_alone = full && !tasks;
-        let by_hand = match (full, tasks) {
-            (false, _) => std::collections::BTreeSet::new(),
-            (true, true) => self.hidden_by_hand(),
-            (true, false) => self.hidden_in_agenda_full(),
-        };
+        // The full views, the Agenda's and the Tasks page's alike (one logic, the test report of 30
+        // November 2026): a set chosen by its button alone, else your turns.
+        let set_alone = full;
+        let by_hand = if full { self.hidden_in_agenda_full() } else { std::collections::BTreeSet::new() };
         let mut groups: Vec<GroupShown> = Vec::new();
         // Where each is kept, for the icon beside it (28 November 2026).
         let config = load_config();

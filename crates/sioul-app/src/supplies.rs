@@ -480,7 +480,7 @@ pub(crate) fn arrived(qt: &QtThread, shared: &Arc<Shared>, uid: &str, quantity: 
     }
 }
 
-/// A task just finished in the window (`work::set_status`), `before` as it
+/// A task just finished in the window (`work::set_status_said`), `before` as it
 /// was: a repeating one's turn written now, its stamp kept for "Change…";
 /// any other applied at once from its file (the re-plan's `upkeep` would
 /// too, a moment later). Returns what the status line adds: "Used 1 Stamps."

@@ -2270,13 +2270,14 @@ batch-task-status-needs-action = À faire
 batch-task-status-in-process = Commencée
 batch-task-status-completed = Faite
 batch-task-status-cancelled = Abandonnée
-task-capture-hint = Une tâche en une ligne : « Appeler les impôts demain ~15m #projet {"{"}date demandée{"}"} »
 chip-start = à partir du
 chip-due = date demandée
 chip-estimate = minutes
 chip-project = projet
 chip-tag = étiquette
-task-first-list = Les tâches vivent dans une liste de tâches, sur votre serveur d’agenda ou seulement ici. Une liste se crée en un clic :
+task-first-list = Les tâches vivent dans une liste de tâches, sur l’un de vos serveurs ou seulement sur cet appareil. Choisissez où faire la première :
+task-list-new = Nouvelle liste de tâches…
+task-list-new-title = Nouvelle liste de tâches
 task-default-list = Tâches
 task-make-list = Créer la liste
 task-all-projects = Tous les projets
@@ -2288,6 +2289,20 @@ task-start = Commencer
 task-done = Fait
 task-not-now = Pas maintenant
 task-open-again = Rouvrir
+# Le cercle d’une tâche, dans son infobulle et pour les lecteurs d’écran : ce que fait un clic.
+task-mark-done = Marquer comme faite
+task-mark-open = Marquer comme pas faite
+# Une tâche dont un changement s’enregistre (sa propre file, hors du fil de la fenêtre).
+task-saving = Enregistrement…
+# Un changement qui n’a pas pu s’écrire, dit sur la ligne et la fiche de la tâche.
+task-save-failed = Pas enregistré : { $problem }
+task-save-failed-done = Pas marquée comme faite : { $problem }
+task-save-try-again = Réessayer
+task-save-leave = Laisser
+task-save-failed-unknown = Quelque chose s’est mal passé à l’enregistrement.
+task-status-waits = Cette tâche est déjà en train d’être marquée : un instant.
+task-make-again = Revenir au formulaire
+task-list-gone = Cette liste n’est plus là : choisissez une autre liste pour cette tâche.
 # Plus à faire finalement (STATUS:CANCELLED) : gardée, barrée, hors du plan.
 task-drop = Abandonner
 # Les détails d’une tâche : les horaires de son bureau non donnés, les habituels.
@@ -2557,8 +2572,16 @@ set-planning-even-help = La charge de la semaine répartie pour que chaque jour 
 set-planning-gain-slots = Du temps pour vous
 set-planning-gain-slots-help = Deux moments par jour, l’un après l’étape la plus lourde, l’autre le soir, gardés libres et calmes : remplissez-les comme vous voulez, ou laissez-les vides.
 set-task-list = Les nouvelles tâches vont dans
-set-task-list-help = La liste où va une tâche tapée en une ligne.
+set-task-list-help = La liste sur laquelle s’ouvre le formulaire d’une nouvelle tâche, et où vont les nouvelles tâches des agents. La liste décide qui peut voir une tâche, puisqu’une liste peut être partagée.
 set-task-list-first = La première liste faite pour les tâches
+set-task-new-area = Ce à quoi sert une nouvelle tâche
+set-task-new-area-help = Le travail, vos démarches ou les loisirs, réglé d’avance dans le formulaire d’une nouvelle tâche. Sa liste le borne toujours, puisque la liste décide qui peut voir la tâche : une liste peut être partagée. Vous pouvez le changer dans le formulaire avant que la tâche soit faite.
+set-task-new-area-hours = Selon les heures, dans ce que permet sa liste
+set-task-new-area-list = Selon sa liste
+# Le formulaire d’une nouvelle tâche : son domaine réglé d’avance, et pourquoi (la liste décide qui la voit).
+task-new-area-said = Réglé d’après les heures et la liste. La liste décide qui peut voir la tâche.
+task-new-area-said-list = Réglé d’après la liste, qui décide qui peut voir la tâche.
+task-new-area-said-tags = Réglé par son projet ou ses étiquettes, qu’elle suit.
 set-task-blocks = Les créneaux vont dans
 set-task-blocks-help = Où s’écrit une tâche fixée à une heure : un événement, que tout agenda montre, celui de votre téléphone aussi. « Tâches planifiées » est créé au premier besoin, sur le serveur de la liste de la tâche. Une liste sur Google le met dans l’agenda où vont les nouveaux événements. Une liste sur cet appareil seulement n’envoie jamais son moment vers un serveur que vous n’avez pas choisi ici : un agenda de cet appareil le prend, sinon le moment reste sur la tâche. Sioul n’ajoute jamais d’agenda sur cet appareil de lui-même.
 set-task-blocks-own = « Tâches planifiées », avec la liste de chaque tâche
@@ -3857,8 +3880,6 @@ closing-resting = Les courriels et les tâches se reposent. Les codes à usage u
 closing-plan = S’arrêter avant d’être à bout fait partie du plan.
 first-step-line = { $day }. Le plan commence par : { $step }
 day-today = aujourd’hui
-task-note-for-later = À noter pour le retour du travail : une ligne, hors de vue jusque-là
-task-noted-for = Noté pour { $day }.
 task-comes-back = Hors de ces heures : de retour { $day } à { $time }. Affichée jusqu’à ce que vous quittiez cette page.
 task-comes-back-later = Hors de ces heures : de retour avec elles. Affichée jusqu’à ce que vous quittiez cette page.
 set-task-kinds = Types de tâches
@@ -3869,6 +3890,9 @@ set-task-categories-help = Les catégories de vos tâches, les plus utilisées d
 set-task-categories-remove = L’enlever de toutes les tâches
 mode-working-late = Le travail reste en vue jusqu’à { $until }.
 mode-usual-hours = Revenir aux heures habituelles
+# « Travailler maintenant » : le travail tout de suite, par-dessus un repas, le temps libre ou les loisirs, jusqu’à la fin de ce moment ; les heures inchangées.
+mode-work-now = Travailler maintenant
+mode-work-now-tip = Les tâches de travail se montrent tout de suite, jusqu’à { $until }. Vos heures restent comme elles sont ; Revenir aux heures habituelles l’arrête plus tôt.
 mode-work-now-line = Le travail est montré jusqu’à { $until }, à votre demande.
 done-button = Travail fini pour aujourd’hui
 done-button-help = Un mot sur la journée, si vous voulez ; puis les tâches du jour passent à leur prochain jour, et le travail se repose jusqu’à son retour.

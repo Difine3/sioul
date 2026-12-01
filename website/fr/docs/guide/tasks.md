@@ -9,7 +9,7 @@ description: Les tâches dans Sioul – une seule étape suivante avec sa raison
 Un plan écrit en liste est un mur : chaque ligne est là d’un coup, et l’étape suivante doit être retrouvée à chaque fois. Sioul fait du plan des tâches qui s’attendent les unes les autres, et montre la seule étape à faire maintenant, avec sa raison. Il dispose votre journée de lui-même, autour de vos événements, de vos repas et de votre repos, dans les heures que vous gardez pour chaque type de travail, et rien n’est jamais en retard. Vous dites comment est la journée, clair, brume ou brouillard, et une journée difficile en tient moins. Vos tâches sont des tâches standard sur votre propre serveur d’agenda, que votre téléphone et vos autres programmes voient.
 
 <figure markdown="span">
-  [![La page Tâches sur « Maintenant ». En haut, les onglets Maintenant, La journée, Liste, Tableau, Gantt et Chercher ; sous eux, Routines, trois choix (tous les projets, tous les types, toutes les catégories), Agendas et ⚙ ; puis le champ d’une tâche en une ligne avec Nouvelle tâche, et « Comment est aujourd’hui ? » avec Clair, Brume et Brouillard. Au milieu, une ligne qui dit combien de temps prennent les étapes jusqu’à lundi et combien de place il reste, puis une carte, « L’étape suivante » : son titre, le projet dont elle fait partie, pourquoi elle vient maintenant, à peu près combien de temps elle prend et où vous en étiez, avec Commencer, Fait, Pas maintenant, Détails et Qu’est-ce qui rend cela difficile ? En dessous, « Ensuite » et l’étape d’après, à peu près combien de temps elle prend et ce qu’elle attend ; puis « Autres choix », replié.](../assets/screens/fr/tasks-now.png){ loading=lazy }](../assets/screens/fr/tasks-now.png "Ouvrir l’image en grand")
+  [![La page Tâches sur « Maintenant ». En haut, les onglets Maintenant, La journée, Liste, Tableau, Gantt et Chercher ; sous eux, Nouvelle tâche, Nouvelle liste de tâches, Routines, trois choix (tous les projets, tous les types, toutes les catégories), Agendas et ⚙ ; puis « Comment est aujourd’hui ? » avec Clair, Brume et Brouillard. Au milieu, une ligne qui dit combien de temps prennent les étapes jusqu’à lundi et combien de place il reste, puis une carte, « L’étape suivante » : son titre, le projet dont elle fait partie, pourquoi elle vient maintenant, à peu près combien de temps elle prend et où vous en étiez, avec Commencer, Fait, Pas maintenant, Détails et Qu’est-ce qui rend cela difficile ? En dessous, « Ensuite » et l’étape d’après, à peu près combien de temps elle prend et ce qu’elle attend ; puis « Autres choix », replié.](../assets/screens/fr/tasks-now.png){ loading=lazy }](../assets/screens/fr/tasks-now.png "Ouvrir l’image en grand")
   <figcaption>Maintenant : une étape, pourquoi elle vient maintenant, et celle d’après.</figcaption>
 </figure>
 
@@ -41,18 +41,28 @@ Finir dit ce que cela a changé, une fois, dans la ligne d’état : « Fait
 
 ## Une nouvelle tâche {#a-new-task}
 
-**Nouvelle tâche**, à côté de la ligne en haut de la page, ouvre à droite le formulaire complet d’une nouvelle tâche (sur un petit écran, il prend la page), son titre d’abord. **Nouveau ▾ ▸ Une tâche** fait de même où que vous soyez, tout comme **Ajouter ▾ ▸ Une tâche** sur un courriel, un événement, une note, un contact ou un projet, son titre et son lien déjà donnés.
+**Nouvelle tâche**, en tête de la page, ouvre à droite le formulaire complet d’une nouvelle tâche (sur un petit écran, il prend la page). **Nouveau ▾ ▸ Une tâche** fait de même où que vous soyez, tout comme **Ajouter ▾ ▸ Une tâche** sur un courriel, un événement, une note, un contact ou un projet, son titre et son lien déjà donnés.
 
-- Tous les champs sont là d’un coup : la liste, les dates, le temps qu’elle prend, ce qu’elle attend, le temps avant et après, ce qu’elle demande et ce qu’elle apporte, les notes.
+- **Sa liste et ce à quoi elle sert viennent d’abord**, au-dessus de son titre. La liste décide qui peut voir la tâche, puisqu’une liste peut être partagée avec des collègues ou la famille : elle se choisit avant que rien ne s’écrive. Ce à quoi elle sert, **Pour** (travail, vos démarches, loisirs : voir [Heures](hours.md)), est coché d’avance, et une courte ligne le dit : vos heures choisissent, dans ce à quoi sert la liste. Une liste pour le travail et vos démarches, pendant vos heures de travail, donne le travail ; une liste personnelle le soir donne les loisirs ; une liste qui ne sert à rien de ce pour quoi sont les heures donne le sien (une liste de travail le soir : le travail). Choisir une autre liste les coche à nouveau, jusqu’à ce que vous cochiez une case vous-même. Une tâche créée depuis un projet, ou avec des étiquettes, qui disent déjà à quoi elle sert (le projet d’un client : le travail) n’est pas cochée par-dessus : elle les suit, et la ligne le dit. Les cases marchent tout de suite, avant que la tâche soit créée. Sans liste ni heures encore, rien n’est coché, et la tâche suit ses étiquettes.
+- Dans le ⚙ de Tâches, **Les nouvelles tâches vont dans** règle la liste sur laquelle s’ouvre le formulaire (les nouvelles tâches des agents d’IA y vont aussi), et **Ce à quoi sert une nouvelle tâche** choisit entre *Selon les heures, dans ce que permet sa liste* et *Selon sa liste*, tout le domaine de la liste quelle que soit l’heure.
+- Tous les autres champs sont là d’un coup : les dates, le temps qu’elle prend, ce qu’elle attend, le temps avant et après, ce qu’elle demande et ce qu’elle apporte, les notes.
 - La tâche est créée dès qu’elle a un titre : Entrée, ou un autre champ. Ensuite, chaque champ est gardé au fur et à mesure, comme pour toute tâche.
 - Fermer le formulaire garde ce que vous avez tapé : avec un titre, la tâche est créée ; sans titre, rien ne l’est. Une tâche créée par erreur se supprime comme une autre, avec **Annuler**.
 
-## Créer une tâche en une ligne {#making-a-task-in-one-line}
+**Nouvelle liste de tâches…**, le bouton à côté de **Nouvelle tâche**, crée une liste pour les tâches là où vous le choisissez : sur l’un de vos serveurs, ou seulement sur cet appareil. C’est le formulaire qui crée un agenda dans le ⚙ de l’Agenda ▸ **Vos agendas**, pour les tâches seules : sa place, son nom, sa couleur, à qui elle est et à quoi elle sert. Sioul ne crée jamais de liste sur cet appareil de lui-même. Sans liste encore, la page montre le même formulaire à sa place.
 
-La ligne en haut de la page prend une tâche en une phrase, où que vous soyez sur la page :
+Une liste créée ou supprimée sur son serveur, ou dans une autre application, apparaît ou s’en va pendant que Sioul tourne, sans le redémarrer : à chaque synchronisation, et dès que vous ouvrez Tâches ou l’Agenda (au plus une fois toutes les cinq minutes).
+
+## Enregistrer un changement {#saving-a-change}
+
+Le cercle devant une tâche la marque comme faite : son infobulle et les lecteurs d’écran disent **Marquer comme faite**, et un ✓ léger s’y montre quand vous le survolez. La fenêtre n’attend jamais l’écriture. La ligne montre la tâche faite tout de suite, et dit **Enregistrement…** jusqu’à ce qu’elle soit écrite ici, puis envoyée à son serveur. Un second clic entre-temps n’envoie rien : deux ordres contraires n’arrivent jamais au serveur. Une fois écrit, la ligne le garde jusqu’à ce que les vues l’aient lu : rien ne revient en arrière un instant. Quand un changement ne peut pas s’écrire, la ligne et la fiche de la tâche disent pourquoi, calmement, avec **Réessayer** et **Laisser** ; les changements suivants de la tâche attendent derrière lui, et rien ne s’écrit par-dessus. Une nouvelle tâche dont la liste a disparu entre-temps (supprimée sur son serveur ou dans une autre application) n’est jamais mise dans une autre liste : **Revenir au formulaire** rouvre son formulaire pour en choisir une. Un changement qui attend encore quand Sioul se ferme s’écrit au démarrage suivant. Il en va de même de chaque champ du formulaire d’une tâche, la date demandée comprise : chaque changement s’écrit à son tour, à part de la fenêtre, et une date demandée qui viendrait avant le début est dite tout de suite, rien n’étant écrit.
+
+## Une étape en une ligne {#making-a-task-in-one-line}
+
+Dans le formulaire d’une tâche, la ligne sous ses étapes (« Une étape, en une ligne ») prend une étape en une phrase ; elle va dans la liste de la tâche, avec son projet :
 
 ```
-Appeler les impôts demain ~15m #impôts {30/10}
+Appeler les impôts demain ~15m {30/10}
 ```
 
 En fin de ligne, en français ou en anglais :
@@ -65,9 +75,9 @@ En fin de ligne, en français ou en anglais :
 | `{30/10}` | la date demandée, de l’extérieur : une échéance |
 | `@appel`, `@écrire`, `@enligne`, `@dehors`, `@lire`, `@réfléchir`, `@faire` | son type |
 
-Ce que Sioul a compris s’affiche en petites pastilles avant que vous appuyiez sur Entrée. Un premier mot qui le dit clairement donne aussi le type : « Appeler… » est un appel. « Demander… » ne dit rien, car ce peut être un appel ou un message. Entrée crée la tâche et l’ouvre à droite.
+Ce que Sioul a compris s’affiche en petites pastilles avant que vous appuyiez sur Entrée. Un premier mot qui le dit clairement donne aussi le type : « Appeler… » est un appel. « Demander… » ne dit rien, car ce peut être un appel ou un message.
 
-Les tâches vivent dans une liste de tâches, sur votre serveur d’agenda ou seulement sur cet appareil. La première fois, **Créer la liste** en crée une en un clic.
+Une tâche à part entière se crée dans son formulaire, jamais en une ligne : une ligne laisserait sa liste et ce à quoi elle sert non dits.
 
 ## Rien n’est en retard {#nothing-is-overdue}
 
@@ -157,7 +167,7 @@ Trois choix sous les onglets, **Tous les projets**, **Tous les types** et **Tout
 
 **Vos heures ne façonnent que Maintenant.** La journée, Liste, Tableau, Gantt et Chercher montrent chaque tâche, travail, administratif et loisirs, quelle que soit l’heure : une tâche de travail y est aussi le soir, et La journée montre les étapes du jour de toutes. Maintenant reste calme et montre ce à quoi l’heure sert.
 
-**Agendas**, à côté, est le filtre de l’agenda lui-même, ses listes de tâches ici ([Agenda](agenda.md#several-agendas)). Sur Maintenant, une liste qu’il laisse de côté, une liste de travail le soir ou une que vous avez décochée, garde ses tâches hors de la vue, le plan entier. Sur Liste, Tableau, Gantt et Chercher, seul ce que vous avez dit laisse une liste de côté : une que vous y avez décochée ou que vous gardez cachée ; jamais les heures. Ce que vous cochez tient jusqu’à ce que vos heures de travail changent. Une liste que vous lisez seulement reste telle quelle : ses tâches s’ouvrent pour être lues.
+**Agendas**, à côté, est le filtre de l’agenda lui-même, ses listes de tâches ici ([Agenda](agenda.md#several-agendas)). Sur Maintenant, une liste qu’il laisse de côté, une liste de travail le soir ou une que vous avez décochée, garde ses tâches hors de la vue, le plan entier. Sur Liste, Tableau, Gantt et Chercher, seul ce que vous avez dit laisse une liste de côté, comme sur La journée, La semaine et Le mois de l’Agenda : une que vous y avez décochée ou que vous gardez cachée, ou toute liste hors d’un ensemble que vous avez choisi ; jamais les heures. Ce que vous cochez tient jusqu’à ce que vos heures de travail changent. Une liste que vous lisez seulement reste telle quelle : ses tâches s’ouvrent pour être lues.
 
 ## Chercher, et changer plusieurs à la fois {#search}
 
@@ -191,7 +201,7 @@ Une tâche s’ouvre dans sa carte à droite, à côté de la liste (sur un peti
 
 - **ses étiquettes**, chacune avec × pour l’enlever, et une de plus, tapée ou choisie parmi celles en usage (« + étiquette ») ;
 - **ses étapes**, et une de plus en une ligne (« Une étape, en une ligne »), qui vient après les autres. Leur ordre est le vôtre : chaque étape a une poignée ⠿ ; faites glisser une étape avec une souris à une autre place, ou passez par son menu (clic droit, ou appui long sur un écran tactile), **Monter** et **Descendre** ; au clavier, Alt+↑ et Alt+↓. Le même menu propose **Découper cette étape** (l’étape ouverte, pour lui donner des étapes à elle), **En faire une tâche à part**, et **La ranger dans la liste**, qui fait de l’étape un élément de la liste à cocher de la tâche (une étape qui tient plus que des mots et une coche, une durée ou une attente par exemple, dit d’abord ce qu’elle perdrait) ; **une étape de…** : la tâche dont elle fait partie, trouvée par son titre (« Une étape de… (le titre d’une tâche) ») ; elle va dans la liste de cette tâche avec ses propres étapes, après les étapes qui y sont. Une étape montre plutôt « Une étape de … », avec × pour en refaire une tâche à part. Le menu d’une tâche dans les listes propose aussi **En faire une étape de…**, et, pour une étape, **En faire une tâche à part**. Chaque changement le dit dans la ligne d’état, avec **Annuler** ; **ce qu’elle attend** (« Attend… » : une autre tâche, trouvée par son titre), et, pour la prochaine attente ajoutée, **Puis attendre** : un délai en jours, en semaines ou en mois une fois l’autre faite (« la réponse arrive sous deux semaines », « deux mois de silence valent refus » ; 0, aucun), les mois comptés sur le calendrier (depuis le 31 décembre, deux mois finissent le dernier jour de février) ;
-- sous **Plus** : **Peut commencer le**, **Date demandée** avec son heure ([Une date demandée et son heure](#a-date-asked-and-its-hour)), **Prend environ**, **Avant** et **Après** (le temps de se préparer, d’y aller et d’en revenir : gardé libre autour d’elle dans votre plan, jamais compté comme une pause ; la journée ne coupe jamais une telle tâche en morceaux), ce qu’elle demande et ce qu’elle apporte, **Projet**, **Facturé** ([Temps](time.md)), **Ce que ça coûte**, **Type**, **Pour** (travail, vos démarches, loisirs : voir [Heures](hours.md)), **Demande un bureau ouvert** (et les horaires de ce bureau, quand ce ne sont pas les horaires habituels), **Revient** (la répétition), **Liste**, et **Notes, en Markdown**, avec **Ajouter une liste à cocher** dessous. Choisir une autre **Liste** y déplace la tâche ; quand cette liste ne garderait pas tout (Google Tasks garde moins), Sioul dit quoi, et demande d’abord.
+- sous **Plus** : **Peut commencer le**, **Date demandée** avec son heure ([Une date demandée et son heure](#a-date-asked-and-its-hour)), **Prend environ**, **Avant** et **Après** (le temps de se préparer, d’y aller et d’en revenir : gardé libre autour d’elle dans votre plan, jamais compté comme une pause ; la journée ne coupe jamais une telle tâche en morceaux), ce qu’elle demande et ce qu’elle apporte, **Projet**, **Facturé** ([Temps](time.md)), **Ce que ça coûte**, **Type**, **Demande un bureau ouvert** (et les horaires de ce bureau, quand ce ne sont pas les horaires habituels), **Revient** (la répétition), et **Notes, en Markdown**, avec **Ajouter une liste à cocher** dessous. Sa **Liste** et ce à quoi elle sert, **Pour** (travail, vos démarches, loisirs : voir [Heures](hours.md)), se tiennent en haut du formulaire, au-dessus de son titre. Choisir une autre **Liste** y déplace la tâche ; quand cette liste ne garderait pas tout (Google Tasks garde moins), Sioul dit quoi, et demande d’abord.
 
 Tout peut devenir une tâche : un courriel, une ligne d’une note, un événement à préparer.
 
@@ -216,7 +226,7 @@ Puis un écran court, lu en dix secondes, dit :
 - une date demandée d’ici là, s’il y en a une, avec **Demander un délai**, qui écrit un brouillon aux personnes que la tâche concerne, à relire et à envoyer vous-même (rien ne part tout seul), ou que vous laissez ;
 - et ce qui passe encore : les codes à usage unique, et les messages des proches que vous avez choisis.
 
-Ce qui n’a pas été fait n’est pas compté. Le jour travaillé suivant s’ouvre sur cette première étape. D’ici là, le travail se repose ([le calme](hours.md#quiet-time)). Une pensée qui vient le soir peut se noter en une ligne ; elle attend, hors de vue, le retour du travail.
+Ce qui n’a pas été fait n’est pas compté. Le jour travaillé suivant s’ouvre sur cette première étape. D’ici là, le travail se repose ([le calme](hours.md#quiet-time)).
 
 **À la fin de vos heures**, la ligne d’état propose **Travail fini pour aujourd’hui**, et une notification discrète dit « Les heures de travail sont finies », une fois, jamais pendant le sommeil ni pendant une réunion. Sous Linux et sur Android, la notification a aussi **Travail fini pour aujourd’hui** ; sur un Mac et sous Windows elle n’a pas de bouton, et un clic dessus fait venir Sioul (sous Windows, ouvre la même feuille). Pressée une fois la journée tournée (5 h), elle n’ouvre rien. Sur Android, elle ne vient à l’heure qu’avec « Alarmes et rappels » autorisé (Paramètres ▸ Appareils, la carte de ce téléphone, ou Cette tablette) ; sans cela, le plus souvent elle ne vient pas. Une journée finie sans le bouton se clôt comme d’habitude ; sa revue reste proposée jusqu’au soir.
 
@@ -238,7 +248,7 @@ Google Tasks garde moins : une liste là-bas grise ce que Google ne garde pas 
 
 Pendant le calme ([Les heures](hours.md#quiet-time)), **Maintenant** ne garde que ce qui convient au moment présent : pendant les loisirs et un repas, ce qui est à vous ; le travail attend son retour. Les autres onglets montrent tout, quelle que soit l’heure. Une tâche que vous créez sur la page Tâches reste en vue dans Maintenant jusqu’à ce que vous quittiez la page, quelles que soient les heures, et sa ligne dit quand elle revient : « Hors de ces heures : de retour demain à 09:00. »
 
-Pendant le sommeil ([Les heures](hours.md#sleep) : la nuit, du moment de se détendre au réveil ; une sieste), **Maintenant** attend derrière une phrase, « Sommeil : rien ne dérange jusqu’à 07:00. », et **Montrer quand même**. La ligne sous les onglets note une pensée pour plus tard, en une ligne, hors de vue jusqu’au retour du travail. Les onglets restent à portée : **La journée**, **Liste**, **Tableau**, **Gantt** et **Chercher** montrent tout. Dans Maintenant, **Nouveau ▾ ▸ Une tâche** le montre quand même, le formulaire d’une nouvelle tâche ouvert. Les rappels des tâches attendent aussi, jusqu’au réveil.
+Pendant le sommeil ([Les heures](hours.md#sleep) : la nuit, du moment de se détendre au réveil ; une sieste), **Maintenant** attend derrière une phrase, « Sommeil : rien ne dérange jusqu’à 07:00. », et **Montrer quand même**. Les onglets restent à portée : **La journée**, **Liste**, **Tableau**, **Gantt** et **Chercher** montrent tout. Dans Maintenant, **Nouveau ▾ ▸ Une tâche** le montre quand même, le formulaire d’une nouvelle tâche ouvert. Les rappels des tâches attendent aussi, jusqu’au réveil.
 
 ## Pour aller plus loin {#going-further}
 
@@ -364,7 +374,8 @@ Le ⚙ en haut de la page :
 - **Catégories** : renommées sur toutes les tâches qui les ont, ou retirées de toutes.
 - **Listes de tâches** : chaque liste qui ne contient que des tâches. La vôtre se renomme ici et sur son serveur à la prochaine synchronisation, et **Supprimer…** la supprime en entier, même avec des tâches dedans : une phrase dit d’abord ce qui part (combien de tâches, de quel serveur, ce que le serveur en garde), et une copie datée de la liste est gardée avant qu’elle parte, le chemin du retour ([Vos agendas sur leurs serveurs](agenda.md#agendas-on-their-servers)). Une liste que quelqu’un d’autre partage avec vous a **Ne plus l’afficher…** à la place. Un agenda qui prend aussi des événements se renomme et se supprime avec les agendas, dans Agenda ⚙ ▸ **Vos agendas**, et n’est pas listé ici ; à qui est une liste, à quoi elle sert et qui la voit restent là aussi.
 - **Une tâche sans durée compte** tant de minutes : 30 sauf si vous le changez, de 5 à 240.
-- **Les nouvelles tâches vont dans** : la liste où va une nouvelle tâche, tapée en une ligne ou dans son formulaire (où une autre peut se choisir).
+- **Les nouvelles tâches vont dans** : la liste sur laquelle s’ouvre le formulaire d’une nouvelle tâche (une autre peut s’y choisir), et où vont les nouvelles tâches des agents d’IA. La liste décide qui peut voir une tâche, puisqu’une liste peut être partagée.
+- **Ce à quoi sert une nouvelle tâche** : *Selon les heures, dans ce que permet sa liste* (sauf si vous le changez) ou *Selon sa liste* ([Une nouvelle tâche](#a-new-task)).
 - **Les créneaux vont dans** : l’agenda des tâches que vous fixez à une heure ; sauf si vous en choisissez un, « Tâches planifiées », créé la première fois sur le serveur de la liste de chaque tâche (pour une liste sur Google, l’agenda où vont les nouveaux événements ; pour une liste gardée sur cet appareil seulement, un agenda de cet appareil, sinon le moment reste sur la tâche même).
 - **Une alarme dans chaque créneau** : désactivée sauf si vous l’activez ; cinq minutes avant lui, dans les créneaux faits ou déplacés à partir de là.
 - **Une attente finie** : quand une attente après une étape faite est finie (une réponse due), un rappel discret, une fois, quand le travail est là. Activé sauf si vous le désactivez.
@@ -434,7 +445,7 @@ Things 3 et OmniFocus, qui ne tournent que sur les appareils d’Apple (OmniFocu
 | Des tâches qui en attendent d’autres | ✓ | ✗³ | ✗ | ✗ | ✗⁴ |
 | Un jour de début, distinct de la date demandée | ✓ | ✗⁵ | en partie⁶ | ✗ | ✓ |
 | Planifie votre journée de lui-même | ✓ | ✗ | en partie⁷ | ✗ | ✗ |
-| Une tâche en une ligne tapée | ✓ | ✓ | ✓ | en partie⁸ | en partie⁹ |
+| Une tâche en une ligne tapée | en partie (ses étapes, et la ligne de commande) | ✓ | ✓ | en partie⁸ | en partie⁹ |
 | Vues en tableau et en frise chronologique | ✓ | en partie¹⁰ | ✓¹¹ | ✗ | ✗ |
 | Un minuteur de concentration | ✓ | ✗¹² | ✓ | ✗ | en partie¹³ |
 | Rien de compté contre vous : ni retard en rouge, ni points | ✓ | ✗¹⁴ | ✗¹⁵ | ? | ✗¹⁶ |

@@ -1468,6 +1468,9 @@ mod tests {
         assert_eq!(titles, vec!["Buy a winter coat"]);
         assert_eq!(now(&cx, Weather::Clear, &BTreeSet::new()).now.unwrap().title, "Buy a winter coat");
         assert_eq!(board(&cx, None, Fold::Open).columns.iter().map(|c| c.cards.len()).sum::<usize>(), 1);
+        // The Gantt too (the test report of 30 November 2026: List, Board and Gantt, by agenda).
+        let bars: Vec<String> = timeline(&cx, None, &[false; 7], Fold::Open).rows.iter().map(|b| b.title.clone()).collect();
+        assert_eq!(bars, vec!["Buy a winter coat"]);
         assert_eq!(plan.items.len(), 2, "the plan whole");
     }
 

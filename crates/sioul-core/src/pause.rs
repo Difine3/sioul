@@ -340,6 +340,32 @@ pub fn extend(evening: &Evening, date: Date, zone: &TimeZone, lost: u32) -> Opti
 pub fn start_free(overrides: &mut Overrides, now: i64) {
     overrides.free_since = Some(now);
     overrides.free_nothing = None;
+    // "Work now" ends there: Free time asked for is Free time (review F6).
+    overrides.work_now = None;
+}
+
+/// "Work now" pressed (the test report of 30 November 2026): Free time, when
+/// on, ends first as coming back from it does (`end_free`: its working time
+/// counted, the end of work moved), so that its switch reads off and can be
+/// pressed again (review F6); then work until the time it is pressed in ends
+/// (`quiet::work_now_until` over the moment once Free time ended, `moment`),
+/// nothing when work's hours are there already. Returns the end of work Free
+/// time moved, to say as coming back says it.
+pub fn press_work_now(overrides: &mut Overrides, evening: &Evening, moves: bool, now: &Zoned, moment: impl Fn(&Overrides) -> crate::quiet::Mode) -> Option<i64> {
+    let moved = if overrides.free_from().is_some() { end_free(overrides, evening, now, moves) } else { None };
+    if let Some(until) = crate::quiet::work_now_until(&moment(overrides), now) {
+        overrides.work_now = Some(until);
+    }
+    moved
+}
+
+/// The day closed ("Work done for today"): leisure until work comes back
+/// (`back`); "A little longer" and "Work now" end with it (review F6).
+pub fn close_day(overrides: &mut Overrides, back: i64, now: i64) {
+    overrides.work_until = None;
+    overrides.work_now = None;
+    overrides.rest_until = Some(back);
+    overrides.rest_from = Some(now);
 }
 
 /// Free time ends at `now`: the working time it took today is added to the
@@ -399,6 +425,8 @@ pub fn moved_today(overrides: &Overrides, evening: &Evening, now: &Zoned, moves:
 pub fn start_pause(overrides: &mut Overrides, now: i64, saw: i64) {
     overrides.paused_since = Some(now);
     overrides.pause_saw = (saw > 0).then_some(saw);
+    // "Work now" ends there too (review F6).
+    overrides.work_now = None;
 }
 
 /// What coming back changes (P23–P24): the rest of today lighter (`lighter`),
@@ -810,6 +838,42 @@ mod tests {
         let none = Blocks::default();
         let no_night = Evening { latest_after: 600, blocks: &none, ..evening(&work, &held, &blocks) };
         assert_eq!(extend(&no_night, date, zone, 600).map(|(_, e)| hm(e)), Some("00:00".into()));
+    }
+
+    #[test]
+    fn work_now_ends_free_time_and_ends_with_free_time_a_pause_or_the_day() {
+        let blocks = health(&at("2026-10-02T12:00"));
+        let held = kept(&blocks);
+        let work = week();
+        let ev = evening(&work, &held, &blocks);
+        let moment = |o: &Overrides, now: &Zoned| mode(&work, &crate::vacations::DaysOff::default(), o, &health(now), now);
+        // Free time at 14:00, Work now pressed at 15:00: Free time ends (its switch off, pressed again
+        // later), counted as coming back; work's hours are there: no "Work now" needed.
+        let mut o = Overrides::default();
+        start_free(&mut o, stamp("2026-10-02T14:00"));
+        let now = at("2026-10-02T15:00");
+        press_work_now(&mut o, &ev, true, &now, |o| moment(o, &now));
+        assert!(o.free_from().is_none(), "Free time ended");
+        assert_eq!(moment(&o, &now).time, Time::Work);
+        // In the evening, Free time on: ended, and work until the night.
+        let mut o = Overrides::default();
+        let evening_now = at("2026-10-02T20:30");
+        start_free(&mut o, stamp("2026-10-02T20:00"));
+        press_work_now(&mut o, &ev, true, &evening_now, |o| moment(o, &evening_now));
+        assert!(o.free_from().is_none());
+        assert_eq!(moment(&o, &evening_now).reason, Reason::WorkNow);
+        // Free time pressed again: it is Free time, "Work now" gone.
+        start_free(&mut o, stamp("2026-10-02T20:40"));
+        let later = at("2026-10-02T20:45");
+        assert_eq!((moment(&o, &later).reason, o.work_now), (Reason::FreeTime, None));
+        // "Work done for today" after "Work now": the day is closed, at once.
+        let mut o = Overrides { work_now: Some(stamp("2026-10-02T22:00")), ..Overrides::default() };
+        close_day(&mut o, stamp("2026-10-05T09:00"), stamp("2026-10-02T20:50"));
+        assert_eq!(moment(&o, &at("2026-10-02T21:00")).reason, Reason::DoneForTheDay);
+        // A pause ends it too.
+        let mut o = Overrides { work_now: Some(stamp("2026-10-02T22:00")), ..Overrides::default() };
+        start_pause(&mut o, stamp("2026-10-02T21:00"), 0);
+        assert_eq!(o.work_now, None);
     }
 
     #[test]

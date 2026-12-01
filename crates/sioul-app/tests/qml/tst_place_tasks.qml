@@ -5,8 +5,7 @@
 // list keeps its place"), on a stand-in for Sioul that hands the whole
 // answer again after each change, as Rust does. List, scrolled to its
 // middle: a task ticked done from its row leaves the row at the top where it
-// was; the top one ticked, the next takes its place; a task captured in the
-// line above, out of sight, comes into view by the smallest move. The board
+// was; the top one ticked, the next takes its place. The board
 // on a computer: a card ticked moves to Done, and its column keeps its
 // place. Made-up tasks. Run by tools/qml-test.sh.
 
@@ -70,20 +69,12 @@ Item {
         function forgetNewTasks() {}
         function showTasksAnyway(on) {}
         function showTasks(by, done, query, project) {}
-        function listAccounts() { return "[]" }
         function foldTask(uid, open) {}
         function capture(line) { return JSON.stringify({ chips: [], edit: {} }) }
         function setTaskStatus(uid, status) {
             root.tasks = root.tasks.map(t => t.uid === uid ? Object.assign({}, t, { status: status }) : t)
             mock.tell()
             return ""
-        }
-        function addTask(title, parentUid, list) {
-            const made = root.task(100 + root.tasks.length, "Home")
-            made.title = title
-            root.tasks = root.tasks.concat([made])
-            mock.tell()
-            return JSON.stringify({ uid: made.uid })
         }
     }
 
@@ -150,7 +141,7 @@ Item {
 
         // A row's own circle, Done.
         function tick(row) {
-            const circle = all(row.row, i => i.Accessible.name === "task-done" && i.visible)[0]
+            const circle = all(row.row, i => i.Accessible.name === "task-mark-done" && i.visible)[0]
             verify(circle !== undefined, "its circle")
             mouseClick(circle)
             wait(0)
@@ -183,20 +174,6 @@ Item {
             tick(rows(list)[0])
             compare(rows(list)[0].uid, next.uid, "the next one at the top")
             compare(rows(list)[0].y, top.y, "in its place")
-        }
-
-        // Captured in the line above the list, filed at the end of Home: brought up until it shows.
-        function test_a_task_captured_comes_into_view() {
-            const list = showList()
-            toMiddle(list)
-            const line = all(page, i => i.placeholderText === "task-capture-hint" && i.visible)[0]
-            line.text = "Call the plumber"
-            line.accepted()
-            wait(0)
-            frame()
-            const made = rows(list).find(r => r.row.task.title === "Call the plumber")
-            verify(made !== undefined, "in view")
-            verify(Math.abs(made.y + made.height - list.height) < 1, "its bottom at the list's bottom: " + (made.y + made.height) + " / " + list.height)
         }
 
         // The board on a computer: a card ticked goes to Done; its column keeps its place.

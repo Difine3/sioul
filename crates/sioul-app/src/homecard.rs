@@ -2202,8 +2202,10 @@ mod tests {
         let porch = frame.porch.as_ref().unwrap();
         assert_eq!(porch.line, "The Porch opens tomorrow at 09:00.");
         assert!(porch.mail.is_empty(), "never mail waiting for later");
-        // Dinner comes first, then work again until 20:30.
-        assert_eq!(made.at("2026-10-05T19:30[Europe/Paris]").kind, "meals");
+        // Work now goes over dinner too (the test report of 30 November 2026:
+        // it overrides "a meal until …"), until 20:30.
+        assert_eq!(made.at("2026-10-05T19:30[Europe/Paris]").kind, "work");
+        assert_eq!(made.at("2026-10-05T19:30[Europe/Paris]").status, "Work shown until 20:30, by your choice.");
         assert_eq!(made.at("2026-10-05T20:15[Europe/Paris]").status, "Work shown until 20:30, by your choice.");
         // Strangers' mail waits for work and admin time: in leisure the Porch names none of it.
         let config = config();

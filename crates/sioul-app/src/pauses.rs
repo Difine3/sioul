@@ -169,6 +169,26 @@ pub(crate) fn set_free(mut sioul: Pin<&mut Sioul>, on: bool) -> QString {
     QString::from(&line)
 }
 
+/// "Work now" (the test report of 30 November 2026; `pause::press_work_now`):
+/// in Free time, Free time ends first, as coming back does, said as it says
+/// it; then work until the time it is pressed in ends. The hours unchanged.
+pub(crate) fn work_now(mut sioul: Pin<&mut Sioul>) {
+    let now = sioul_core::zone::now();
+    settle(&now);
+    let mut overrides = load();
+    let config = load_config();
+    let day = today(&now);
+    let moved = pause::press_work_now(&mut overrides, &day.evening(), config.free_time.moves, &now, |o| {
+        sioul_core::quiet::mode(&config.week_hours(), &sioul_core::vacations::DaysOff::of(&config), o, &crate::hours::blocks(&now), &now).on(&crate::dispatch::lines())
+    });
+    if !save(&mut sioul, &overrides) {
+        return;
+    }
+    let line = moved.map(|end| say("free-back-moved", &[("time", hm(end, &now))])).unwrap_or_default();
+    sioul.as_mut().set_status(QString::from(&line));
+    shown_again(sioul);
+}
+
 /// "Keep my usual end" (GP11, GP19): no reason asked; what no longer fits
 /// goes to later days.
 pub(crate) fn keep_usual_end(mut sioul: Pin<&mut Sioul>) {

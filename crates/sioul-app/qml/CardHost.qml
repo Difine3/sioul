@@ -363,6 +363,11 @@ Item {
                 if (host.ref !== null && host.ref.card === "task" && host.ref.making)
                     host.ref = Object.assign({}, host.ref, { owner: uid, making: false })
             })
+            // A new task not made (its list gone): its form again, its fields kept, a list to choose.
+            panel.remakeAsked.connect(edit => {
+                if (host.startNewTask(null) === "")
+                    host.taskPanel.restoreEdit(edit)
+            })
             // Gone to another task by itself (its bigger task, a step, what it waits for): the reference follows.
             panel.uidChanged.connect(() => {
                 if (host.ref !== null && host.ref.card === "task" && panel.uid !== "" && panel.uid !== host.ref.owner)

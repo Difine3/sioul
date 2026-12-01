@@ -5,6 +5,9 @@
 // about it: the date asked as time left, how long it takes, what it waits
 // for. Nothing is red; a date within a week is in a warmer tone. The same
 // task looks the same everywhere: in the list, on the board, in a panel.
+// A tick is written off the window's thread (backend `taskwrites`): the row
+// shows it at once, says "Saving…" until it is written, and takes no second
+// tick meanwhile; one that failed is said under the title, with Try again.
 
 pragma ComponentBehavior: Bound
 
@@ -55,8 +58,16 @@ ItemDelegate {
     // Picked or let go for a batch edit; `range`, every row from the last one picked.
     signal pick(string uid, bool range)
 
+    // Its writes under way or failed, as the backend says them (`taskSaves`: {saving, problem,
+    // failed, to}); null in the usual case, read only when something is saved at all.
+    readonly property var save: row.sioul && typeof row.sioul.taskSaves === "string" && row.sioul.taskSaves !== "" ? (JSON.parse(row.sioul.taskSaves)[row.task.uid] || null) : null
+    readonly property bool saving: row.save !== null && row.save.saving === true
+    // Written, its plan not read yet: what was asked stays shown, and no second tick.
+    readonly property bool settling: row.save !== null && row.save.settling === true
+    // The status shown: a tick asked or written, until its plan is read, else the task's own.
+    readonly property string status: row.save !== null && row.save.to ? row.save.to : row.task.status
     // Done or dropped: its circle filled, its title quieter.
-    readonly property bool done: row.task.status === "completed" || row.task.status === "cancelled"
+    readonly property bool done: row.status === "completed" || row.status === "cancelled"
     // The words under its title that say something: the date asked, the length, the
     // steps, what it waits for, where you stopped.
     // Folded, its one line: its appointment's time and its next step, never a count.
@@ -142,17 +153,31 @@ ItemDelegate {
 
             readonly property string bySteps: row.task.has_steps && row.sioul ? row.sioul.text("task-done-by-steps") : ""
 
+            // What a click does, in words: its tip and screen readers say it.
+            readonly property string does: circle.bySteps !== "" ? circle.bySteps : row.sioul ? row.sioul.text(row.done ? "task-mark-open" : "task-mark-done") : ""
+
+            objectName: "taskRowCircle"
             visible: !(row.selecting && row.pickable)
             Layout.alignment: Qt.AlignTop
             Layout.topMargin: 2
             implicitWidth: 20
             implicitHeight: 20
-            enabled: !row.task.read_only
-            Accessible.name: circle.bySteps !== "" ? circle.bySteps : row.sioul ? row.sioul.text(row.done ? "task-open-again" : "task-done") : ""
-            ToolTip.visible: circle.bySteps !== "" && circle.hovered
-            ToolTip.text: row.theme.plain(circle.bySteps)
+            // While its change is written, and until its plan is read, a second click sends nothing.
+            enabled: !row.task.read_only && !row.saving && !row.settling
+            Accessible.role: Accessible.CheckBox
+            Accessible.checkable: true
+            Accessible.checked: row.done
+            Accessible.name: circle.does
+            Accessible.description: row.task.title
+            ToolTip.visible: circle.hovered && circle.does !== ""
+            ToolTip.text: row.theme.plain(circle.does)
             ToolTip.delay: 400
+            HoverHandler {
+                cursorShape: circle.enabled && !row.task.has_steps ? Qt.PointingHandCursor : Qt.ArrowCursor
+            }
             onClicked: {
+                if (row.saving || row.settling)
+                    return
                 if (circle.bySteps !== "")
                     row.sioul.status = circle.bySteps
                 else
@@ -162,13 +187,24 @@ ItemDelegate {
             contentItem: Item {}
             background: Rectangle {
                 radius: 10
+                // A tick under way shows at once, lighter until it is written.
                 color: row.done ? row.theme.accent : "transparent"
+                opacity: row.saving ? 0.55 : 1
                 border.width: (circle.hovered && !row.task.has_steps) || circle.visualFocus ? 2 : 1.5
                 border.color: row.task.has_steps ? row.theme.line : circle.hovered ? row.theme.accent : row.theme.muted
 
+                // Hovered, open: the tick it would make, faint, so that the circle reads as "mark done".
+                Label {
+                    anchors.centerIn: parent
+                    visible: !row.done && circle.hovered && circle.enabled && !row.task.has_steps
+                    text: "✓"
+                    textFormat: Text.PlainText
+                    font.pixelSize: 13
+                    color: row.theme.accent
+                }
                 // Started: the left half filled.
                 Rectangle {
-                    visible: row.task.status === "in-process"
+                    visible: row.status === "in-process"
                     x: 3
                     y: 3
                     width: 7
@@ -179,7 +215,7 @@ ItemDelegate {
                 Label {
                     anchors.centerIn: parent
                     visible: row.done
-                    text: row.task.status === "cancelled" ? "×" : "✓"
+                    text: row.status === "cancelled" ? "×" : "✓"
                     textFormat: Text.PlainText
                     font.pixelSize: 13
                     color: row.theme.accentText
@@ -234,7 +270,7 @@ ItemDelegate {
                     maximumLineCount: 2
                     font.pixelSize: row.compact ? 14 : 15
                     font.weight: row.task.has_steps ? Font.DemiBold : Font.Normal
-                    font.strikeout: row.task.status === "cancelled"
+                    font.strikeout: row.status === "cancelled"
                     color: row.done ? row.theme.muted : row.theme.text
                 }
                 // Pinned to a time (its block in your calendar, docs/tasks.md): a small pin and when, quietly.
@@ -296,6 +332,42 @@ ItemDelegate {
                 elide: Text.ElideRight
                 font.pixelSize: 12
                 color: row.theme.muted
+            }
+            // Its change being written, said calmly; one that failed, with Try again and Leave it.
+            // Made only then: every other row stays as light as before.
+            Loader {
+                active: row.save !== null && (row.saving || row.save.problem !== "")
+                visible: active
+                Layout.fillWidth: true
+                sourceComponent: Flow {
+                    spacing: 8
+                    Label {
+                        objectName: "taskRowSaving"
+                        width: Math.min(implicitWidth, parent.width)
+                        height: retryButton.visible ? retryButton.height : implicitHeight
+                        verticalAlignment: Text.AlignVCenter
+                        text: row.save === null ? "" : row.saving ? row.sioul.text("task-saving") : row.sioul.textWith(row.save.failed === "done" ? "task-save-failed-done" : "task-save-failed", "problem", row.save.problem)
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 12
+                        color: row.save !== null && !row.saving ? row.theme.warm : row.theme.muted
+                    }
+                    Button {
+                        id: retryButton
+
+                        objectName: "taskRowRetry"
+                        visible: row.save !== null && !row.saving && row.save.problem !== ""
+                        flat: true
+                        text: row.sioul ? row.sioul.text("task-save-try-again") : ""
+                        onClicked: row.sioul.retryTaskSave(row.task.uid)
+                    }
+                    Button {
+                        visible: retryButton.visible
+                        flat: true
+                        text: row.sioul ? row.sioul.text("task-save-leave") : ""
+                        onClicked: row.sioul.setAsideTaskSave(row.task.uid)
+                    }
+                }
             }
             // Set aside by an appointment over (the done tasks list it, however old):
             // said so, with Bring back, which needs no card (review of 4d7bab4, later 8).

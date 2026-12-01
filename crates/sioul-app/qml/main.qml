@@ -3574,9 +3574,11 @@ SioulWindow {
                 () => console.warn("composed: fold: " + sioul.foldStep("demo-task-photos", true)),
                 () => {},
                 () => console.warn("composed: steps: " + grabber.stepsOf("demo-task-mockup")),
-                () => console.warn("composed: sketch done: " + sioul.setTaskStatus("demo-task-sketch", "completed")),
-                () => console.warn("composed: send done: " + sioul.setTaskStatus("demo-task-send-mockup", "completed")),
-                () => {},
+                // Written apart (`taskwrites`): what the call answers ("" when taken), then the status line once written.
+                () => console.warn("composed: sketch asked: " + JSON.stringify(sioul.setTaskStatus("demo-task-sketch", "completed")) + " " + sioul.taskSaves),
+                () => console.warn("composed: sketch said: " + sioul.status),
+                () => console.warn("composed: send asked: " + JSON.stringify(sioul.setTaskStatus("demo-task-send-mockup", "completed")) + " " + sioul.taskSaves),
+                () => console.warn("composed: send said: " + sioul.status),
                 () => console.warn("composed: mock-up: " + JSON.parse(sioul.task("demo-task-mockup") || "{}").card.status),
                 () => grabber.save("composed-done"),
                 () => window.close()

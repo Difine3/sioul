@@ -610,6 +610,9 @@ pub fn for_view(view: &str, config: &Config, tr: &Translator, lists: &[(String, 
                 .chain(lists.iter().map(|(id, name)| Choice { value: SettingValue::Text(id.clone()), label: name.clone() }))
                 .collect();
             s.places = places_of(&s.choices, crate::vdir::Kind::Calendars, config, tr);
+            // A new task's domain in its form: the hours within its list, or its list's whole (areas.rs, `NewTaskArea`).
+            let s = b.push("tasks.new_area", "task-new-area", Kind::Choice, SettingValue::Text(config.tasks.new_area().id().to_string()));
+            s.choices = [crate::areas::NewTaskArea::Hours, crate::areas::NewTaskArea::List].iter().map(|a| Choice { value: SettingValue::Text(a.id().to_string()), label: tr.text(&format!("set-task-new-area-{}", a.id()), None) }).collect();
             // Where a task pinned to a time goes, as an event (docs/tasks.md, "Pinned to a time").
             let calendars: Vec<Choice> = crate::vdir::collections(crate::vdir::Kind::Calendars)
                 .into_iter()
@@ -1715,7 +1718,7 @@ mod tests {
         // beside how far back) and under them (the AI's key).
         assert_eq!(keys("account:a"), vec!["account.a.area", "account.a.history_weeks", "account.a.fetch_minutes", "account.a.shield", "account.a.shield_ai"]);
         assert_eq!(keys("accounts"), vec!["fetch_minutes", "ai_key"]);
-        assert_eq!(keys("tasks"), vec!["office_hours", "tasks.kind", "tasks.estimate", "tasks.list", "tasks.blocks", "tasks.block_alarms", "reminders.waits", "planning.start", "planning.window_days", "planning.even_days", "planning.gain_slots", "quiet.work", "quiet.personal", "github.enabled"]);
+        assert_eq!(keys("tasks"), vec!["office_hours", "tasks.kind", "tasks.estimate", "tasks.list", "tasks.new_area", "tasks.blocks", "tasks.block_alarms", "reminders.waits", "planning.start", "planning.window_days", "planning.even_days", "planning.gain_slots", "quiet.work", "quiet.personal", "github.enabled"]);
         assert_eq!(for_view("tasks", &config, &tr, &[("acct/plan".into(), "Plan".into())], None).iter().find(|s| s.key == "tasks.list").unwrap().choices.len(), 2);
         // A lane's help holds no setting: the senders you know are Porch ⚙'s alone, the
         // automatic senders' words Settings ▸ Words'.

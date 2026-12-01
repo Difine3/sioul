@@ -989,7 +989,8 @@ fn replan_now(qt: &QtThread, shared: &Arc<Shared>) {
         // The full views show every task, work, admin and leisure, whatever the hour, as the
         // unified mailbox does: the hours shape Now alone (8 November 2026). What you said
         // still holds there: one kind, a category, a project, a list you turned off.
-        let full_filter = Filter { quiet: None, fresh: BTreeMap::new(), lists_off: agendas.hidden_by_hand(), ..page_filter.clone() };
+        // The lists left out are the Agenda's full views' (one filter, one logic: a set chosen shows alone).
+        let full_filter = Filter { quiet: None, fresh: BTreeMap::new(), lists_off: agendas.hidden_in_agenda_full(), ..page_filter.clone() };
         let full = desk.context_with(&full_filter);
         let project = Some(state.project.as_str()).filter(|c| !c.is_empty());
         let rest = desk.settings.rest_days();
@@ -1031,6 +1032,8 @@ fn replan_now(qt: &QtThread, shared: &Arc<Shared>) {
         // Today's meals as the plan before pushed them past today's events (Health's list reads them).
         let shifts_before = plan_shown().filter(|p| p.made_on == made_on).map(|p| p.settings().shifts.clone());
         publish(PlanShown { stamp, made_on, desk: Arc::clone(&desk), today: today_laid });
+        // The tasks' writes this plan read: the rows and forms no longer hold them (`taskwrites`, review F1).
+        crate::taskwrites::plan_read(stamp.written);
         // Published: the agenda draws from it (a re-plan asked meanwhile sets it again).
         due.published();
         crate::agenda::show_agenda(&qt, &shared);
@@ -1253,8 +1256,20 @@ fn write(qt: &QtThread, shared: &Arc<Shared>, path: &Path, text: &str) -> Result
     Ok(())
 }
 
+/// The list a new task's form names: that one, refused in words when it is
+/// gone or can no longer be written (removed on its server, in another app),
+/// never another in its place, which could be a list shared with others
+/// (review F4); none named: the usual one (`target_list`).
+pub(crate) fn chosen_list(id: &str) -> Result<Collection, String> {
+    if id.trim().is_empty() {
+        return target_list("");
+    }
+    tasks::lists().into_iter().find(|c| !c.read_only && format!("{}/{}", c.account, c.id) == id).ok_or_else(|| tr().text("task-list-gone", None))
+}
+
 /// The list a new task goes into: the one chosen ("account/id"), else the
 /// usual one (Tasks ⚙, "New tasks go into"), else the first made for tasks.
+/// For what Sioul makes by itself; the form's tasks go through `chosen_list`.
 pub(crate) fn target_list(id: &str) -> Result<Collection, String> {
     let lists: Vec<Collection> = tasks::lists().into_iter().filter(|c| !c.read_only).collect();
     let usual = load_config().tasks.list.clone().unwrap_or_default();
@@ -1269,14 +1284,30 @@ pub(crate) fn target_list(id: &str) -> Result<Collection, String> {
 /// a title. {"error"} when what it comes from is gone.
 pub(crate) fn new_form(shared: &Shared, from: &str, key: &str, start: f64, list: &str) -> String {
     let made = if from.is_empty() { Ok(TaskEdit::default()) } else { linked_edit(shared, from, key, start) };
-    let edit = match made {
+    let mut edit = match made {
         Ok(edit) => edit,
         Err(error) => return answer(Err(error)),
     };
     let loaded = loaded(shared);
     let config = load_config();
-    let target = target_list(list).ok();
+    let target = chosen_list(list).ok();
     let list_id = target.as_ref().map(|c| format!("{}/{}", c.account, c.id)).unwrap_or_default();
+    // What it is for, preset (docs/areas.md, "A new task's domain"): the hours within its
+    // list's domain, or its list's (Tasks ⚙); the list decides who can see it. Nothing
+    // preset when neither says anything (a blank profile), nor over a domain given.
+    let how = config.tasks.new_area();
+    let list_area = target.as_ref().map(|c| sioul_core::agendas::agenda_of(c, &config).area);
+    // Its project or its tags say one already (Add ▾ ▸ A task on a client's project): nothing
+    // preset over them, the task follows them (review F8).
+    let tagged = Task { categories: edit.categories.clone(), projects: edit.projects.clone(), list_id: list_id.clone(), ..Task::default() };
+    let tags = sioul_core::areas::TaskAreas::of_config(&config, &loaded.projects).said_by_tags(&tagged);
+    let preset = sioul_core::areas::new_task_preset(tags, list_area, crate::hours::time_without_breaks(&sioul_core::zone::now()), how);
+    let area_preset = edit.area.trim().is_empty() && !preset.is_empty();
+    if area_preset {
+        edit.area = preset.id();
+    }
+    // Where what it is for comes from: "preset", "tags" (its project, its tags), "" (nothing says).
+    let area_from = if area_preset { "preset" } else if edit.area.trim().is_empty() && tags.is_some() { "tags" } else { "" };
     let limited = target
         .as_ref()
         .map(|c| sioul_core::capabilities::task_fields_lost(sioul_core::capabilities::provider_of_collection(config.account(&c.account), c), false))
@@ -1302,6 +1333,11 @@ pub(crate) fn new_form(shared: &Shared, from: &str, key: &str, start: f64, list:
         "supplies": crate::supplies::of_task(&Task::default()),
         "lists": writable_lists(),
         "list": list_id,
+        // Its domain preset, and how (`tasks.new_area`): the form says why, and a list
+        // chosen presets it again until it is set by hand.
+        "area_preset": area_preset,
+        "area_from": area_from,
+        "area_how": how.id(),
         "limited": limited,
         "budget": "",
         "source": source,
@@ -1316,11 +1352,16 @@ pub(crate) fn new_form(shared: &Shared, from: &str, key: &str, start: f64, list:
 
 /// Makes a task in a list; returns its UID.
 fn create(qt: &QtThread, shared: &Arc<Shared>, edit: &TaskEdit, list: &str) -> Result<String, String> {
+    let target = target_list(list)?;
+    create_as(qt, shared, edit, &target, &vdir::new_name())
+}
+
+/// Makes a task in `target` under `uid`; returns it.
+fn create_as(qt: &QtThread, shared: &Arc<Shared>, edit: &TaskEdit, target: &Collection, uid: &str) -> Result<String, String> {
     if edit.title.trim().is_empty() {
         return Err(tr().text("task-no-title", None));
     }
-    let target = target_list(list)?;
-    let uid = vdir::new_name();
+    let uid = uid.to_string();
     let (zone, now) = (sioul_core::zone::current(), sioul_core::zone::now());
     // A step goes after its bigger task's others, as they are on disk now: the
     // page may not have read the one added a moment ago (`tasks::next_in_sequence`).
@@ -1589,13 +1630,17 @@ fn retarget_note(qt: &QtThread, shared: &Arc<Shared>, loaded: &Loaded, path: &st
 /// One task in full, with its lists and what it is tied to, as JSON.
 pub(crate) fn task(shared: &Shared, uid: &str) -> String {
     // The plan as last made (`PlanShown`), never made again here, on the
-    // window's thread (§2.5.6 of the unified agenda's proposal); a task not
-    // in it yet (made a moment ago), or no plan yet: made now, once. A write
-    // since is followed by the Tasks job, whose new plan reads it again.
-    let shown = plan_shown().filter(|s| s.desk.task(uid).is_some());
-    let desk = match &shown {
-        Some(shown) => Arc::clone(&shown.desk),
-        None => Arc::new(Desk::new(loaded(shared), shared)),
+    // window's thread (§2.5.6 of the unified agenda's proposal); no plan yet:
+    // made now, once. A task the plan does not know yet (made a moment ago):
+    // "", the plan under way reads it and the window reads it then (the lag of
+    // a new task's form, test report of 30 November 2026). A write since is
+    // followed by the Tasks job, whose new plan reads it again.
+    let last = plan_shown();
+    let shown = last.as_ref().filter(|s| s.desk.task(uid).is_some());
+    let desk = match (shown, &last) {
+        (Some(shown), _) => Arc::clone(&shown.desk),
+        (None, Some(_)) => return String::new(),
+        (None, None) => Arc::new(Desk::new(loaded(shared), shared)),
     };
     let loaded = Arc::clone(&desk.loaded);
     let Some(known) = desk.task(uid) else { return String::new() };
@@ -1862,16 +1907,41 @@ fn notes_fit(task: &Task, notes: &str) -> Result<(), String> {
 
 /// Saves the task form; an empty UID makes a new task in `list`. Returns {"uid"} or {"error"}.
 pub(crate) fn save(qt: &QtThread, shared: &Arc<Shared>, uid: &str, edit: &str, list: &str) -> String {
+    if uid.is_empty() {
+        let made = serde_json::from_str::<TaskEdit>(edit).map_err(|e| e.to_string()).and_then(|edit| {
+            new_refusal(&edit, list)?;
+            create_as(qt, shared, &edit, &chosen_list(list)?, &vdir::new_name())
+        });
+        return answer(made);
+    }
+    answer(save_said(qt, shared, uid, edit))
+}
+
+/// What keeps a new task from being made, said as the form says its errors:
+/// no title, a date asked its start would make refused, no list to take it.
+pub(crate) fn new_refusal(edit: &TaskEdit, list: &str) -> Result<(), String> {
+    if edit.title.trim().is_empty() {
+        return Err(tr().text("task-no-title", None));
+    }
+    if let Some(word) = tasks::dates_refusal(&edit.start, &edit.due) {
+        return Err(tr().text(word, None));
+    }
+    chosen_list(list).map(drop)
+}
+
+/// A new task made under `uid`, given when it was asked (`taskwrites`: the
+/// form goes on with it before it is written). Returns its UID, else what went wrong.
+pub(crate) fn make_as(qt: &QtThread, shared: &Arc<Shared>, uid: &str, edit: &str, list: &str) -> Result<String, String> {
+    let edit: TaskEdit = serde_json::from_str(edit).map_err(|e| e.to_string())?;
+    new_refusal(&edit, list)?;
+    create_as(qt, shared, &edit, &chosen_list(list)?, uid)
+}
+
+/// The form's fields saved over a task's file as it is now. Returns its UID, else what went wrong.
+pub(crate) fn save_said(qt: &QtThread, shared: &Arc<Shared>, uid: &str, edit: &str) -> Result<String, String> {
     // The form as it read the task (`read`), when it says it: only what it changed since is written.
     let read: Option<TaskEdit> = serde_json::from_str::<serde_json::Value>(edit).ok().and_then(|v| v.get("read").cloned()).and_then(|r| serde_json::from_value(r).ok());
-    let result = serde_json::from_str::<TaskEdit>(edit).map_err(|e| e.to_string()).and_then(|edit| {
-        if uid.is_empty() {
-            // A date asked its start would make refused, said as the form says its other errors.
-            if let Some(word) = tasks::dates_refusal(&edit.start, &edit.due) {
-                return Err(tr().text(word, None));
-            }
-            return create(qt, shared, &edit, list);
-        }
+    serde_json::from_str::<TaskEdit>(edit).map_err(|e| e.to_string()).and_then(|edit| {
         // Notes its list would cut: said, nothing written (the field keeps what was typed).
         if let Ok(task) = find(shared, uid)
             && task.notes != edit.notes
@@ -1911,8 +1981,7 @@ pub(crate) fn save(qt: &QtThread, shared: &Arc<Shared>, uid: &str, edit: &str, l
         // Its timer running, or a step's of it: its Busy noted with it, so that you are busy, or no longer, at once (`busy::timer`).
         busy_follows(shared, uid, written_busy);
         Ok(uid.to_string())
-    });
-    answer(result)
+    })
 }
 
 /// The running timer, when one runs on `uid` or a step of it, takes the Busy
@@ -1967,64 +2036,56 @@ pub(crate) fn captured(shared: &Shared, line: &str) -> String {
     crate::backend::json(&capture::capture(line, sioul_core::zone::now().date(), &projects, &load_config().task_kinds(tr())))
 }
 
-/// A task from a typed line, a step of `parent` when given.
-pub(crate) fn add(qt: &QtThread, shared: &Arc<Shared>, line: &str, parent: &str, list: &str) -> String {
+/// A step of `parent` from a typed line: in its bigger task's list, with its
+/// projects. A task of its own is made in its form, its list and its domain
+/// at the top (the line that made one went on 30 November 2026).
+pub(crate) fn add_step(qt: &QtThread, shared: &Arc<Shared>, line: &str, parent: &str) -> String {
     let projects: Vec<String> = loaded(shared).projects.iter().map(|c| c.id.clone()).collect();
     let config = load_config();
     let mut edit = capture::capture(line, sioul_core::zone::now().date(), &projects, &config.task_kinds(tr())).edit;
-    edit.parent = parent.to_string();
-    // In quiet time, a thought noted waits for work to come back, out of sight.
-    let now = sioul_core::zone::now();
-    let mode = crate::hours::mode_at(&now);
-    let mut noted = String::new();
-    if edit.start.is_empty()
-        && parent.is_empty()
-        && mode.quiet
-        && let Some(back) = mode.back
-    {
-        edit.start = back.date().to_string();
-        noted = say("task-noted-for", &[("day", day_name(back.date(), now.date()))]);
-    }
-    // A step goes into its bigger task's list, and its project.
-    let list = match find(shared, parent) {
-        Ok(bigger) => {
-            for project in bigger.projects {
-                if !edit.projects.contains(&project) {
-                    edit.projects.push(project);
-                }
-            }
-            bigger.list_id
-        }
-        Err(_) => list.to_string(),
+    let bigger = match find(shared, parent) {
+        Ok(bigger) => bigger,
+        Err(e) => return answer(Err(e)),
     };
-    let made = create(qt, shared, &edit, &list);
-    if made.is_ok() && !noted.is_empty() {
-        tell(qt, shared, noted);
+    edit.parent = parent.to_string();
+    for project in bigger.projects {
+        if !edit.projects.contains(&project) {
+            edit.projects.push(project);
+        }
     }
-    answer(made)
+    answer(create(qt, shared, &edit, &bigger.list_id))
 }
 
-/// Done, started, open again or dropped; returns what it changed, in a sentence.
-pub(crate) fn set_status(qt: &QtThread, shared: &Arc<Shared>, uid: &str, status: &str) -> String {
+/// Done, started, open again or dropped; returns what it changed, in a
+/// sentence, else what went wrong. The window asks it on the task's own line,
+/// off its thread (`taskwrites`): it builds the plan twice.
+pub(crate) fn set_status_said(qt: &QtThread, shared: &Arc<Shared>, uid: &str, status: &str) -> Result<String, String> {
     let status = match status {
         "completed" => Status::Completed,
         "in-process" => Status::InProcess,
         "cancelled" => Status::Cancelled,
         _ => Status::NeedsAction,
     };
-    let before = Desk::new(loaded(shared), shared);
+    // The files as they are now, never the cache: a step ticked a moment before is read done,
+    // so that the bigger task closes with its last step (review F3). Off the window's thread.
+    let fresh = Arc::new(read_loaded(shared));
+    if let Ok(mut cache) = shared.loaded.lock() {
+        *cache = Some(Arc::clone(&fresh));
+    }
+    let before = Desk::new(fresh, shared);
     // A row set aside by its appointment ticked open: brought back, its task set aside with it
     // too, as Bring back does (review of 468a123, §3.8), never the step alone under a task set aside.
     if status == Status::NeedsAction && before.loaded.tasks.iter().any(|t| t.uid == uid && sioul_core::pairs::is_set_aside(t)) {
         let answer: serde_json::Value = serde_json::from_str(&bring_back(qt, shared, uid)).unwrap_or_default();
-        return answer["error"].as_str().unwrap_or_default().to_string();
+        return match answer["error"].as_str().unwrap_or_default() {
+            "" => Ok(String::new()),
+            problem => Err(problem.to_string()),
+        };
     }
     // The step as it was, for Undo when its bigger task closes with it.
     let step_was = before.loaded.tasks.iter().find(|t| t.uid == uid).map(|t| (PathBuf::from(&t.key), crate::files::read_to_string(&t.key).ok()));
     let result = change(qt, shared, uid, |text| tasks::set_status(text, status, &sioul_core::zone::current(), &sioul_core::zone::now()));
-    if let Err(e) = result {
-        return e;
-    }
+    result?;
     // Its bigger task, without an estimate of its own, done with its last step (docs/tasks.md, "Composed tasks"): said, with Undo.
     // Only a step done for good: a repeating one's turn comes back open, and closes nothing.
     let for_good = step_was.as_ref().and_then(|(path, _)| crate::files::read_to_string(path).ok()).is_some_and(|text| sioul_core::composed::done_for_good(&text));
@@ -2047,14 +2108,14 @@ pub(crate) fn set_status(qt: &QtThread, shared: &Arc<Shared>, uid: &str, status:
         crate::agents::say(qt, shared, sioul_core::agentwrites::Said { at: 0, line: line.clone(), files });
         let done = uid.to_string();
         let _ = qt.queue(move |mut sioul| sioul.as_mut().task_done(QString::from(&done)));
-        return line;
+        return Ok(line);
     }
     // Done or dropped (a repeating one's turn done): its blocks not begun go, one under way ends now (`blocks`).
     if matches!(status, Status::Completed | Status::Cancelled) {
         crate::blocks::closed(qt, shared, uid, Timestamp::now().as_second());
     }
     if status != Status::Completed {
-        return String::new();
+        return Ok(String::new());
     }
     // What finishing it freed, said once (docs/tasks.md: close the loop fast).
     let after = Desk::new(Arc::new(read_loaded(shared)), shared);
@@ -2067,7 +2128,7 @@ pub(crate) fn set_status(qt: &QtThread, shared: &Arc<Shared>, uid: &str, status:
     // "How was it?" offered on the status line, after the line that says it is done.
     let done = uid.to_string();
     let _ = qt.queue(move |mut sioul| sioul.as_mut().task_done(QString::from(&done)));
-    line
+    Ok(line)
 }
 
 /// How a task was, felt ("How was it?"): today's rating, JSON {cognitive,
@@ -2186,26 +2247,6 @@ pub(crate) fn search(shared: &Shared, query: &str, except: &str) -> String {
     serde_json::Value::Array(found).to_string()
 }
 
-/// Makes a task list; the next sync creates it on the account's server ("local": kept here only).
-pub(crate) fn new_list(qt: &QtThread, shared: &Arc<Shared>, account: &str, name: &str) -> String {
-    match vdir::create(Kind::Calendars, account, name.trim(), None, &["VTODO"]) {
-        Ok(list) => {
-            pim::nudge(shared, account);
-            show_work(qt, shared);
-            format!("{}/{}", list.account, list.id)
-        }
-        Err(e) => e,
-    }
-}
-
-/// The accounts a task list can be made in: contacts-and-calendars accounts
-/// (a Google one makes it in Google Tasks), and "local".
-pub(crate) fn list_accounts() -> String {
-    let mut ids: Vec<String> = load_config().accounts.iter().filter(|a| a.is_dav()).map(|a| a.id.clone()).collect();
-    ids.push("local".into());
-    crate::backend::json(&ids)
-}
-
 // Focus.
 
 #[derive(Serialize)]
@@ -2298,8 +2339,15 @@ pub(crate) fn focus_stop(qt: &QtThread, shared: &Arc<Shared>, done: bool, note: 
     args.set("minutes", session.minutes.to_string());
     let kept = tr().text("focus-stopped", Some(&args));
     if done {
-        let effect = set_status(qt, shared, &running.task, "completed");
-        return format!("{kept} {effect}");
+        // Done on its task's own line, off the window's thread (`taskwrites`): what it freed is said once written.
+        tell(qt, shared, kept.clone());
+        // Another tick of it still on its way: said, never dropped in silence (review F2).
+        if !crate::taskwrites::status(qt, shared, &running.task, "completed") {
+            let line = format!("{kept} {}", tr().text("task-status-waits", None));
+            tell(qt, shared, line.clone());
+            return line;
+        }
+        return kept;
     }
     tell(qt, shared, kept.clone());
     show_work(qt, shared);
@@ -3220,6 +3268,32 @@ pub(crate) fn mail_note(qt: &QtThread, shared: &Arc<Shared>, path: &str) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A list the form named, gone (removed on its server or in another app)
+    /// when the task is made: refused in words, never another list in its
+    /// place, which may be shared (review F4); what Sioul makes by itself
+    /// still goes to the usual list. And a form on a profile with no list for
+    /// it and no hours (the blank profile of the test report of 30 November
+    /// 2026): it opens, nothing preset, nothing said, no list.
+    #[test]
+    fn a_list_gone_is_never_replaced_and_a_blank_form_presets_nothing() {
+        sioul_core::config::stand_ins_only();
+        let shared = Arc::new(Shared::default());
+        let kept = sioul_core::vdir::create(sioul_core::vdir::Kind::Calendars, sioul_core::vdir::LOCAL, "Family errands", None, &["VTODO"]).unwrap();
+        let gone = "local/health-gone-meanwhile";
+        assert!(target_list(gone).is_ok(), "Sioul's own tasks: the usual list");
+        assert_eq!(chosen_list(gone).err().as_deref(), Some(tr().text("task-list-gone", None).as_str()), "the form's: refused, said");
+        let edit = TaskEdit { title: "Book the blood test".into(), ..TaskEdit::default() };
+        assert_eq!(new_refusal(&edit, gone).err().as_deref(), Some(tr().text("task-list-gone", None).as_str()));
+        assert!(new_refusal(&edit, &format!("{}/{}", kept.account, kept.id)).is_ok(), "a list that is there: made there");
+        // The form opened on a list that is not there, no hours set: nothing preset.
+        if load_config().week_hours().is_empty() {
+            let blank: serde_json::Value = serde_json::from_str(&new_form(&shared, "", "", 0.0, gone)).unwrap();
+            assert!(blank.get("error").is_none(), "{blank}");
+            assert_eq!((blank["list"].as_str(), blank["edit"]["area"].as_str(), blank["area_preset"].as_bool()), (Some(""), Some(""), Some(false)), "{blank}");
+        }
+        let _ = std::fs::remove_dir_all(&kept.dir);
+    }
 
     /// A running timer follows the Busy of its task as written, and of its
     /// bigger tasks (reviews B10 and B15): marking the bigger task busy makes

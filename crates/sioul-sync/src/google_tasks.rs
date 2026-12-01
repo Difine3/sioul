@@ -168,7 +168,8 @@ pub fn sync(account: &Account) -> Result<Report, SyncError> {
         kept.insert(url);
         report.collections += 1;
     }
-    forget_gone(&account.id, &kept);
+    // Lists gone on Google (removed there or in another app): the pages read again.
+    report.registered += forget_gone(&account.id, &kept);
     Ok(report)
 }
 
@@ -215,7 +216,9 @@ fn send_list_changes(api: &Api, account: &str) -> Result<(), SyncError> {
 }
 
 /// Lists deleted on Google go here too, unless something here was never sent.
-fn forget_gone(account: &str, kept: &BTreeSet<String>) {
+/// Returns how many went.
+fn forget_gone(account: &str, kept: &BTreeSet<String>) -> usize {
+    let mut gone = 0;
     for collection in vdir::every_collection(Kind::Calendars).into_iter().filter(|c| c.account == account) {
         let state = State::load(&collection.state_path());
         if !is_tasks_list(&state.url) || kept.contains(&state.url) || state.pending {
@@ -229,7 +232,9 @@ fn forget_gone(account: &str, kept: &BTreeSet<String>) {
         }
         let _ = crate::files::remove_dir_all(&collection.dir);
         let _ = crate::files::remove_file(collection.state_path());
+        gone += 1;
     }
+    gone
 }
 
 fn files(dir: &Path) -> BTreeSet<String> {
@@ -242,8 +247,12 @@ fn hash_of(path: &Path) -> Option<String> {
 
 #[allow(clippy::too_many_arguments)]
 fn sync_list(api: &Api, account: &str, id: &str, local: &str, title: &str, zone: &TimeZone, report: &mut Report) -> Result<(), SyncError> {
-    let dir = vdir::prepare(Kind::Calendars, account, local, title, None).map_err(|e| SyncError::Disk(e.to_string()))?;
     let state_path = vdir::state_path(account, Kind::Calendars, local);
+    // A list new here (made on Google, or in another app, while Sioul runs): the pages read again.
+    if !crate::files::exists(&state_path) {
+        report.registered += 1;
+    }
+    let dir = vdir::prepare(Kind::Calendars, account, local, title, None).map_err(|e| SyncError::Disk(e.to_string()))?;
     let mut state = State::load(&state_path);
     state.url = list_url(id);
     state.components = vec!["VTODO".into()];

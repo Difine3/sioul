@@ -310,6 +310,9 @@ Item {
         if (page.visible) {
             page.comesDays = page.comesPage
             page.readAgain()
+            // Calendars and lists made or removed elsewhere while Sioul runs: asked of their servers (at most every five minutes).
+            if (typeof page.sioul.refreshLists === "function")
+                page.sioul.refreshLists()
             if (page.dosesAsked)
                 page.sioul.refreshHealth()
         }

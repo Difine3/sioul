@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-// One line, one task: "Call the CAF tomorrow ~15m #housing {30/10}". What the
+// One line, one step of a task: "Call the CAF tomorrow ~15m {30/10}". What the
 // line says besides the title shows as chips while typing, so nothing is
-// misread silently; Enter makes the task, Escape empties the line.
+// misread silently; Enter makes the step, in its task's list, Escape empties
+// the line. A task of its own is made in its form, its domain and list first
+// (a line for a whole task went on 30 November 2026).
 
 pragma ComponentBehavior: Bound
 
@@ -19,19 +21,15 @@ ColumnLayout {
     required property var sioul
     // The window's colours, sizes and fonts (Theme.qml).
     required property var theme
-    // Made as a step of this task, when set.
+    // The task the steps are made in: nothing is made until it is.
     property string parentUid: ""
-    // The list new tasks go into: "account/id"; empty: the usual one.
-    property string list: ""
-    // A line of steps: nothing is made until the task they are steps of is.
-    property bool step: false
-    // What the line says while empty: an example of a line.
-    property string placeholder: capture.sioul.text("task-capture-hint")
+    // What the line says while empty.
+    property string placeholder: capture.sioul.text("task-add-step")
     // What the line says, read by the core as it is typed (`capture`): the chips
     // shown, and the task's fields.
     readonly property var parsed: line.text.trim() === "" ? ({ chips: [], edit: {} }) : JSON.parse(capture.sioul.capture(line.text))
 
-    // A task was made from the line, by its UID.
+    // A step was made from the line, by its UID.
     signal added(string uid)
 
     // The keyboard's focus given to the line.
@@ -49,9 +47,9 @@ ColumnLayout {
         Accessible.name: capture.placeholder
         Keys.onEscapePressed: line.clear()
         onAccepted: {
-            if (line.text.trim() === "" || (capture.step && capture.parentUid === ""))
+            if (line.text.trim() === "" || capture.parentUid === "")
                 return
-            const answer = JSON.parse(capture.sioul.addTask(line.text, capture.parentUid, capture.list))
+            const answer = JSON.parse(capture.sioul.addStep(line.text, capture.parentUid))
             if (answer.uid) {
                 line.clear()
                 capture.added(answer.uid)

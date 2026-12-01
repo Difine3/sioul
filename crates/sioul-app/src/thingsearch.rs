@@ -67,11 +67,7 @@ pub(crate) fn search(shared: &Shared, query: &str) -> String {
     // The page's filter, never one the window would send.
     let filter = crate::agenda::filter_now();
     let tasks = query.which == Which::Tasks;
-    query.agendas_off = match (asked.every_agenda, tasks) {
-        (true, _) => Default::default(),
-        (false, true) => filter.hidden_by_hand(),
-        (false, false) => filter.hidden_in_agenda_full(),
-    };
+    query.agendas_off = if asked.every_agenda { Default::default() } else { filter.hidden_in_agenda_full() };
     let loaded = crate::work::loaded(shared);
     let config = load_config();
     let own = crate::mail::own_addresses(&config);

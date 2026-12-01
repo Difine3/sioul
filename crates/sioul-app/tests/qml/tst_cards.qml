@@ -328,9 +328,30 @@ Item {
             }
             return titles[uid] ? JSON.stringify(mock.taskDetail(uid, titles[uid])) : ""
         }
+        // A new task's form: two lists, a work one and a personal one, the domain preset as the
+        // hours (working hours here) say within each (`areas::new_task_area`); `blankProfile`: none at all.
+        property bool blankProfile: false
         function newTaskForm(uri, key, start, list) {
             const blank = mock.taskDetail("", "")
             blank.card = null
+            if (mock.blankProfile) {
+                Object.assign(blank, { list: "", lists: [], area_preset: false, area_how: "hours" })
+                return JSON.stringify(blank)
+            }
+            const chosen = list === "" ? "dav/work" : list
+            blank.lists = [{ id: "dav/work", name: "Work tasks", tasks: true, kept: null }, { id: "dav/home", name: "Home", tasks: true, kept: null }]
+            blank.list = chosen
+            // From a client's project (Add ▾ ▸ A task): its project says work, nothing preset over it.
+            if (uri.indexOf("sioul:project/") === 0) {
+                blank.edit.projects = ["client"]
+                blank.area_tags = "work"
+                Object.assign(blank, { area_preset: false, area_how: "hours", area_from: "tags" })
+                return JSON.stringify(blank)
+            }
+            blank.edit.area = chosen === "dav/work" ? "work" : "admin+leisure"
+            blank.area_preset = true
+            blank.area_how = "hours"
+            blank.area_from = "preset"
             return JSON.stringify(blank)
         }
         // The form's dates refused, as `work::save` says it.
@@ -343,6 +364,19 @@ Item {
                 return JSON.stringify({ error: "task-due-before-start" })
             return JSON.stringify(uid === "" ? { uid: "t9" } : {})
         }
+        // Written apart (`taskwrites`): recorded as the saves were.
+        function saveTaskApart(uid, edit) {
+            mock.calls.push({ what: "saveTask", uid: uid, edit: JSON.parse(edit) })
+        }
+        function makeTask(edit, list) {
+            mock.calls.push({ what: "saveTask", uid: "", edit: JSON.parse(edit) })
+            return JSON.stringify({ uid: "t9" })
+        }
+        function retryTaskSave(uid) { mock.calls.push({ what: "retryTaskSave", uid: uid }) }
+        function setAsideTaskSave(uid) { mock.calls.push({ what: "setAsideTaskSave", uid: uid }) }
+        function taskDatesRefusal(start, due) { return mock.refuseDates ? "task-due-before-start" : "" }
+        // The writes under way or failed, by UID (`taskSaves`): "" when none.
+        property string taskSaves: ""
         function searchTasks(text) { return "[]" }
         function setSuppliesUsed(uid, uses) {
             mock.calls.push({ what: "setSuppliesUsed", uid: uid, uses: JSON.parse(uses) })
@@ -1364,6 +1398,190 @@ Item {
             verify(!host.ref.making)
         }
 
+        // A new task's form (the test report of 30 November 2026): its list and what it is for first,
+        // above its title; what it is for preset, ticked plainly, and said why; another list
+        // presets it again until it is set by hand; the boxes work before anything is saved.
+        // A blank profile (no list, no hours): nothing preset, nothing said, the form works.
+        function test_a_new_task_s_list_and_domain_come_first() {
+            const host = makeHost()
+            mock.calls = []
+            compare(host.startNewTask(null), "")
+            wait(20)
+            const panel = host.taskPanel
+            const place = root.find(panel, "taskPlace")
+            const title = root.find(panel, "taskTitle")
+            verify(place.visible && place.mapToItem(panel, 0, 0).y < title.mapToItem(panel, 0, 0).y, "above the title")
+            compare(root.find(panel, "taskList").currentText, "Work tasks")
+            verify(root.find(panel, "taskArea:work").checked && !root.find(panel, "taskArea:admin").checked, "work, preset")
+            compare(root.find(panel, "taskArea:work").opacity, 1, "ticked plainly, not faded")
+            verify(root.find(panel, "taskAreaPreset").visible, "said why")
+            // Another list: preset again from it.
+            panel.chooseList("dav/home")
+            wait(20)
+            compare(panel.detail.edit.area, "admin+leisure")
+            // Set by hand, before anything is saved: kept when the list changes.
+            const leisure = root.find(panel, "taskArea:leisure")
+            verify(leisure.enabled, "a box works before the first save")
+            mouseClick(leisure)
+            compare(panel.detail.edit.area, "admin")
+            verify(!root.find(panel, "taskAreaPreset").visible, "set by hand: no longer said preset")
+            panel.chooseList("dav/work")
+            wait(20)
+            compare(panel.detail.edit.area, "admin", "a list chosen after keeps what was set by hand")
+            compare(mock.calls.filter(c => c.what === "saveTask").length, 0, "nothing written before the title")
+            // Made with them.
+            title.text = "Book the room"
+            title.editingFinished()
+            const made = mock.calls.filter(c => c.what === "saveTask" && c.uid === "")
+            compare(made.length, 1)
+            compare(made[0].edit.area, "admin")
+            // A blank profile: no list yet, no hours set.
+            mock.blankProfile = true
+            compare(host.startNewTask(null), "")
+            wait(20)
+            verify(!root.find(panel, "taskArea:work").checked && !root.find(panel, "taskArea:admin").checked && !root.find(panel, "taskArea:leisure").checked, "nothing preset")
+            verify(!root.find(panel, "taskAreaPreset").visible, "nothing said")
+            mouseClick(root.find(panel, "taskArea:work"))
+            compare(panel.detail.edit.area, "work", "a box works on a blank profile too")
+            mock.blankProfile = false
+        }
+
+        // A change written apart (the test report of 30 November 2026): while it is written, the card
+        // says so and takes no second order; one that failed says why, with Try again.
+        function test_a_task_s_card_says_its_change_is_saving() {
+            const host = makeHost()
+            host.show({ kind: "step", owner: "t1" })
+            wait(50)
+            const panel = host.taskPanel
+            const done = root.all(panel, c => c.text === "task-done" && c.visible && c.clicked !== undefined)[0]
+            verify(done && done.enabled)
+            mock.taskSaves = JSON.stringify({ t1: { saving: true, problem: "", failed: "", to: "completed" } })
+            wait(20)
+            verify(!done.enabled, "no second order while the first is written")
+            verify(root.all(panel, c => c.text === "task-saving" && c.visible).length === 1, "Saving…, said")
+            mock.taskSaves = JSON.stringify({ t1: { saving: false, problem: "The server did not answer.", failed: "save", to: "" } })
+            wait(20)
+            verify(done.enabled)
+            verify(root.all(panel, c => c.text === mock.textWith("task-save-failed", "problem", "The server did not answer.") && c.visible).length === 1, "what failed, said")
+            mock.calls = []
+            root.all(panel, c => c.text === "task-save-try-again" && c.visible)[0].clicked()
+            compare(mock.calls.filter(c => c.what === "retryTaskSave").map(c => c.uid).join(" "), "t1")
+            mock.taskSaves = ""
+        }
+
+        // The row's circle reads as "mark done" (its tip, screen readers); a tick shows at once
+        // while it is written, and a second click then sends nothing.
+        function test_a_row_s_tick_shows_at_once_and_is_not_sent_twice() {
+            const task = { uid: "tick", title: "Post the letter", status: "needs-action", due: "", estimate: "", steps: "", waits: "", stopped: "", list: "", done_on: "", read_only: false, has_steps: false }
+            const row = createTemporaryObject(taskRowComponent, root, { task: task, width: 600 })
+            const circle = root.find(row, "taskRowCircle")
+            compare(circle.Accessible.name, "task-mark-done")
+            let ticks = 0
+            row.tick.connect(() => ticks++)
+            mouseClick(circle)
+            compare(ticks, 1)
+            mock.taskSaves = JSON.stringify({ tick: { saving: true, problem: "", failed: "", to: "completed" } })
+            wait(20)
+            verify(row.done, "shown done at once")
+            compare(circle.Accessible.name, "task-mark-open")
+            verify(!circle.enabled)
+            mouseClick(circle)
+            compare(ticks, 1, "a second click while it is written sends nothing")
+            verify(root.find(row, "taskRowSaving").visible)
+            mock.taskSaves = JSON.stringify({ tick: { saving: false, problem: "Refused.", failed: "done", to: "" } })
+            wait(20)
+            verify(!row.done, "not written: as the task is")
+            compare(root.find(row, "taskRowSaving").text, mock.textWith("task-save-failed-done", "problem", "Refused."))
+            mock.calls = []
+            root.find(row, "taskRowRetry").clicked()
+            compare(mock.calls.filter(c => c.what === "retryTaskSave").length, 1)
+            mock.taskSaves = ""
+        }
+
+        // A blank profile's new task: its boxes plain, never faded (review F7).
+        function test_a_blank_form_s_boxes_are_not_faded() {
+            const host = makeHost()
+            mock.blankProfile = true
+            compare(host.startNewTask(null), "")
+            wait(20)
+            for (const area of ["work", "admin", "leisure"])
+                compare(root.find(host.taskPanel, "taskArea:" + area).opacity, 1, area)
+            mock.blankProfile = false
+        }
+
+        // A client's project says work: a new task from it, in the evening, into a personal
+        // list, presets nothing over it, keeps nothing written of its own when the list
+        // changes, and says why (review F8).
+        function test_a_project_s_domain_wins_over_the_preset() {
+            const host = makeHost()
+            compare(host.startNewTask({ uri: "sioul:project/client", key: "", start: 0 }), "")
+            wait(20)
+            const panel = host.taskPanel
+            compare(panel.detail.edit.area, "", "nothing written of its own")
+            verify(root.find(panel, "taskArea:work").checked, "its project's work shown")
+            compare(root.find(panel, "taskAreaPreset").text, "task-new-area-said-tags")
+            panel.chooseList("dav/home")
+            wait(20)
+            compare(panel.detail.edit.area, "", "another list presets nothing over the project")
+        }
+
+        // A new task whose making failed (its list gone meanwhile, review F4): Back to the form
+        // gives its form again, its title and fields kept, a list to choose; Leave it closes it
+        // (review m2).
+        function test_a_task_not_made_goes_back_to_its_form() {
+            const host = makeHost()
+            compare(host.startNewTask(null), "")
+            wait(20)
+            const panel = host.taskPanel
+            const title = root.find(panel, "taskTitle")
+            title.text = "Book the room"
+            title.editingFinished()
+            compare(host.ref.owner, "t9")
+            mock.calls = []
+            mock.taskSaves = JSON.stringify({ t9: { saving: false, settling: false, problem: "task-list-gone", failed: "make", to: "" } })
+            wait(20)
+            const again = root.find(panel, "taskMakeAgain")
+            verify(again.visible, "Back to the form")
+            again.clicked()
+            mock.taskSaves = ""
+            wait(20)
+            verify(host.ref.making, "its form again")
+            compare(title.text, "Book the room")
+            compare(mock.calls.filter(c => c.what === "setAsideTaskSave").map(c => c.uid).join(" "), "t9")
+            verify(root.find(panel, "taskList").enabled, "a list to choose")
+            // Made again, failed again: Leave it closes the form.
+            title.editingFinished()
+            mock.taskSaves = JSON.stringify({ t9: { saving: false, settling: false, problem: "task-list-gone", failed: "make", to: "" } })
+            wait(20)
+            root.find(panel, "taskSaveLeave").clicked()
+            mock.taskSaves = ""
+            wait(20)
+            verify(!host.open, "closed")
+        }
+
+        // Written, its plan not read yet (settling): the row keeps the tick, takes no second
+        // click and says nothing more; the card keeps its form and takes no second order (review F1).
+        function test_what_was_written_stays_shown_until_its_plan_is_read() {
+            const task = { uid: "kept", title: "Post the letter", status: "needs-action", due: "", estimate: "", steps: "", waits: "", stopped: "", list: "", done_on: "", read_only: false, has_steps: false }
+            const row = createTemporaryObject(taskRowComponent, root, { task: task, width: 600 })
+            mock.taskSaves = JSON.stringify({ kept: { saving: false, settling: true, problem: "", failed: "", to: "completed" } })
+            wait(20)
+            verify(row.done, "shown done")
+            verify(!root.find(row, "taskRowCircle").enabled, "no second click")
+            verify(!root.find(row, "taskRowSaving"), "nothing more said")
+            const host = makeHost()
+            host.show({ kind: "step", owner: "t1" })
+            wait(50)
+            const panel = host.taskPanel
+            const done = root.all(panel, c => c.text === "task-done" && c.visible && c.clicked !== undefined)[0]
+            mock.taskSaves = JSON.stringify({ t1: { saving: false, settling: true, problem: "", failed: "", to: "" } })
+            wait(20)
+            verify(!done.enabled, "no second order while its plan is made")
+            mock.taskSaves = ""
+            wait(20)
+            verify(done.enabled)
+        }
+
         // The task form's field (docs/tasks.md, "One time of a repeating event"): the shape that
         // failed, a repeating event's rows naming its times, each its agenda; a row ties that time.
         function test_the_form_s_field_offers_the_times_to_come() {
@@ -1804,7 +2022,7 @@ Item {
             verify(box && box.visible, "its box")
             compare(box.checked, false)
             compare(box.Accessible.name, "Fill the form", "named by its task")
-            verify(root.all(row, c => c.Accessible.name === "task-done" && c.visible).length === 0, "no circle beside the box")
+            verify(root.all(row, c => c.Accessible.name === "task-mark-done" && c.visible).length === 0, "no circle beside the box")
             mouseClick(row, 300, 10)
             mouseClick(box)
             compare(said.join(","), "pick form false,pick form false")

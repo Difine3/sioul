@@ -4,9 +4,10 @@
 // Tasks. "Now" first: the one next step, picked by the plan, with why, and
 // the one after it; nothing else unless asked. The day, the list, the board
 // and the timeline are one switch away; the day is the Agenda's Day itself
-// (AgendaPage.qml, given the Day alone), in its own tab. A line at the top takes a new task in one
-// sentence, in every tab but Search; "New task" beside it opens the full form, as New ▸ A task and
-// Add ▾ ▸ A task do. Nothing is overdue: a date asked is time left; a day
+// (AgendaPage.qml, given the Day alone), in its own tab. "New task", first in the page's head,
+// opens the full form, its domain and its list at the top, as New ▸ A task and Add ▾ ▸ A task do
+// (a task in one typed line went on 30 November 2026: it left its list and its domain unsaid).
+// "New task list…" beside it makes a list where you choose. Nothing is overdue: a date asked is time left; a day
 // that passed moves the task forward instead (docs/tasks.md).
 
 pragma ComponentBehavior: Bound
@@ -69,7 +70,7 @@ Item {
     // "now", "day", "list", "board", "timeline", "search" (ThingSearch.qml).
     property string mode: "now"
     // The Search tab: its own project, type and category, so the page's three, their fold on a
-    // phone and the line that adds a task are not shown and take no room (20 November 2026).
+    // phone are not shown and take no room (20 November 2026).
     readonly property bool searching: page.mode === "search"
     // The Search tab's search, once made (main.qml's pictures).
     readonly property var searchItem: tasksSearchLoader.item
@@ -135,6 +136,9 @@ Item {
 
     onVisibleChanged: {
         page.takeShown()
+        // Lists made or removed elsewhere while Sioul runs: asked of their servers (at most every five minutes).
+        if (page.visible && typeof page.sioul.refreshLists === "function")
+            page.sioul.refreshLists()
         if (!page.visible && page.anyway) {
             page.anyway = false
             page.sioul.showTasksAnyway(false)
@@ -336,16 +340,38 @@ Item {
                     current: page.mode
                     onChosen: id => page.mode = id
                 }
-                // Routines: steps played one at a time; what they are, in its tip.
-                navigation: Button {
-                    text: page.sioul.text("routines")
-                    icon.name: "media-playback-start"
-                    ToolTip.visible: hovered
-                    ToolTip.delay: 500
-                    ToolTip.text: page.sioul.text("routines-tip")
-                    Accessible.description: page.sioul.text("routines-tip")
-                    onClicked: routinesDialog.now().show()
-                }
+                // A new task, its full form; then Routines: steps played one at a time, what they are in its tip.
+                navigation: [
+                    Button {
+                        objectName: "taskNew"
+                        text: page.sioul.text("ui-new-task")
+                        icon.name: "list-add"
+                        icon.color: page.theme.text
+                        onClicked: page.startNew(null)
+                    },
+                    // A list for tasks, where you choose: on a server of yours, or on this device.
+                    ToolButton {
+                        objectName: "taskNewList"
+                        icon.name: "view-list-details"
+                        icon.color: page.theme.text
+                        display: AbstractButton.IconOnly
+                        text: page.sioul.text("task-list-new")
+                        Accessible.name: page.sioul.text("task-list-new")
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 300
+                        ToolTip.text: page.theme.plain(page.sioul.text("task-list-new"))
+                        onClicked: page.newList()
+                    },
+                    Button {
+                        text: page.sioul.text("routines")
+                        icon.name: "media-playback-start"
+                        ToolTip.visible: hovered
+                        ToolTip.delay: 500
+                        ToolTip.text: page.sioul.text("routines-tip")
+                        Accessible.description: page.sioul.text("routines-tip")
+                        onClicked: routinesDialog.now().show()
+                    }
+                ]
                 settings: SettingsButton {
                     id: tasksSettings
 
@@ -410,7 +436,8 @@ Item {
                     byHand: page.mode !== "now"
                     shown: page.shown && page.shown.agendas ? (tasksAgendas.byHand && page.shown.agendas_full ? page.shown.agendas_full : page.shown.agendas) : ({ chosen: false, groups: [] })
                     narrow: page.narrow
-                    iconOnly: true
+                    // Named, as on the Agenda page, while there is room: List, Board and Gantt show by agenda.
+                    iconOnly: page.narrow
                 }
             }
 
@@ -422,40 +449,13 @@ Item {
                 window: page.window
             }
 
-            // A task in one line, wherever you are on the page but Search. In quiet
-            // time, a thought noted waits for work to come back, out of sight.
-            // Beside it, the full form.
-            RowLayout {
-                objectName: "taskCaptureLine"
-                Layout.fillWidth: true
-                visible: page.shown !== null && !page.shown.no_list && !page.searching
-                spacing: 8
-
-                CaptureField {
-                    id: capture
-
-                    Layout.fillWidth: true
-                    sioul: page.sioul
-                    theme: page.theme
-                    placeholder: page.shown !== null && page.shown.quiet ? page.sioul.text("task-note-for-later") : page.sioul.text("task-capture-hint")
-                    onAdded: uid => {
-                        if (!page.shown || !page.shown.quiet)
-                            page.open(uid)
-                    }
-                }
-                Button {
-                    Layout.alignment: Qt.AlignTop
-                    text: page.sioul.text("ui-new-task")
-                    icon.name: "list-add"
-                    icon.color: page.theme.text
-                    onClicked: page.startNew(null)
-                }
-            }
-
-            // No list takes tasks yet: one is made here.
+            // No list takes tasks yet: one is made here, where you choose (the form of
+            // "New task list…", never on this device by itself: decided 27 November 2026).
             Panel {
+                objectName: "taskFirstList"
                 visible: page.shown !== null && page.shown.no_list
                 Layout.fillWidth: true
+                Layout.maximumWidth: page.theme.readable
                 theme: page.theme
 
                 ColumnLayout {
@@ -468,26 +468,19 @@ Item {
                         wrapMode: Text.Wrap
                         color: page.theme.text
                     }
-                    RowLayout {
-                        spacing: 8
+                    Loader {
+                        Layout.fillWidth: true
+                        active: page.shown !== null && page.shown.no_list
+                        sourceComponent: NewAgendaForm {
+                            readonly property var setup: JSON.parse(page.sioul.agendasSetup() || "{}")
 
-                        PlainComboBox {
-                            id: listAccount
-
-                            readonly property var accounts: JSON.parse(page.sioul.listAccounts())
-
-                            model: listAccount.accounts.map(a => page.theme.plain(a))
-                        }
-                        TextField {
-                            id: listName
-
-                            Layout.fillWidth: true
-                            text: page.sioul.text("task-default-list")
-                        }
-                        Button {
-                            text: page.sioul.text("task-make-list")
-                            highlighted: true
-                            onClicked: page.sioul.newList(listAccount.accounts[listAccount.currentIndex] || "", listName.text)
+                            sioul: page.sioul
+                            theme: page.theme
+                            tasksOnly: true
+                            offersCancel: false
+                            accounts: setup.accounts || []
+                            persons: setup.persons || ({})
+                            Component.onCompleted: begin("", page.sioul.text("task-default-list"))
                         }
                     }
                 }
@@ -537,6 +530,20 @@ Item {
                                         textFormat: Text.PlainText
                                         wrapMode: Text.Wrap
                                         color: page.theme.muted
+                                    }
+                                    // Work at once, until this time ends (the status line has it too, everywhere).
+                                    Button {
+                                        objectName: "tasksWorkNow"
+                                        visible: (page.window.moment.work_now_until || "") !== ""
+                                        Layout.topMargin: 6
+                                        text: page.sioul.text("mode-work-now")
+                                        icon.name: "chronometer-start"
+                                        icon.color: page.theme.text
+                                        ToolTip.visible: hovered
+                                        ToolTip.delay: 500
+                                        ToolTip.text: page.theme.plain(page.sioul.textWith("mode-work-now-tip", "until", page.window.moment.work_now_until || ""))
+                                        Accessible.description: ToolTip.text
+                                        onClicked: page.sioul.workNow()
                                     }
                                 }
                                 // The day starts with the step the plan had when the day before closed.
@@ -1131,8 +1138,7 @@ Item {
                                 lists: page.shown ? page.shown.lists.filter(l => l.tasks).map(l => ({ id: l.id, label: l.name, tasks: true, events: false, kept: l.kept || null })) : []
                                 onCleared: page.stopChoosing()
                             }
-                            // A task added, changed, done or deleted: the list keeps its place (ListPlace.qml),
-                            // a task captured here comes into view.
+                            // A task added, changed, done or deleted: the list keeps its place (ListPlace.qml).
                             ListPlace {
                                 id: groupsPlace
 
@@ -1140,14 +1146,6 @@ Item {
                                 source: page.shown ? page.shown.list.groups : []
                                 key: "title"
                                 scope: [page.shown ? page.shown.view : null, page.query]
-                            }
-                            Connections {
-                                target: capture
-
-                                function onAdded(uid) {
-                                    if (page.mode === "list")
-                                        groupsPlace.reveal(uid)
-                                }
                             }
                             ListView {
                                 id: groups
@@ -1537,6 +1535,47 @@ Item {
             textFormat: Text.PlainText
             color: page.theme.text
         }
+    }
+
+    // "New task list…": the Agenda's form for a new agenda, for tasks alone; its place chosen there.
+    Later {
+        id: newListDialog
+
+        sourceComponent: Component {
+            SafeDialog {
+                id: newListForm
+
+                readonly property var setup: newListForm.opened ? JSON.parse(page.sioul.agendasSetup() || "{}") : ({})
+
+                objectName: "taskNewListDialog"
+                parent: Overlay.overlay
+                anchors.centerIn: parent
+                modal: true
+                width: Math.min(480, newListForm.roomWidth - 2 * page.theme.gap)
+                title: page.sioul.text("task-list-new-title")
+                onOpened: listForm.begin("", "")
+
+                contentItem: NewAgendaForm {
+                    id: listForm
+
+                    sioul: page.sioul
+                    theme: page.theme
+                    tasksOnly: true
+                    accounts: newListForm.setup.accounts || []
+                    persons: newListForm.setup.persons || ({})
+                    // Made: in every list of lists once read again (the Tasks job follows the write).
+                    onMade: place => newListForm.close()
+                    onKept: newListForm.close()
+                }
+            }
+        }
+    }
+
+    // "New task list…" opened (the page's head; the window's tests and pictures).
+    function newList() {
+        const dialog = newListDialog.now()
+        dialog.open()
+        return dialog
     }
 
     Later {

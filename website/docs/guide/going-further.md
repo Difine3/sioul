@@ -85,7 +85,7 @@ More: [Topics](mail.md#topics)
 
 ### Tags, kinds and projects on tasks {#tags-kinds-and-projects}
 
-- **In one line**: `#taxes` gives a project or a tag; `@call`, `@write`, `@online`, `@out`, `@read`, `@think` or `@make` gives the kind. A first word that says it plainly gives the kind too: "Call…" is a call.
+- **In a step's line**: `#taxes` gives a project or a tag; `@call`, `@write`, `@online`, `@out`, `@read`, `@think` or `@make` gives the kind. A first word that says it plainly gives the kind too: "Call…" is a call.
 - **Three choices at the top of the Tasks page**, **Every project**, **All kinds** and **Any category**, keep every view to one of them. The plan stays whole: a call that waits for a message still waits.
 - **What a task is for** follows its tags and its project. In the Tasks ⚙, **What is work** and **What is yours** name the categories that say so. A work task then waits for your working hours on **Now**.
 

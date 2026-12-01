@@ -8,8 +8,9 @@
 // and notes. Each change is saved as it is made: only the lines that changed
 // are written. A task done asks, quietly, "How was it?".
 //
-// A new task opens here too, every field unfolded, its title first
-// (`startNew`): the fields are kept in the form until the title is given
+// A new task opens here too, every field unfolded, its list and what it is
+// for first, preset (`startNew`; the list decides who can see it), then its
+// title: the fields are kept in the form until the title is given
 // (Enter, or leaving the field: another field, Close, Escape, Back); the task
 // is made then, with all of them, and the panel goes on as any task's. Left
 // with no title, nothing is made.
@@ -47,9 +48,23 @@ Panel {
     property alias feltShown: feltFold.open
     // The task just made from the form: its form stays until it is read back.
     property string madeUid: ""
+    // A new task's domain set by hand: a list chosen after no longer presets it.
+    property bool areaByHand: false
     // Fields changed after the making, before the reading: saved once it is read.
     property bool unsaved: false
     readonly property var card: panel.detail ? panel.detail.card : null
+    // Its writes under way or failed (backend `taskwrites`, `taskSaves`: {saving, problem,
+    // failed, to}): every change is written off the window's thread, on the task's own line.
+    readonly property var save: panel.uid !== "" && typeof panel.sioul.taskSaves === "string" && panel.sioul.taskSaves !== "" ? (JSON.parse(panel.sioul.taskSaves)[panel.uid] || null) : null
+    readonly property bool saving: panel.save !== null && panel.save.saving === true
+    // Written, or written and waiting for the plan that reads it (`settling`): the form keeps
+    // what it asked, and no second order is sent; read again once its plan is published,
+    // or at once after a failure, which shows the file as it is (review F1).
+    readonly property bool busy: panel.saving || (panel.save !== null && panel.save.settling === true)
+    onBusyChanged: {
+        if (!panel.busy)
+            panel.reload()
+    }
     // The form of a task not read yet: new, or just made (`newTaskForm`, no card).
     readonly property bool fresh: panel.detail !== null && !panel.detail.card
     readonly property bool canEdit: panel.fresh || (panel.card !== null && !panel.card.read_only)
@@ -87,6 +102,9 @@ Panel {
                 panel.detail = null
             return
         }
+        // Its changes still being written or read: the form stays as kept; read once they are (`onBusyChanged`).
+        if (panel.busy)
+            return
         const text = panel.sioul.task(panel.uid)
         if (text === "")
             return
@@ -94,11 +112,8 @@ Panel {
         // Changed while it was being read: saved over what was read, and shown as changed.
         if (panel.unsaved && panel.fresh) {
             panel.unsaved = false
-            const answer = JSON.parse(panel.sioul.saveTask(panel.uid, JSON.stringify(panel.detail.edit), ""))
-            if (answer.error)
-                error.text = answer.error
-            else
-                read.edit = panel.detail.edit
+            panel.sioul.saveTaskApart(panel.uid, JSON.stringify(Object.assign({}, panel.detail.edit, { read: read.edit })))
+            read.edit = panel.detail.edit
         }
         panel.detail = read
         panel.readEdit = read.edit
@@ -114,6 +129,7 @@ Panel {
             panel.uid = ""
         panel.madeUid = ""
         panel.unsaved = false
+        panel.areaByHand = false
         panel.making = true
         panel.detail = blank
         panel.moreShown = true
@@ -125,6 +141,24 @@ Panel {
         return ""
     }
 
+    // A new task whose making failed (its list gone): its order set aside, its form again with
+    // its fields, to choose a list; the card host starts the form (`remakeAsked`).
+    signal remakeAsked(var edit)
+    function makeAgain() {
+        const edit = Object.assign({}, panel.detail.edit)
+        panel.sioul.setAsideTaskSave(panel.uid)
+        panel.remakeAsked(edit)
+    }
+
+    // A new task's form given back its fields (`makeAgain`): its list as the form starts, chosen again.
+    function restoreEdit(edit) {
+        if (!panel.making || !panel.detail)
+            return
+        title.text = edit.title || ""
+        panel.areaByHand = true
+        panel.hold(Object.assign({}, panel.detail.edit, edit))
+    }
+
     // The title given: the task made from the form, in the list chosen. The
     // panel then goes on as any task's (the page opens it: `made`).
     function make() {
@@ -132,7 +166,8 @@ Panel {
         if (!panel.making || given === "" || !panel.detail)
             return
         const edit = Object.assign({}, panel.detail.edit, { title: given })
-        const answer = JSON.parse(panel.sioul.saveTask("", JSON.stringify(edit), panel.detail.list || ""))
+        // Refused at once when it cannot be made; else its UID at once, written on its own line.
+        const answer = JSON.parse(panel.sioul.makeTask(JSON.stringify(edit), panel.detail.list || ""))
         if (answer.error) {
             error.text = answer.error
             return
@@ -238,9 +273,14 @@ Panel {
             return
         const edit = Object.assign({}, panel.detail.edit)
         // Google Tasks discards the hour of a date (`capabilities::task_fields_lost`).
-        if (blank.limited.indexOf("due_hour") >= 0)
+        if (blank.limited && blank.limited.indexOf("due_hour") >= 0)
             edit.due = edit.due.slice(0, 10)
-        panel.hold(edit, { list: blank.list, limited: blank.limited })
+        // What it is for follows the list chosen, unless set by hand (the list decides who sees it),
+        // or said by its project or its tags, which it follows (review F8).
+        const tagged = panel.detail.area_from === "tags"
+        if (!panel.areaByHand && !tagged)
+            edit.area = blank.edit.area
+        panel.hold(edit, tagged ? { list: blank.list, limited: blank.limited } : { list: blank.list, limited: blank.limited, area_preset: blank.area_preset, area_how: blank.area_how, area_from: blank.area_from })
     }
 
     // What it waits for, in the form of a task not read yet; with a gap in
@@ -301,11 +341,17 @@ Panel {
             panel.hold(edit)
             return
         }
-        const answer = JSON.parse(panel.sioul.saveTask(panel.uid, JSON.stringify(Object.assign({}, edit, { read: panel.readEdit || panel.detail.edit })), ""))
-        if (answer.error) {
-            error.text = answer.error
-            return
+        // A date asked its start would make refused: said at once, nothing written (the field keeps what was typed).
+        if (field === "start" || field === "due") {
+            const refused = panel.sioul.taskDatesRefusal(edit.start, edit.due)
+            if (refused !== "") {
+                error.text = refused
+                return
+            }
         }
+        // Written on its own line, off the window's thread: what fails is said under the title's
+        // actions (`save`), and the task read again once its line ends (`onSavingChanged`).
+        panel.sioul.saveTaskApart(panel.uid, JSON.stringify(Object.assign({}, edit, { read: panel.readEdit || panel.detail.edit })))
         error.text = ""
         // Kept as saved until it is read again: a second change at once (two
         // ratings given in a breath) goes on from this one, not from before it.
@@ -585,6 +631,128 @@ Panel {
             width: scroll.availableWidth
             spacing: 10
 
+            // Where it goes and what it is for, first (the test report of 30 November 2026): the list
+            // decides who can see it, a list being shareable; what it is for, the hours it comes in.
+            GridLayout {
+                id: placeGrid
+
+                objectName: "taskPlace"
+                visible: panel.form && panel.detail !== null
+                Layout.fillWidth: true
+                columns: 2
+                columnSpacing: 10
+                rowSpacing: 6
+
+                Label {
+                    text: panel.sioul.text("task-field-list")
+                    color: panel.theme.muted
+                    Layout.maximumWidth: 120
+                    Layout.alignment: Qt.AlignLeft | Qt.AlignVCenter
+                    wrapMode: Text.Wrap
+                }
+                // Another list moves it there, its steps with it; a calendar that keeps
+                // no task is shown greyed, with why.
+                PlainComboBox {
+                    id: listChoice
+
+                    readonly property var choices: panel.detail ? panel.detail.lists : []
+
+                    objectName: "taskList"
+                    Layout.fillWidth: true
+                    // A task just made moves once it is read (a moment).
+                    enabled: panel.canEdit && (panel.making || !panel.fresh)
+                    model: choices.map(l => panel.theme.plain(l.tasks ? l.name : l.name + "  ·  " + panel.sioul.text("task-list-greyed")))
+                    currentIndex: panel.detail ? Math.max(0, choices.findIndex(l => l.id === panel.detail.list)) : 0
+                    // Where each is kept, its icon beside it: this device only, or a server.
+                    whereKept: choices.map(l => l.kept || null)
+                    onActivated: index => {
+                        const list = listChoice.choices[index]
+                        if (!list.tasks || list.id === panel.detail.list) {
+                            listChoice.currentIndex = Math.max(0, listChoice.choices.findIndex(l => l.id === panel.detail.list))
+                            return
+                        }
+                        // A new task is made there, once it has its title.
+                        if (panel.making)
+                            panel.chooseList(list.id)
+                        else
+                            panel.moveTo(list, false)
+                    }
+
+                    delegate: ItemDelegate {
+                        required property var modelData
+                        required property int index
+
+                        width: listChoice.width
+                        text: panel.theme.plain(modelData.replace(/&/g, "&&"))
+                        enabled: listChoice.choices[index] ? listChoice.choices[index].tasks : true
+                        highlighted: listChoice.highlightedIndex === index
+                        // Where it is kept, before it (PlainComboBox's `whereKept`).
+                        icon.name: listChoice.whereKept[index] ? (listChoice.whereKept[index].here ? "drive-harddisk" : "folder-cloud") : ""
+                        icon.color: panel.theme.text
+                        Accessible.description: listChoice.whereKept[index] ? listChoice.whereKept[index].words : ""
+                    }
+                }
+                // What it is for: the hours it comes in (docs/areas.md). A new task's, preset
+                // from the hours and its list (`area_preset`) and said so, until set by hand;
+                // a task's with none of its own shows what its tags say, faintly.
+                Label {
+                    text: panel.sioul.text("task-field-area")
+                    color: panel.theme.muted
+                    Layout.maximumWidth: 120
+                    Layout.alignment: Qt.AlignLeft | Qt.AlignTop
+                    Layout.topMargin: 10
+                    wrapMode: Text.Wrap
+                }
+                Flow {
+                    id: taskArea
+
+                    readonly property string own: panel.detail !== null ? (panel.detail.edit.area || "") : ""
+                    readonly property var on: (taskArea.own !== "" ? taskArea.own : (panel.detail !== null ? panel.detail.area_tags : "")).split("+")
+
+                    objectName: "taskArea"
+                    Layout.fillWidth: true
+                    enabled: panel.canEdit
+                    spacing: 4
+
+                    Repeater {
+                        model: ["work", "admin", "leisure"]
+
+                        delegate: CheckBox {
+                            required property string modelData
+
+                            objectName: "taskArea:" + modelData
+                            text: panel.sioul.text("area-" + modelData)
+                            checked: taskArea.on.indexOf(modelData) >= 0
+                            // Faint only on a task made whose domain its tags give; never on a new task's form,
+                            // a blank profile's included (review F7).
+                            opacity: taskArea.own === "" && !panel.fresh ? 0.6 : 1
+                            onToggled: {
+                                const was = taskArea.on
+                                // Set by hand: a list chosen next no longer presets it.
+                                panel.areaByHand = true
+                                panel.change("area", ["work", "admin", "leisure"].filter(a => a === modelData ? checked : was.indexOf(a) >= 0).join("+"))
+                            }
+                        }
+                    }
+                    Label {
+                        visible: taskArea.own === ""
+                        text: panel.sioul.text("task-area-tags")
+                        font.pixelSize: 12
+                        color: panel.theme.muted
+                    }
+                    // Preset, and why: the list decides who can see the task.
+                    Label {
+                        objectName: "taskAreaPreset"
+                        visible: panel.fresh && (panel.detail.area_preset === true || panel.detail.area_from === "tags") && !panel.areaByHand
+                        width: taskArea.width
+                        text: panel.sioul.text(panel.detail && panel.detail.area_from === "tags" ? "task-new-area-said-tags" : panel.detail && panel.detail.area_how === "list" ? "task-new-area-said-list" : "task-new-area-said")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        font.pixelSize: 12
+                        color: panel.theme.muted
+                    }
+                }
+            }
             RowLayout {
                 Layout.fillWidth: true
                 spacing: 8
@@ -882,7 +1050,8 @@ Panel {
                     text: panel.sioul.text("task-done")
                     icon.name: "task-complete"
                     icon.color: panel.theme.text
-                    enabled: panel.canEdit
+                    // While a change is written, a second order waits for it (a click sends nothing).
+                    enabled: panel.canEdit && !panel.busy
                     onClicked: panel.sioul.setTaskStatus(panel.uid, "completed")
                 }
                 Button {
@@ -902,7 +1071,7 @@ Panel {
                 Button {
                     flat: true
                     text: panel.sioul.text("task-drop")
-                    enabled: panel.canEdit
+                    enabled: panel.canEdit && !panel.busy
                     ToolTip.visible: hovered
                     ToolTip.text: panel.sioul.text("task-drop-help")
                     ToolTip.delay: 600
@@ -949,7 +1118,7 @@ Panel {
                 visible: panel.card !== null && (panel.card.status === "completed" || panel.card.status === "cancelled")
                 flat: true
                 text: panel.sioul.text("task-open-again")
-                enabled: panel.canEdit
+                enabled: panel.canEdit && !panel.busy
                 onClicked: panel.sioul.setTaskStatus(panel.uid, "needs-action")
             }
 
@@ -1071,6 +1240,60 @@ Panel {
                         background: Item {}
                         onTextEdited: newTag.editText = text
                         onAccepted: newTag.add(text)
+                    }
+                }
+            }
+            // Its change being written, said calmly; one that failed, with Try again and Leave it.
+            Flow {
+                objectName: "taskSaving"
+                visible: panel.save !== null && (panel.saving || panel.save.problem !== "")
+                Layout.fillWidth: true
+                spacing: 8
+
+                Label {
+                    width: Math.min(implicitWidth, parent.width)
+                    height: panelRetry.visible ? panelRetry.height : implicitHeight
+                    verticalAlignment: Text.AlignVCenter
+                    text: panel.save === null ? "" : panel.saving ? panel.sioul.text("task-saving") : panel.sioul.textWith(panel.save.failed === "done" ? "task-save-failed-done" : "task-save-failed", "problem", panel.save.problem)
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: panel.save !== null && !panel.saving ? panel.theme.warm : panel.theme.muted
+                }
+                Button {
+                    id: panelRetry
+
+                    visible: panel.save !== null && !panel.saving && panel.save.problem !== ""
+                    flat: true
+                    text: panel.sioul.text("task-save-try-again")
+                    onClicked: {
+                        error.text = ""
+                        panel.sioul.retryTaskSave(panel.uid)
+                    }
+                }
+                // A new task not made (its list gone, a disk full): back to its form, its fields
+                // kept, to choose another list (review F4).
+                Button {
+                    objectName: "taskMakeAgain"
+                    visible: panelRetry.visible && panel.save.failed === "make"
+                    flat: true
+                    text: panel.sioul.text("task-make-again")
+                    onClicked: panel.makeAgain()
+                }
+                // Left: the change set aside, the task as its file says; a new task never
+                // made, its form closed (review m2).
+                Button {
+                    objectName: "taskSaveLeave"
+                    visible: panelRetry.visible
+                    flat: true
+                    text: panel.sioul.text("task-save-leave")
+                    onClicked: {
+                        error.text = ""
+                        const making = panel.save.failed === "make"
+                        panel.sioul.setAsideTaskSave(panel.uid)
+                        if (making)
+                            panel.closed()
+                        else
+                            panel.reload()
                     }
                 }
             }
@@ -1290,7 +1513,6 @@ Panel {
                 sioul: panel.sioul
                 theme: panel.theme
                 parentUid: panel.uid
-                step: true
                 placeholder: panel.keeps("steps") ? panel.sioul.text("task-add-step") : panel.sioul.text("google-tasks-greyed")
             }
 
@@ -2017,46 +2239,6 @@ Panel {
                     ToolTip.delay: 600
                     onActivated: index => panel.change("kind", choices[index].id)
                 }
-                // What it is for: the hours it comes in (docs/areas.md); none ticked of
-                // its own, as its tags say, shown.
-                Label {
-                    text: panel.sioul.text("task-field-area")
-                    color: panel.theme.muted
-                    Layout.maximumWidth: 120
-                    wrapMode: Text.Wrap
-                }
-                Flow {
-                    id: taskArea
-
-                    readonly property string own: panel.detail !== null ? (panel.detail.edit.area || "") : ""
-                    readonly property var on: (taskArea.own !== "" ? taskArea.own : (panel.detail !== null ? panel.detail.area_tags : "")).split("+")
-
-                    Layout.fillWidth: true
-                    enabled: panel.canEdit
-                    spacing: 4
-
-                    Repeater {
-                        model: ["work", "admin", "leisure"]
-
-                        delegate: CheckBox {
-                            required property string modelData
-
-                            text: panel.sioul.text("area-" + modelData)
-                            checked: taskArea.on.indexOf(modelData) >= 0
-                            opacity: taskArea.own === "" ? 0.6 : 1
-                            onToggled: {
-                                const was = taskArea.on
-                                panel.change("area", ["work", "admin", "leisure"].filter(a => a === modelData ? checked : was.indexOf(a) >= 0).join("+"))
-                            }
-                        }
-                    }
-                    Label {
-                        visible: taskArea.own === ""
-                        text: panel.sioul.text("task-area-tags")
-                        font.pixelSize: 12
-                        color: panel.theme.muted
-                    }
-                }
                 // A call to an office, a form at a counter: only when offices are open.
                 CheckBox {
                     Layout.columnSpan: 2
@@ -2215,53 +2397,6 @@ Panel {
                     model: choices.map(c => panel.sioul.text("repeat-" + (c === "" ? "none" : c)))
                     currentIndex: panel.detail ? Math.max(0, choices.indexOf(panel.detail.edit.repeat)) : 0
                     onActivated: index => panel.change("repeat", choices[index])
-                }
-                Label {
-                    text: panel.sioul.text("task-field-list")
-                    color: panel.theme.muted
-                    Layout.maximumWidth: 120
-                    wrapMode: Text.Wrap
-                }
-                // Another list moves it there, its steps with it; a calendar that keeps
-                // no task is shown greyed, with why.
-                PlainComboBox {
-                    id: listChoice
-
-                    readonly property var choices: panel.detail ? panel.detail.lists : []
-
-                    Layout.fillWidth: true
-                    // A task just made moves once it is read (a moment).
-                    enabled: panel.canEdit && (panel.making || !panel.fresh)
-                    model: choices.map(l => panel.theme.plain(l.tasks ? l.name : l.name + "  ·  " + panel.sioul.text("task-list-greyed")))
-                    currentIndex: panel.detail ? Math.max(0, choices.findIndex(l => l.id === panel.detail.list)) : 0
-                    // Where each is kept, its icon beside it: this device only, or a server.
-                    whereKept: choices.map(l => l.kept || null)
-                    onActivated: index => {
-                        const list = listChoice.choices[index]
-                        if (!list.tasks || list.id === panel.detail.list) {
-                            listChoice.currentIndex = Math.max(0, listChoice.choices.findIndex(l => l.id === panel.detail.list))
-                            return
-                        }
-                        // A new task is made there, once it has its title.
-                        if (panel.making)
-                            panel.chooseList(list.id)
-                        else
-                            panel.moveTo(list, false)
-                    }
-
-                    delegate: ItemDelegate {
-                        required property var modelData
-                        required property int index
-
-                        width: listChoice.width
-                        text: panel.theme.plain(modelData.replace(/&/g, "&&"))
-                        enabled: listChoice.choices[index] ? listChoice.choices[index].tasks : true
-                        highlighted: listChoice.highlightedIndex === index
-                        // Where it is kept, before it (PlainComboBox's `whereKept`).
-                        icon.name: listChoice.whereKept[index] ? (listChoice.whereKept[index].here ? "drive-harddisk" : "folder-cloud") : ""
-                        icon.color: panel.theme.text
-                        Accessible.description: listChoice.whereKept[index] ? listChoice.whereKept[index].words : ""
-                    }
                 }
             }
             TextArea {

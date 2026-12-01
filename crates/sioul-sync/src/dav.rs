@@ -813,8 +813,10 @@ pub struct Report {
     /// (tasks only): neither is offered for a new event (the phone's log).
     pub calendars_read_only: usize,
     pub calendars_without_events: usize,
-    /// Collections made here this time, or whose name or colour changed: the
-    /// pages read them again, even with no item come yet.
+    /// Collections made here this time, gone because the server no longer
+    /// lists them, or whose name or colour changed: the pages read them
+    /// again, even with no item come or gone yet (lists made or removed on the
+    /// server or in another app show while Sioul runs).
     pub registered: usize,
     /// What went wrong with some of them (a collection refused, cut, timed
     /// out), the first first: the others synced all the same. An error of the
@@ -957,7 +959,8 @@ fn sync_with(client: &Client, account: &Account) -> Result<Report, SyncError> {
             listed.iter_mut().filter(|l| l.kind == Kind::Calendars && l.components.is_empty()).for_each(|l| l.components = vec!["VEVENT".into()]);
         }
         keep_ids(&account.id, kind, &mut listed);
-        forget_gone(&account.id, kind, &listed);
+        // Gone from the server (removed there, or in another app): gone here, and the pages read again.
+        report.registered += forget_gone(&account.id, kind, &listed);
         match register(&account.id, &listed) {
             Ok(made) => report.registered += made,
             Err(e) => report.problems.push(e),
@@ -1388,8 +1391,10 @@ fn go_on(first: &mut Option<SyncError>, result: Result<(), SyncError>) -> Result
 /// Collections deleted on the server go here too: they were copies. One made
 /// here and not created there yet stays, and so does one holding items never
 /// sent, new or changed since (as Google Tasks' lists do).
-fn forget_gone(account: &str, kind: Kind, listed: &[Listed]) {
+/// Returns how many went.
+fn forget_gone(account: &str, kind: Kind, listed: &[Listed]) -> usize {
     let kept: BTreeSet<&str> = listed.iter().map(|l| l.id.as_str()).collect();
+    let mut gone = 0;
     for collection in vdir::collections(kind).into_iter().filter(|c| c.account == account && !kept.contains(c.id.as_str())) {
         let state = State::load(&collection.state_path());
         let unsent = has_local_changes(&collection.dir, kind, &state);
@@ -1399,7 +1404,9 @@ fn forget_gone(account: &str, kind: Kind, listed: &[Listed]) {
         }
         let _ = crate::files::remove_dir_all(&collection.dir);
         let _ = crate::files::remove_file(collection.state_path());
+        gone += 1;
     }
+    gone
 }
 
 /// Tells the server the collections renamed here (PROPPATCH, RFC 4918 §9.2),
@@ -3379,6 +3386,16 @@ pub(crate) mod stand_in {
             self.held().elsewhere = Some(base.to_string());
         }
 
+        /// A calendar made there, as another app does.
+        pub(crate) fn add_calendar(&self, name: &str) {
+            self.held().calendars.insert(name.to_string(), BTreeMap::new());
+        }
+
+        /// A calendar removed there, with its items, as another app does.
+        pub(crate) fn remove_calendar(&self, name: &str) {
+            self.held().calendars.remove(name);
+        }
+
         /// A calendar that holds these kinds of items only ("VTODO"), and says so.
         pub(crate) fn holds(&self, calendar: &str, components: &[&str]) {
             self.held().components.insert(calendar.to_string(), components.iter().map(|c| c.to_string()).collect());
@@ -5320,6 +5337,31 @@ mod tests {
         let first_a = seen.iter().position(|s| s.starts_with("REPORT /cal/later-a/")).unwrap();
         let last_big = seen.iter().rposition(|s| s.starts_with("REPORT /cal/early/")).unwrap();
         assert!(first_a < last_big, "a waited for early's whole pull: {seen:?}");
+    }
+
+    /// A task list made on the server while Sioul runs (in another app) is made
+    /// here at the next sync and counted for the pages; one removed there goes
+    /// here too, counted as well (the test report of 30 November 2026).
+    #[test]
+    fn a_list_made_or_removed_on_the_server_follows_while_running() {
+        let account = account("lists-follow");
+        let (dav, home) = Dav::start(&["home"]);
+        Homes { calendars: Some(home), contacts: None }.save(&account.id).unwrap();
+        assert_eq!(sync_with(&client(), &account).unwrap().registered, 1);
+        let mine = || vdir::collections(Kind::Calendars).into_iter().filter(|c| c.account == "lists-follow").map(|c| c.id).collect::<Vec<_>>();
+        assert_eq!(mine(), vec!["home"]);
+        dav.add_calendar("errands");
+        dav.holds("errands", &["VTODO"]);
+        dav.put("errands", "milk.ics", "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Sioul//tests//EN\r\nBEGIN:VTODO\r\nUID:milk\r\nDTSTAMP:20261130T090000Z\r\nSUMMARY:Buy milk\r\nEND:VTODO\r\nEND:VCALENDAR\r\n");
+        let report = sync_with(&client(), &account).unwrap();
+        assert_eq!(report.registered, 1, "the new list counted for the pages: {report:?}");
+        assert_eq!(mine(), vec!["errands", "home"]);
+        assert!(folder("lists-follow", "errands").join("milk.ics").exists());
+        dav.remove_calendar("errands");
+        let report = sync_with(&client(), &account).unwrap();
+        assert_eq!(report.registered, 1, "the list gone counted for the pages: {report:?}");
+        assert_eq!(mine(), vec!["home"]);
+        assert_eq!(sync_with(&client(), &account).unwrap().registered, 0, "nothing new: nothing for the pages");
     }
 
     /// A first pull cut short (Android killed Sioul, the line dropped): the

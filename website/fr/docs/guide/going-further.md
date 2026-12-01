@@ -85,7 +85,7 @@ La suite : [Les thèmes](mail.md#topics)
 
 ### Étiquettes, types et projets sur les tâches {#tags-kinds-and-projects}
 
-- **En une ligne** : `#impôts` donne un projet ou une étiquette ; `@appel`, `@écrire`, `@enligne`, `@dehors`, `@lire`, `@réfléchir` ou `@faire` donne le type. Un premier mot qui le dit clairement donne aussi le type : « Appeler… » est un appel.
+- **Dans la ligne d’une étape** : `#impôts` donne un projet ou une étiquette ; `@appel`, `@écrire`, `@enligne`, `@dehors`, `@lire`, `@réfléchir` ou `@faire` donne le type. Un premier mot qui le dit clairement donne aussi le type : « Appeler… » est un appel.
 - **Trois choix en haut de la page Tâches**, **Tous les projets**, **Tous les types** et **Toutes les catégories**, limitent chaque vue à l’un d’eux. Le plan reste entier : un appel qui attend un message attend toujours.
 - **Ce à quoi sert une tâche** suit ses étiquettes et son projet. Dans le ⚙ des Tâches, **Ce qui est du travail** et **Ce qui est à vous** nomment les catégories qui le disent. Une tâche de travail attend alors vos heures de travail dans **Maintenant**.
 

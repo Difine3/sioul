@@ -246,6 +246,7 @@ mod timenote;
 mod topics;
 mod wake;
 mod work;
+mod taskwrites;
 
 use cxx_qt_lib::{QGuiApplication, QQmlApplicationEngine, QString, QUrl};
 

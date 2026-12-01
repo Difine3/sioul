@@ -127,6 +127,31 @@ pub(crate) fn nudge(shared: &Shared, account: &str) {
     }
 }
 
+/// Every contacts-and-calendars account synced now, at most once in five
+/// minutes: a page of lists shown (Tasks, the Agenda) brings the calendars and
+/// task lists made or removed elsewhere while Sioul runs (the test report of 30
+/// November 2026) without waiting for the quarter-hour's sync. Returns
+/// whether the accounts were asked.
+pub(crate) fn refresh_lists(shared: &Shared) -> bool {
+    static LAST: std::sync::Mutex<Option<std::time::Instant>> = std::sync::Mutex::new(None);
+    let mut last = LAST.lock().unwrap_or_else(|e| e.into_inner());
+    if !refresh_due(*last, std::time::Instant::now()) {
+        return false;
+    }
+    *last = Some(std::time::Instant::now());
+    drop(last);
+    let watchers: Vec<Arc<Control>> = shared.dav_watchers.lock().map(|w| w.values().cloned().collect()).unwrap_or_default();
+    for control in &watchers {
+        control.nudge();
+    }
+    !watchers.is_empty()
+}
+
+/// Whether the lists may be asked again: never yet, or five minutes since.
+fn refresh_due(last: Option<std::time::Instant>, now: std::time::Instant) -> bool {
+    last.is_none_or(|at| now.duration_since(at) >= Duration::from_secs(5 * 60))
+}
+
 /// Stops an account's background sync: it was removed.
 pub(crate) fn stop_dav_watcher(shared: &Arc<Shared>, account: &str) {
     if let Some(control) = shared.dav_watchers.lock().ok().and_then(|mut w| w.remove(account)) {
@@ -2206,6 +2231,15 @@ pub(crate) fn add_account(qt: &QtThread, shared: &Arc<Shared>, address: String, 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The lists asked again at most once in five minutes, however often a page shows.
+    #[test]
+    fn lists_are_asked_again_at_most_every_five_minutes() {
+        let now = std::time::Instant::now();
+        assert!(refresh_due(None, now), "never yet");
+        assert!(!refresh_due(Some(now), now + Duration::from_secs(60)));
+        assert!(refresh_due(Some(now), now + Duration::from_secs(5 * 60)));
+    }
 
     /// The card's Busy (review T2, B7): one changed time of a series takes the
     /// mark alone; the event as a whole goes through its form; a meeting with
