@@ -2848,9 +2848,7 @@ fn write_then_rename(path: &Path, bytes: &[u8], synced: bool) -> Result<(), Stri
 /// A small file of the folder (a computer's notes, the seal, a claim), never
 /// read past `SMALL_FILE`: one larger is no such file (whoever wrote it).
 pub(crate) fn read_small(path: &Path) -> Option<String> {
-    use std::io::Read;
-    let mut text = String::new();
-    crate::files::File::open(path).ok()?.take(SMALL_FILE + 1).read_to_string(&mut text).ok()?;
+    let text = String::from_utf8(crate::files::read_head(path, SMALL_FILE as usize + 1).ok()?).ok()?;
     (text.len() as u64 <= SMALL_FILE).then_some(text)
 }
 

@@ -367,6 +367,13 @@ impl<W: Write> Sink<W> {
         }
     }
 
+    fn flush(&mut self) -> std::io::Result<()> {
+        match self {
+            Sink::Packed(packed) => packed.flush(),
+            Sink::Plain(plain) => plain.flush(),
+        }
+    }
+
     fn size(&self) -> u64 {
         match self {
             Sink::Packed(packed) => packed.get_ref().size,
@@ -479,6 +486,43 @@ pub(crate) fn open_head(mut reader: &mut dyn Read, cipher: &XChaCha20Poly1305, n
 /// A blob opened whole into `out`: never more than `largest` bytes written,
 /// whatever the blob says; checked to its end and nothing after it.
 pub(crate) fn open(reader: &mut dyn Read, cipher: &XChaCha20Poly1305, name: &str, expected: &Expected, out: &mut dyn Write, largest: u64) -> Result<Got, Fault> {
+    open_upto(reader, cipher, name, expected, out, largest, None)
+}
+
+/// The first `upto` bytes of a blob's content (all of it when shorter), its
+/// pieces after them never read; what inflates past `upto` is dropped as it
+/// comes, never held. Each piece read is opened as `open` opens it, bound to
+/// the blob's name; what is not read is not checked. The hash of the whole
+/// sealed blob when it was read to its end, to hold it to its list as
+/// `open_checked` does; none for a part.
+pub(crate) fn open_prefix(reader: &mut dyn Read, cipher: &XChaCha20Poly1305, name: &str, expected: &Expected, out: &mut dyn Write, upto: u64) -> Result<Option<String>, Fault> {
+    let mut capped = Capped { inner: out, room: upto };
+    let got = open_upto(reader, cipher, name, expected, &mut capped, u64::MAX, Some(upto))?;
+    Ok((!got.hash.is_empty()).then_some(got.hash))
+}
+
+/// A writer that passes on its first `room` bytes and drops the rest, saying them written.
+struct Capped<'a> {
+    inner: &'a mut dyn Write,
+    room: u64,
+}
+
+impl Write for Capped<'_> {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        let kept = bytes.len().min(usize::try_from(self.room).unwrap_or(usize::MAX));
+        if kept > 0 {
+            self.inner.write_all(&bytes[..kept])?;
+            self.room -= kept as u64;
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        self.inner.flush()
+    }
+}
+
+fn open_upto(reader: &mut dyn Read, cipher: &XChaCha20Poly1305, name: &str, expected: &Expected, out: &mut dyn Write, largest: u64, upto: Option<u64>) -> Result<Got, Fault> {
     let mut reader = Hashing::new(reader);
     let (clear, header) = begin(&mut reader)?;
     if header.role != expected.role || header.copy != expected.copy || expected.generation.is_some_and(|g| g != header.generation) {
@@ -508,6 +552,12 @@ pub(crate) fn open(reader: &mut dyn Read, cipher: &XChaCha20Poly1305, name: &str
             if sink.size() > largest {
                 return Err(Fault::Broken("larger than allowed"));
             }
+        }
+        if let Some(upto) = upto
+            && sink.size() >= upto
+        {
+            sink.flush().map_err(fault)?;
+            return Ok(Got { header, inner, plain: sink.size(), sealed_size: reader.size, hash: String::new() });
         }
         index += 1;
     };

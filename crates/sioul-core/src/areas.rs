@@ -1228,7 +1228,7 @@ mod tests {
     #[test]
     fn every_caller_of_the_rule_is_sorted() {
         // (file, calls of the hours' rule, calls of the device's, times made, of which given the lines, why)
-        let sorted: [(&str, usize, usize, usize, usize, &str); 37] = [
+        let sorted: [(&str, usize, usize, usize, usize, &str); 38] = [
             ("sioul-core/src/areas.rs", 2, 9, 0, 0, "the rule itself: `Here::brings` falls back on the hours with nothing said of the device, or for a thing with no area; `keeps_back` asks both to say which is the reason; `cell`, `anywhere`, `is_for` read the cells"),
             ("sioul-core/src/plan.rs", 3, 0, 0, 0, "the plan gives a task room in the hours of its area: the person's week, the same on every device"),
             ("sioul-core/src/attention.rs", 4, 12, 0, 0, "hours: this row and this address never meet in your week (`meets_at`); what you set or asked for, and what Reachable lets through, held by the hour alone (`own`, `site`); the hour's answer beside the device's, to say which holds a message (`letter`). Device: `Now::brings`, `keeps_back`, step 8 for dates, mail, other apps' messages and sites; `meets_somewhere` and a task reminder's devices (`is_for`)"),
@@ -1247,6 +1247,7 @@ mod tests {
             ("sioul-sync/src/fetch.rs", 0, 1, 0, 0, "not the rule: another `brings`, which mail a fetch brings (`fetch::Control`)"),
             ("sioul-cli/src/devices.rs", 0, 1, 2, 1, "`sioul devices`: the grid on this device; `devices at` says a cell in the week's hours"),
             ("sioul-cli/src/tasks.rs", 0, 0, 1, 1, "`sioul tasks`: the lists on this device"),
+            ("sioul-core/src/sealed/bench.rs", 0, 0, 1, 0, "the store's bench times the window's minute on a copy of a profile: nothing shown nor told"),
             ("sioul-cli/src/accounts.rs", 0, 0, 1, 0, "the codes' watch of the command line: no area"),
             ("sioul-cli/src/mcp/read.rs", 0, 0, 1, 0, "agents read the hours alone"),
             ("sioul-cli/src/mcp/records.rs", 0, 0, 1, 0, "agents read the hours alone"),

@@ -67,9 +67,7 @@ pub struct Root {
 
 /// Whether the message in `file` carries both marks of one of Sioul's draft copies; its head alone read.
 fn own_copy(file: &Path) -> bool {
-    use std::io::Read;
-    let mut head = Vec::new();
-    crate::files::File::open(file).and_then(|f| f.take(64 * 1024).read_to_end(&mut head)).is_ok() && crate::draftserver::copy_of(&head).is_some()
+    crate::files::read_head(file, 64 * 1024).is_ok_and(|head| crate::draftserver::copy_of(&head).is_some())
 }
 
 /// What the folder holding `file` under `root` is for: the inbox for the

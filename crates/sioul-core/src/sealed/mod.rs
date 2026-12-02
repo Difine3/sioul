@@ -24,6 +24,8 @@
 //! clear, unless the person places them inside Sioul's folders.
 
 mod check;
+mod contents;
+mod counts;
 mod disk;
 pub mod files;
 mod moving;
@@ -42,6 +44,8 @@ mod bench;
 mod files_tests;
 #[cfg(test)]
 mod review_tests;
+#[cfg(test)]
+mod speed_tests;
 #[cfg(test)]
 mod tests;
 
@@ -463,9 +467,11 @@ pub fn opened() -> Result<Arc<Store>, Error> {
     OPENED.read().unwrap_or_else(std::sync::PoisonError::into_inner).clone().ok_or(Error::NotOpen)
 }
 
-/// The process's store let go (its keys with it).
+/// The process's store let go (its keys with it), and the contents it kept in memory with it at once.
 pub fn uninstall() {
-    *OPENED.write().unwrap_or_else(std::sync::PoisonError::into_inner) = None;
+    if let Some(store) = OPENED.write().unwrap_or_else(std::sync::PoisonError::into_inner).take() {
+        store.forget_contents();
+    }
 }
 
 /// Milliseconds since 1970, now.

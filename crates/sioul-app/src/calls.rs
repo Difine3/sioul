@@ -1256,10 +1256,8 @@ fn voicemails(config: &Config, region: Option<&'static sioul_core::phones::Regio
 }
 
 fn read_voicemail(words: &sioul_core::words::VoicemailWords, file: &Path, trusted: &[String], region: Option<&'static sioul_core::phones::Region>, zone: &jiff::tz::TimeZone) -> Option<Voicemail> {
-    use std::io::Read;
-    // The head first: most letters are not an operator's, and some are large.
-    let mut head = Vec::with_capacity(16 * 1024);
-    crate::files::File::open(file).ok()?.take(16 * 1024).read_to_end(&mut head).ok()?;
+    // The head first: most letters are not an operator's, and some are large (sealed, its first pieces alone).
+    let head = crate::files::read_head(file, 16 * 1024).ok()?;
     if !voicemail::may_be(&words.operators, &head) {
         return None;
     }

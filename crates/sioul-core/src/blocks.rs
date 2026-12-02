@@ -178,11 +178,12 @@ pub fn calendars(chosen: &str) -> Vec<Collection> {
 /// without a zone in `zone`.
 pub fn read(calendars: &[Collection], from: i64, to: i64, zone: &TimeZone) -> Vec<Occurrence> {
     let own = agenda::own_addresses();
+    let own_time = crate::own_time::current();
     calendars
         .iter()
         .flat_map(|c| {
             let marks = crate::agendas::marks_of(c);
-            c.items().into_iter().flat_map(|path| agenda::file_occurrences_marked(&path, c, &marks, from, to, zone, &own)).collect::<Vec<_>>()
+            c.items_with_metadata().into_iter().flat_map(|(path, meta)| agenda::file_occurrences_listed(&path, &meta, c, &marks, from, to, zone, &own, &own_time)).collect::<Vec<_>>()
         })
         .filter(|o| !o.task.is_empty())
         .collect()

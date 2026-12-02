@@ -111,8 +111,12 @@ fn a_wrong_key_is_told_and_nothing_is_touched() {
     let _ = std::fs::remove_dir_all(&empty);
 }
 
+/// Held by the tests that install or let go the process's store, which is one for all tests.
+pub(super) static PROCESS_STORE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[test]
 fn not_open_is_its_own_answer() {
+    let _alone = PROCESS_STORE.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     uninstall();
     assert_eq!(opened().unwrap_err(), Error::NotOpen);
 }

@@ -246,8 +246,7 @@ fn event_uid(text: &str) -> Option<String> {
 
 /// A message's headers: what comes before its first empty line, at most 256 KB.
 pub fn headers_of(path: &Path) -> Option<Vec<u8>> {
-    let mut bytes = Vec::with_capacity(8192);
-    crate::files::File::open(path).ok()?.take(256 * 1024).read_to_end(&mut bytes).ok()?;
+    let mut bytes = crate::files::read_head(path, 256 * 1024).ok()?;
     let end = bytes.windows(4).position(|w| w == b"\r\n\r\n").or_else(|| bytes.windows(2).position(|w| w == b"\n\n"))?;
     bytes.truncate(end);
     Some(bytes)

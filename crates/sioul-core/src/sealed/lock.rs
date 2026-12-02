@@ -65,6 +65,12 @@ pub(crate) fn take_folder(path: &Path, exclusive: bool, second: bool) -> Result<
     take_as(path, exclusive, false, true)
 }
 
+/// Whether this thread holds a folder's lock now (inside a change): a read
+/// then takes the lock's way, which refuses as before, never the way without it.
+pub(crate) fn holds_folder() -> bool {
+    HELD.with(|held| held.borrow().iter().any(|(_, _, folder)| *folder))
+}
+
 fn take_as(path: &Path, exclusive: bool, again: bool, folder: bool) -> Result<Held, Error> {
     let already = HELD.with(|held| held.borrow().iter().find(|(p, _, _)| p == path).map(|(_, e, _)| *e));
     if let Some(was_exclusive) = already {

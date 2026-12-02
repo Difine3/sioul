@@ -176,6 +176,28 @@ impl Collection {
         items
     }
 
+    /// `items`, each with what `files::metadata` says of it, from one
+    /// listing of the folder: a sealed folder's list is read once for all its
+    /// files, never once a file (the agenda asked each calendar file's
+    /// metadata in turn). A link listed is followed, as `metadata` follows it.
+    pub fn items_with_metadata(&self) -> Vec<(PathBuf, crate::files::Metadata)> {
+        let Ok(entries) = crate::files::read_dir(&self.dir) else { return Vec::new() };
+        let mut items: Vec<(PathBuf, crate::files::Metadata)> = entries
+            .filter_map(Result::ok)
+            .filter(|e| e.path().extension().is_some_and(|x| x == self.kind.extension()))
+            .filter_map(|e| {
+                let path = e.path();
+                let meta = match e.file_type() {
+                    Ok(kind) if kind.is_symlink() => crate::files::metadata(&path),
+                    _ => e.metadata(),
+                };
+                Some((path, meta.ok()?))
+            })
+            .collect();
+        items.sort_by(|a, b| a.0.cmp(&b.0));
+        items
+    }
+
     /// Where sync keeps what it knows of it.
     pub fn state_path(&self) -> PathBuf {
         state_path(&self.account, self.kind, &self.id)

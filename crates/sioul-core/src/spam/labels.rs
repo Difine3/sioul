@@ -131,9 +131,7 @@ impl Entry {
 /// A stored message's Message-ID, bare, read from its headers alone (the
 /// first 256 KB of the file at most), as its card reads it.
 fn message_id_of(file: &Path) -> Option<String> {
-    use std::io::Read;
-    let mut raw = Vec::new();
-    crate::files::File::open(file).ok()?.take(256 * 1024).read_to_end(&mut raw).ok()?;
+    let raw = crate::files::read_head(file, 256 * 1024).ok()?;
     let id = crate::mailindex::bare_id(mail_parser::MessageParser::default().parse_headers(&raw[..])?.message_id()?);
     (!id.is_empty()).then_some(id)
 }

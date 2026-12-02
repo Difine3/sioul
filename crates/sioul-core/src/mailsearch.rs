@@ -32,7 +32,6 @@ use crate::rules::{self, Condition, Facts, Field, Join, Message, Place, Test};
 use jiff::civil::Date;
 use serde::{Deserialize, Serialize};
 use std::cell::OnceCell;
-use std::io::Read;
 use std::path::{Path, PathBuf};
 
 /// A search: the filters' conditions, all of them (the default) or any of them.
@@ -152,25 +151,21 @@ fn place_holds(condition: &Condition, account: &str, folder: &Folder) -> bool {
 }
 
 /// The headers of a message file: what comes before the first empty line,
-/// read a little at a time, at most 256 KB.
+/// that line included, at most 256 KB: its first 16 KB read, then more only
+/// when they hold no empty line (sealed, its first pieces alone are opened).
 pub fn read_header(path: &Path) -> Option<Vec<u8>> {
-    let mut file = crate::files::File::open(path).ok()?;
-    let mut bytes: Vec<u8> = Vec::with_capacity(16 * 1024);
-    let mut chunk = [0u8; 16 * 1024];
-    loop {
-        let read = file.read(&mut chunk).ok()?;
-        let searched_from = bytes.len().saturating_sub(3);
-        bytes.extend_from_slice(&chunk[..read]);
-        let tail = &bytes[searched_from..];
-        let end = tail.windows(4).position(|w| w == b"\r\n\r\n").map(|p| searched_from + p + 4).or_else(|| tail.windows(2).position(|w| w == b"\n\n").map(|p| searched_from + p + 2));
-        if let Some(end) = end {
+    let end_of = |bytes: &[u8]| bytes.windows(4).position(|w| w == b"\r\n\r\n").map(|p| p + 4).or_else(|| bytes.windows(2).position(|w| w == b"\n\n").map(|p| p + 2));
+    for limit in [16 * 1024, 256 * 1024] {
+        let mut bytes = crate::files::read_head(path, limit).ok()?;
+        if let Some(end) = end_of(&bytes) {
             bytes.truncate(end);
             return Some(bytes);
         }
-        if read == 0 || bytes.len() >= 256 * 1024 {
+        if bytes.len() < limit || limit == 256 * 1024 {
             return Some(bytes);
         }
     }
+    None
 }
 
 /// A Message-ID without its angle brackets.

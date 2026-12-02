@@ -8,13 +8,15 @@
 use super::format::{self, Expected, Fault, Header, Inner, Role};
 use super::keys::{Keys, RootKey};
 use super::lock::{self, ProfileLock};
-use super::manifest::{Cached, Folder, Found, Loaded, Op, Rec, Ver};
+use super::contents::Contents;
+use super::counts::{self, Kind as Counted};
+use super::manifest::{Cached, CachedRoot, Folder, Found, Loaded, Op, Rec, Shared, Ver};
 use super::storefile::{self, StoreFile};
 use super::{Collected, Entry, Error, Expect, Folders, How, Kind, Lines, LogicalPath, Notice, Opened, Options, Purged, Root, Source, Version, Written, disk, lines};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::{Read, Write};
 use std::path::PathBuf;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// The lock held while a store is made over a profile (`.store-create.lock`
@@ -43,6 +45,10 @@ pub struct Store {
     versions: AtomicUsize,
     pub(crate) origin: String,
     pub(crate) cache: Mutex<HashMap<String, Cached>>,
+    /// Each root's list of folders as last read here (by its name), and its two copies' places.
+    pub(crate) roots: Mutex<HashMap<String, (Arc<[PathBuf; 2]>, Option<CachedRoot>)>>,
+    /// Files' contents as last read here, in memory only, bounded (`contents.rs`).
+    contents: Mutex<Contents>,
     /// Files that only grow, as last read here: their identity, where their valid part ends, their lines.
     grown: Mutex<HashMap<PathBuf, ((u64, i128, u64, i128), u64, u64)>>,
     notices: Mutex<(Vec<Notice>, BTreeSet<String>)>,
@@ -178,6 +184,8 @@ impl Store {
             versions: AtomicUsize::new(options.versions),
             origin: options.origin,
             cache: Mutex::new(HashMap::new()),
+            roots: Mutex::new(HashMap::new()),
+            contents: Mutex::new(Contents::default()),
             grown: Mutex::new(HashMap::new()),
             notices: Mutex::new((Vec::new(), BTreeSet::new())),
             clear: Mutex::new(None),
@@ -270,11 +278,11 @@ impl Store {
     }
 
     /// A folder's state with its lock held shared; mended first under the lock held exclusive when it must be.
-    fn read_folder(&self, folder: &LogicalPath) -> Result<(lock::Held, Folder), Error> {
+    fn read_folder(&self, folder: &LogicalPath) -> Result<(lock::Held, Arc<Folder>), Error> {
         let held = lock::take_folder(&self.folder_lock(folder), false, false)?;
-        match self.load(folder, false)? {
-            Loaded::Ready(state) => Ok((held, state)),
-            Loaded::NeedsRepair => {
+        match self.load_shared(folder, false)? {
+            Shared::Ready(state) => Ok((held, state)),
+            Shared::NeedsRepair => {
                 drop(held);
                 {
                     let _profile = self.hold()?;
@@ -282,12 +290,23 @@ impl Store {
                     self.load(folder, true)?;
                 }
                 let held = lock::take_folder(&self.folder_lock(folder), false, false)?;
-                match self.load(folder, false)? {
-                    Loaded::Ready(state) => Ok((held, state)),
-                    Loaded::NeedsRepair => Err(Error::Damaged { path: folder.to_string(), what: "its list could not be made again".to_string() }),
+                match self.load_shared(folder, false)? {
+                    Shared::Ready(state) => Ok((held, state)),
+                    Shared::NeedsRepair => Err(Error::Damaged { path: folder.to_string(), what: "its list could not be made again".to_string() }),
                 }
             }
         }
+    }
+
+    /// A folder's state as it is now: the one kept here while its manifest
+    /// and journal are unchanged on the disk (`current`: no lock, no copy),
+    /// else read under its lock as `read_folder` does. What a call that
+    /// opens no blob needs (`stat`, `list`).
+    fn folder_now(&self, folder: &LogicalPath) -> Result<Arc<Folder>, Error> {
+        if let Some(state) = self.current(folder) {
+            return Ok(state);
+        }
+        self.read_folder(folder).map(|(_, state)| state)
     }
 
     /// A folder's state with its lock held exclusive (and the profile's shared), mended if it must be.
@@ -376,8 +395,39 @@ impl Store {
         }
     }
 
+    /// A file's content. From a folder known current (`current`), without
+    /// its lock: its content as last read here when its identity is the same
+    /// (`contents.rs`), else its current copy opened, which is exactly the
+    /// content its list names (bound to its name and generation, its sealed
+    /// bytes the ones the list holds). Anything else (no list kept, a list
+    /// changed, a copy that does not open, a writer that just took it out)
+    /// is read again under the folder's lock, which alone marks a copy
+    /// damaged: a copy a writer replaces meanwhile is never taken for one.
     pub fn read(&self, path: &LogicalPath) -> Result<Option<Opened>, Error> {
         Store::file_path(path)?;
+        let began = counts::began();
+        if let Some(state) = self.current(&path.folder()) {
+            match state.entries.get(path.file_name()) {
+                None => return Ok(None),
+                Some(rec) if rec.rm => return Ok(None),
+                Some(rec) if rec.k == 1 => return Err(Error::Refused(format!("{path} only grows: read it with read_lines"))),
+                Some(rec) => {
+                    let key = Contents::key(path.as_str(), rec.g, &rec.h);
+                    if let Some(bytes) = key.as_deref().and_then(|key| self.contents.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(key)) {
+                        counts::add(Counted::ReadKept, began, None);
+                        return Ok(Some(Opened { bytes, generation: rec.g, from: Source::Current }));
+                    }
+                    if !rec.d.contains(&rec.g) {
+                        let mut bytes = Vec::with_capacity(rec.s.min(64 << 20) as usize);
+                        if self.open_checked(path, rec, rec.g, 0, &mut bytes).is_ok() {
+                            self.keep_content(key, &bytes);
+                            counts::add(Counted::ReadOpened, began, Some(path.folder().as_str()));
+                            return Ok(Some(Opened { bytes, generation: rec.g, from: Source::Current }));
+                        }
+                    }
+                }
+            }
+        }
         let mut failed = Vec::new();
         let read = {
             let (_held, state) = self.read_folder(&path.folder())?;
@@ -385,11 +435,90 @@ impl Store {
                 None => return Ok(None),
                 Some(rec) if rec.rm => return Ok(None),
                 Some(rec) if rec.k == 1 => return Err(Error::Refused(format!("{path} only grows: read it with read_lines"))),
-                Some(rec) => self.read_rec(path, rec, &mut failed),
+                Some(rec) => self.read_rec(path, rec, &mut failed).inspect(|opened| {
+                    if opened.from == Source::Current {
+                        self.keep_content(Contents::key(path.as_str(), rec.g, &rec.h), &opened.bytes);
+                    }
+                }),
             }
         };
         self.mark_damaged(path, &failed);
+        counts::add(Counted::ReadLocked, began, Some(path.folder().as_str()));
         read.map(Some)
+    }
+
+    /// A file's first `limit` bytes at most (all of it when shorter): a
+    /// message's head, a note's start. Without the folder's lock, from its
+    /// content kept here or from its current copy's first pieces alone (each
+    /// bound to its name, so to this path and generation), the rest never
+    /// opened: a message of megabytes is no longer decrypted whole for its
+    /// headers. Anything else is read whole as `read` reads it, then cut.
+    pub fn read_head(&self, path: &LogicalPath, limit: usize) -> Result<Option<Vec<u8>>, Error> {
+        Store::file_path(path)?;
+        let began = counts::began();
+        let state = self.folder_now(&path.folder())?;
+        match state.entries.get(path.file_name()) {
+            None => return Ok(None),
+            Some(rec) if rec.rm => return Ok(None),
+            Some(rec) if rec.k == 1 => return Err(Error::Refused(format!("{path} only grows: read it with read_lines"))),
+            Some(rec) => {
+                if let Some(bytes) = Contents::key(path.as_str(), rec.g, &rec.h).and_then(|key| self.contents.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key)) {
+                    counts::add(Counted::ReadKept, began, None);
+                    return Ok(Some(bytes[..bytes.len().min(limit)].to_vec()));
+                }
+                if !rec.d.contains(&rec.g) {
+                    let place = self.blob_place(path, Role::File, rec.g, 0);
+                    let name = self.name(Role::File, path.as_str(), rec.g, 0);
+                    if let Ok(file) = std::fs::File::open(&place) {
+                        let mut file = std::io::BufReader::with_capacity(64 << 10, file);
+                        let mut bytes = Vec::with_capacity(limit.min(rec.s as usize));
+                        let expected = Expected { role: Role::File, copy: 0, generation: Some(rec.g), path: Some(path.as_str()) };
+                        // A head that took the whole content is held to the list's hash, as `read` is;
+                        // a part of it is authentic for its name (path, generation, copy) alone.
+                        let whole_hash = format::open_prefix(&mut file, &self.keys.sealing, &name, &expected, &mut bytes, limit as u64);
+                        if whole_hash.as_ref().is_ok_and(|hash| hash.as_ref().is_none_or(|hash| rec.h.is_empty() || *hash == rec.h)) {
+                            bytes.truncate(limit);
+                            counts::add(Counted::ReadOpened, began, Some(path.folder().as_str()));
+                            return Ok(Some(bytes));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(self.read(path)?.map(|mut opened| {
+            opened.bytes.truncate(limit);
+            opened.bytes
+        }))
+    }
+
+    /// A content read kept in memory under its identity (`contents.rs`).
+    fn keep_content(&self, key: Option<String>, bytes: &[u8]) {
+        if let Some(key) = key {
+            self.contents.lock().unwrap_or_else(std::sync::PoisonError::into_inner).put(key, bytes);
+        }
+    }
+
+    /// What this process kept in memory of `path` and below it let go at once
+    /// (removed, purged): other processes' copies go as they are pushed out.
+    fn forget_content_under(&self, path: &LogicalPath) {
+        self.contents.lock().unwrap_or_else(std::sync::PoisonError::into_inner).forget_under(path.as_str());
+    }
+
+    /// Every content kept in memory let go, its buffer zeroed (the store let go, or locked).
+    pub fn forget_contents(&self) {
+        self.contents.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
+    }
+
+    /// The contents kept in memory now: how many, and their bytes.
+    pub fn contents_held(&self) -> (usize, usize) {
+        let contents = self.contents.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        (contents.count(), contents.held())
+    }
+
+    /// Another bound on the contents kept (tests).
+    #[cfg(test)]
+    pub(crate) fn bound_contents(&self, limit: usize, largest: usize) {
+        self.contents.lock().unwrap_or_else(std::sync::PoisonError::into_inner).bound(limit, largest);
     }
 
     pub fn read_text(&self, path: &LogicalPath) -> Result<Option<(String, u64)>, Error> {
@@ -440,22 +569,45 @@ impl Store {
 
     pub fn stat(&self, path: &LogicalPath) -> Result<Option<Entry>, Error> {
         Store::file_path(path)?;
-        let (_held, state) = self.read_folder(&path.folder())?;
-        Ok(state.entries.get(path.file_name()).filter(|rec| !rec.rm).map(|rec| Store::entry(path, rec)))
+        let began = counts::began();
+        let state = self.folder_now(&path.folder())?;
+        let entry = state.entries.get(path.file_name()).filter(|rec| !rec.rm).map(|rec| Store::entry(path, rec));
+        counts::add(Counted::Stat, began, None);
+        Ok(entry)
     }
 
     /// A folder's files, from its manifest alone; a folder never written: none.
     pub fn list(&self, folder: &LogicalPath) -> Result<Vec<Entry>, Error> {
-        let (_held, state) = self.read_folder(folder)?;
-        state.entries.iter().filter(|(_, rec)| !rec.rm).map(|(name, rec)| folder.join(name).map(|path| Store::entry(&path, rec))).collect()
+        let began = counts::began();
+        let state = self.folder_now(folder)?;
+        let listed = state.entries.iter().filter(|(_, rec)| !rec.rm).map(|(name, rec)| folder.join(name).map(|path| Store::entry(&path, rec))).collect();
+        counts::add(Counted::List, began, None);
+        listed
+    }
+
+    /// Whether a folder holds a file now, from its list alone (a folder is
+    /// implicit: it exists while a file lives below it), without listing them.
+    pub fn holds_files(&self, folder: &LogicalPath) -> Result<bool, Error> {
+        Ok(self.folder_now(folder)?.entries.values().any(|rec| !rec.rm))
+    }
+
+    /// A folder's files as a listing of the system gives them: each one's
+    /// name, size, time written and generation, without its attributes nor
+    /// its path made (`files::read_dir`, asked of mail's folders of thousands).
+    pub fn stamps(&self, folder: &LogicalPath) -> Result<Vec<(String, u64, i64, u64)>, Error> {
+        let began = counts::began();
+        let state = self.folder_now(folder)?;
+        let stamps = state.entries.iter().filter(|(_, rec)| !rec.rm).map(|(name, rec)| (name.clone(), rec.s, rec.t, rec.g)).collect();
+        counts::add(Counted::List, began, None);
+        Ok(stamps)
     }
 
     /// Every folder below `under` (itself included when it holds files), from its root's list.
     pub fn folders(&self, under: &LogicalPath) -> Result<Vec<LogicalPath>, Error> {
-        let (_, listed) = self.root_folders(under.root_name(), under.root())?;
+        let listed = self.root_folders_shared(under.root_name(), under.root())?;
         let mut out = BTreeSet::new();
-        for folder in listed {
-            let Some(path) = LogicalPath::checked_any(&folder) else { continue };
+        for folder in &listed.1 {
+            let Some(path) = LogicalPath::checked_any(folder) else { continue };
             if path.is_within(under) {
                 // Its parents down from `under`, which hold folders if not files.
                 let mut parent = path.clone();
@@ -498,10 +650,13 @@ impl Store {
 
     pub fn write(&self, path: &LogicalPath, bytes: &[u8], how: How) -> Result<Written, Error> {
         Store::file_path(path)?;
+        let began = counts::began();
         let folder = path.folder();
         let (_profile, _held, mut state) = self.change_folder(&folder)?;
         Store::expect(state.entries.get(path.file_name()), how.expect)?;
-        self.write_locked(path, &mut state, &mut &bytes[..], bytes.len() as u64, how, None)
+        let written = self.write_locked(path, &mut state, &mut &bytes[..], bytes.len() as u64, how, None);
+        counts::add(Counted::Write, began, None);
+        written
     }
 
     /// The content of `generation`, still the current one, replaced without
@@ -767,6 +922,7 @@ impl Store {
         Store::expect(Some(&old), expect)?;
         let old = self.mended_from_twin(path, Some(old)).expect("given");
         self.remove_locked(path, &folder, &mut state, &old)?;
+        self.forget_content_under(path);
         Ok(true)
     }
 
@@ -985,6 +1141,7 @@ impl Store {
         let (_profile, _held, mut state) = self.change_folder(&folder)?;
         let rec = state.entries.get(path.file_name()).cloned();
         let top = state.top.max(rec.as_ref().map_or(0, Rec::top));
+        self.forget_content_under(path);
         let mut purged = Purged::default();
         self.purge_blobs(path, top, &mut purged);
         disk::crash(disk::Step::BeforeJournal).map_err(io(path))?;
@@ -1031,6 +1188,7 @@ impl Store {
     /// finishes what a first could not.
     pub fn purge_under(&self, under: &LogicalPath) -> Result<Purged, Error> {
         let _profile = ProfileLock::exclusive(&self.folders)?;
+        self.forget_content_under(under);
         let (found, folders, _) = self.survey(under.root())?;
         let mut purged = Purged { folded: true, ..Purged::default() };
         for folder in folders.into_iter().filter(|folder| folder.is_within(under)) {

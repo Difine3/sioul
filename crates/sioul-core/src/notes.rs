@@ -333,9 +333,7 @@ fn relative(from_folder: &str, to: &str) -> String {
 
 /// A picture's width and height from its first bytes: PNG, GIF, JPEG, WebP.
 pub fn image_size(path: &Path) -> Option<(u32, u32)> {
-    use std::io::Read;
-    let mut head = Vec::with_capacity(64 * 1024);
-    crate::files::File::open(path).ok()?.take(256 * 1024).read_to_end(&mut head).ok()?;
+    let head = crate::files::read_head(path, 256 * 1024).ok()?;
     let be16 = |b: &[u8], at: usize| b.get(at..at + 2).map(|x| u32::from(u16::from_be_bytes([x[0], x[1]])));
     let le16 = |b: &[u8], at: usize| b.get(at..at + 2).map(|x| u32::from(u16::from_le_bytes([x[0], x[1]])));
     let be32 = |b: &[u8], at: usize| b.get(at..at + 4).map(|x| u32::from_be_bytes([x[0], x[1], x[2], x[3]]));
@@ -1082,9 +1080,7 @@ pub fn query_words(query: &str) -> Vec<String> {
 /// notes folder holds plain files only: notes the sharing seals travel
 /// sealed between devices and are written here plain (docs/database.md).
 pub fn search_text(file: &Path) -> Option<String> {
-    use std::io::Read;
-    let mut bytes = Vec::new();
-    crate::files::File::open(file).ok()?.take(TEXT_NOTE_BYTES).read_to_end(&mut bytes).ok()?;
+    let bytes = crate::files::read_head(file, TEXT_NOTE_BYTES as usize).ok()?;
     Some(String::from_utf8(bytes).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
 }
 

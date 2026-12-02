@@ -628,17 +628,26 @@ pub fn file_occurrences_as(path: &Path, calendar: &Collection, from: i64, to: i6
 /// calendar's own state: a third of what a pass over a calendar cost once
 /// each file's occurrences were kept).
 pub fn file_occurrences_marked(path: &Path, calendar: &Collection, marks: &crate::agendas::Marks, from: i64, to: i64, zone: &TimeZone, own: &[String]) -> Vec<Occurrence> {
+    let Ok(meta) = crate::files::metadata(path) else { return Vec::new() };
+    file_occurrences_listed(path, &meta, calendar, marks, from, to, zone, own, &crate::own_time::current())
+}
+
+/// `file_occurrences_marked`, the file's metadata given by its folder's
+/// listing (`Collection::items_with_metadata`) and your own time read once
+/// for a whole pass (`own_time::current`): one read of a sealed calendar's
+/// list for all its files, never one a file, nor one of your own time.
+#[allow(clippy::too_many_arguments)]
+pub fn file_occurrences_listed(path: &Path, meta: &crate::files::Metadata, calendar: &Collection, marks: &crate::agendas::Marks, from: i64, to: i64, zone: &TimeZone, own: &[String], own_time: &crate::own_time::OwnTime) -> Vec<Occurrence> {
     let now = Timestamp::now().as_second();
     let day = now - now.rem_euclid(86_400);
     let (first, last) = (day - KEPT_BEFORE, day + KEPT_AFTER);
-    let Ok(meta) = crate::files::metadata(path) else { return Vec::new() };
     let file = (meta.len(), meta.modified().ok());
     // A file written within two seconds is not trusted to have a time of its
     // own: two writings of one length within a tick of the clock look alike.
     let settled = file.1.is_some_and(|time| time.elapsed().is_ok_and(|age| age > std::time::Duration::from_secs(2)));
     if from < first || to > last || !settled {
         let mut found = read_occurrences(path, calendar, marks, from, to, zone, own);
-        crate::own_time::apply(&mut found, &crate::own_time::current());
+        crate::own_time::apply(&mut found, own_time);
         return found;
     }
     let zone_name = crate::zone::name_of(zone, Timestamp::now());
@@ -659,7 +668,7 @@ pub fn file_occurrences_marked(path: &Path, calendar: &Collection, marks: &crate
     });
     // Your own time around a meeting, kept in your own file, wins over the
     // meeting's lines (decision 18): every reader expands through here.
-    crate::own_time::apply(&mut found, &crate::own_time::current());
+    crate::own_time::apply(&mut found, own_time);
     found
 }
 
@@ -927,12 +936,13 @@ pub fn occurrences(from: i64, to: i64) -> Vec<Occurrence> {
     // The calendars that take events (a task list's tasks are the task views'; its tasks show here by their time blocks),
     // but the calendars of busy blocks Sioul keeps from them for your availabilities (`availability::mirror_places`).
     let mirrors = crate::availability::mirror_places();
+    let own_time = crate::own_time::current();
     let mut all: Vec<Occurrence> = vdir::collections(Kind::Calendars)
         .iter()
         .filter(|c| c.holds("VEVENT") && !mirrors.iter().any(|(account, id)| c.account == *account && c.id == *id))
         .flat_map(|calendar| {
             let marks = crate::agendas::marks_of(calendar);
-            calendar.items().into_iter().flat_map(|path| file_occurrences_marked(&path, calendar, &marks, from, to, &zone, &own)).collect::<Vec<_>>()
+            calendar.items_with_metadata().into_iter().flat_map(|(path, meta)| file_occurrences_listed(&path, &meta, calendar, &marks, from, to, &zone, &own, &own_time)).collect::<Vec<_>>()
         })
         .collect();
     // Your answers, by your accounts' addresses: an invitation needs you once accepted, none once declined.

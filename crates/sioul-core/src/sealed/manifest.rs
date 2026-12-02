@@ -26,6 +26,7 @@ use super::{Error, LogicalPath, Notice, Root, Store, disk, lines};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 /// A journal is folded into its manifest past so many lines,
 pub(crate) const FOLD_LINES: u64 = 512;
@@ -231,17 +232,37 @@ impl Folder {
     }
 }
 
-/// A folder read, kept with what its files were on the disk then.
+/// What a file was on the disk (`disk::identity`): its length, its time, its number and its number's change time.
+pub(crate) type Identity = (u64, i128, u64, i128);
+
+/// A folder read, kept with what its files were on the disk then: shared,
+/// never copied for a reader (a folder of 3 700 messages was copied whole at
+/// each `stat`, once per file a page asked about).
 #[derive(Clone)]
 pub(crate) struct Cached {
-    folder: Folder,
-    manifest: Option<(u64, i128, u64, i128)>,
-    journal: Option<(u64, i128, u64, i128)>,
+    folder: Arc<Folder>,
+    manifest: Option<Identity>,
+    journal: Option<Identity>,
+    /// Its manifest's first copy's and its journal's places, named once (an HMAC each).
+    places: Arc<(PathBuf, PathBuf)>,
+}
+
+/// A root's list of folders as last read here, with what its two copies were on the disk then.
+#[derive(Clone)]
+pub(crate) struct CachedRoot {
+    listed: Arc<(u64, BTreeSet<String>)>,
+    copies: [Option<Identity>; 2],
 }
 
 /// What a read found that a writer must mend: a rebuild, under the folder's lock held exclusive.
 pub(crate) enum Loaded {
     Ready(Folder),
+    NeedsRepair,
+}
+
+/// `Loaded`, the folder shared with the cache: what a reader gets.
+pub(crate) enum Shared {
+    Ready(Arc<Folder>),
     NeedsRepair,
 }
 
@@ -293,43 +314,86 @@ impl Store {
     /// A folder's state, read from its manifest and journal (or from what this
     /// process read before, when neither changed but by lines added), under
     /// its lock. Held shared, a folder to mend is `NeedsRepair`; held
-    /// exclusive, it is mended here and written again.
+    /// exclusive, it is mended here and written again. The writer's own copy
+    /// (`load_shared` is the readers').
     pub(crate) fn load(&self, folder: &LogicalPath, exclusive: bool) -> Result<Loaded, Error> {
-        let manifest_id = disk::identity(&self.manifest_place(folder, 0));
-        let journal_place = self.journal_place(folder);
-        let journal_id = disk::identity(&journal_place);
+        Ok(match self.load_shared(folder, exclusive)? {
+            Shared::Ready(state) => Loaded::Ready(Arc::unwrap_or_clone(state)),
+            Shared::NeedsRepair => Loaded::NeedsRepair,
+        })
+    }
+
+    /// `load`, the state shared with the cache, never copied but when another
+    /// process added lines to its journal (each read once, then kept).
+    pub(crate) fn load_shared(&self, folder: &LogicalPath, exclusive: bool) -> Result<Shared, Error> {
+        let places = self.places(folder);
+        let manifest_id = disk::identity(&places.0);
+        let journal_id = disk::identity(&places.1);
         let cached = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(folder.as_str()).cloned();
-        if let Some(mut cached) = cached
+        if let Some(cached) = cached
             && cached.manifest == manifest_id
         {
             if cached.journal == journal_id {
-                return Ok(Loaded::Ready(cached.folder));
+                return Ok(Shared::Ready(cached.folder));
             }
             // The same journal, grown: its new lines alone.
             let same_file = matches!((cached.journal, journal_id), (Some(a), Some(b)) if a.2 == b.2 && a.2 != 0 && b.0 >= cached.folder.valid);
             if same_file && cached.folder.journal == JournalState::Current {
                 let bind = journal_bind(folder);
-                if let Ok((added, valid, next)) = lines::scan_tail(&journal_place, cached.folder.valid, &self.keys.lines, &bind, cached.folder.generation) {
-                    if cached.folder.replay(added).is_none() {
+                if let Ok((added, valid, next)) = lines::scan_tail(&places.1, cached.folder.valid, &self.keys.lines, &bind, cached.folder.generation) {
+                    let mut state = Folder::clone(&cached.folder);
+                    if state.replay(added).is_none() {
                         return self.load_whole(folder, exclusive);
                     }
-                    cached.folder.valid = valid;
-                    cached.folder.count = cached.folder.count.max(next);
-                    self.keep(folder, &cached.folder);
-                    return Ok(Loaded::Ready(cached.folder));
+                    state.valid = valid;
+                    state.count = state.count.max(next);
+                    return Ok(Shared::Ready(self.keep_shared(folder, Arc::new(state))));
                 }
             }
         }
         self.load_whole(folder, exclusive)
     }
 
-    /// What was read kept for the next call, with the files' identities now.
-    pub(crate) fn keep(&self, folder: &LogicalPath, state: &Folder) {
-        let cached = Cached { folder: state.clone(), manifest: disk::identity(&self.manifest_place(folder, 0)), journal: disk::identity(&self.journal_place(folder)) };
-        self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(folder.as_str().to_string(), cached);
+    /// The folder as this process last read it, while its manifest and its
+    /// journal are still the files it read then (two `stat`s, no lock, no
+    /// copy): none when either changed, or when it was never read here. Its
+    /// identities were taken under the folder's lock, after the read or the
+    /// change they describe, and every change of the folder, by any process,
+    /// grows its journal or puts a new file in place of the manifest or the
+    /// journal: so the state given is the folder's at the moment of the
+    /// `stat`s, never an older one. None inside a change, whose rules the
+    /// lock's way keeps (`lock::take_folder`).
+    pub(crate) fn current(&self, folder: &LogicalPath) -> Option<Arc<Folder>> {
+        // Inside a change (a folder's lock held by this thread): the lock's way, which refuses another folder or its own.
+        if super::lock::holds_folder() {
+            return None;
+        }
+        let cached = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(folder.as_str()).cloned()?;
+        (disk::identity(&cached.places.0) == cached.manifest && disk::identity(&cached.places.1) == cached.journal).then_some(cached.folder)
     }
 
-    fn load_whole(&self, folder: &LogicalPath, exclusive: bool) -> Result<Loaded, Error> {
+    /// A folder's manifest's first copy's place and its journal's: named once, then kept.
+    fn places(&self, folder: &LogicalPath) -> Arc<(PathBuf, PathBuf)> {
+        if let Some(cached) = self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(folder.as_str()) {
+            return cached.places.clone();
+        }
+        Arc::new((self.manifest_place(folder, 0), self.journal_place(folder)))
+    }
+
+    /// What was read or written kept for the next call, with the files' identities now (a writer's: copied once).
+    pub(crate) fn keep(&self, folder: &LogicalPath, state: &Folder) {
+        self.keep_shared(folder, Arc::new(state.clone()));
+    }
+
+    /// `keep`, the state handed over whole; given back, shared.
+    fn keep_shared(&self, folder: &LogicalPath, state: Arc<Folder>) -> Arc<Folder> {
+        let places = self.places(folder);
+        let cached = Cached { folder: state.clone(), manifest: disk::identity(&places.0), journal: disk::identity(&places.1), places };
+        self.cache.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(folder.as_str().to_string(), cached);
+        state
+    }
+
+    fn load_whole(&self, folder: &LogicalPath, exclusive: bool) -> Result<Shared, Error> {
         let first = match self.read_manifest(folder, 0) {
             Ok(read) => Some(read),
             Err(Fault::Io(e)) => return Err(Error::Io(format!("{folder}: {e}"))),
@@ -399,16 +463,15 @@ impl Store {
             state.valid = 0;
             state.count = 0;
         }
-        self.keep(folder, &state);
-        Ok(Loaded::Ready(state))
+        Ok(Shared::Ready(self.keep_shared(folder, Arc::new(state))))
     }
 
-    fn needs_repair(&self, folder: &LogicalPath, exclusive: bool) -> Result<Loaded, Error> {
+    fn needs_repair(&self, folder: &LogicalPath, exclusive: bool) -> Result<Shared, Error> {
         if !exclusive {
-            return Ok(Loaded::NeedsRepair);
+            return Ok(Shared::NeedsRepair);
         }
         let state = self.rebuild(folder)?;
-        Ok(Loaded::Ready(state))
+        Ok(Shared::Ready(Arc::new(state)))
     }
 
     /// Whether a file of the folder has a blob of the next generations the folder would give.
@@ -501,6 +564,34 @@ impl Store {
 
     /// The folders a root holds: its root manifest, else its second copy, else made again from the blobs.
     pub(crate) fn root_folders(&self, root_name: &str, root: Root) -> Result<(u64, BTreeSet<String>), Error> {
+        self.root_folders_shared(root_name, root).map(Arc::unwrap_or_clone)
+    }
+
+    /// `root_folders`, shared with what this process read before while
+    /// neither copy changed on the disk since (two `stat`s, no opening: a
+    /// path's `metadata`, `exists` or a listing asks it of the folders below).
+    /// The copies' identities are taken before they are read: a copy written
+    /// meanwhile is read again at the next call, never kept as current.
+    pub(crate) fn root_folders_shared(&self, root_name: &str, root: Root) -> Result<Arc<(u64, BTreeSet<String>)>, Error> {
+        let known = self.roots.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(root_name).cloned();
+        let places = match &known {
+            Some((places, _)) => places.clone(),
+            None => Arc::new([0u8, 1].map(|copy| format::place(&self.folders.sealed(root), &self.name(Role::Root, root_name, 0, copy)))),
+        };
+        let identities = [disk::identity(&places[0]), disk::identity(&places[1])];
+        if let Some((_, Some(kept))) = &known
+            && kept.copies == identities
+        {
+            return Ok(kept.listed.clone());
+        }
+        let listed = Arc::new(self.root_folders_read(root_name, root)?);
+        let kept = CachedRoot { listed: listed.clone(), copies: identities };
+        self.roots.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert(root_name.to_string(), (places, Some(kept)));
+        Ok(listed)
+    }
+
+    /// The list read now, its copies opened (`root_folders`).
+    fn root_folders_read(&self, root_name: &str, root: Root) -> Result<(u64, BTreeSet<String>), Error> {
         let first = self.read_root(root_name, root, 0);
         let second = self.read_root(root_name, root, 1);
         match (first, second) {
@@ -535,13 +626,23 @@ impl Store {
         for copy in [0u8, 1] {
             let name = self.name(Role::Root, root_name, 0, copy);
             let header = Header::new(Role::Root, copy, generation);
-            disk::place(&format::place(&self.folders.sealed(root), &name), |out| format::seal(out, &self.keys.sealing, &name, &header, &head, &mut body.as_slice())).map_err(|e| Error::Io(format!("{root_name}: {e}")))?;
+            let written = disk::place(&format::place(&self.folders.sealed(root), &name), |out| format::seal(out, &self.keys.sealing, &name, &header, &head, &mut body.as_slice()));
+            // What this process kept of the list is let go whatever happened: read again at the next call.
+            self.forget_root(root_name);
+            written.map_err(|e| Error::Io(format!("{root_name}: {e}")))?;
         }
         Ok(())
     }
 
+    /// A root's list as kept here let go (its places stay named).
+    fn forget_root(&self, root_name: &str) {
+        if let Some((_, kept)) = self.roots.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_mut(root_name) {
+            *kept = None;
+        }
+    }
+
     fn root_lists(&self, folder: &LogicalPath) -> Result<bool, Error> {
-        Ok(self.root_folders(folder.root_name(), folder.root())?.1.contains(folder.as_str()))
+        Ok(self.root_folders_shared(folder.root_name(), folder.root())?.1.contains(folder.as_str()))
     }
 
     /// A folder listed in its root's manifest (before its first change is written).

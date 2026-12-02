@@ -481,9 +481,7 @@ impl Drop for Picture {
 
 /// A file's first bytes, enough for `sniff` and `sniff_medium`; none when it cannot be read.
 pub(crate) fn head_of(path: &Path) -> Option<Vec<u8>> {
-    let mut head = Vec::with_capacity(HEAD);
-    crate::files::File::open(path).ok()?.take(HEAD as u64).read_to_end(&mut head).ok()?;
-    Some(head)
+    crate::files::read_head(path, HEAD).ok()
 }
 
 /// How much of a file is read to tell what it is: an audio frame's next

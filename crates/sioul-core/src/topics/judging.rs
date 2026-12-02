@@ -188,9 +188,7 @@ fn key_of(account: &str, card: &Card, digest: &str) -> String {
 
 /// A message's start, its headers and the beginning of its text.
 fn card_of(path: &Path) -> Option<Card> {
-    use std::io::Read as _;
-    let mut bytes = Vec::new();
-    crate::files::File::open(path).ok()?.take(START).read_to_end(&mut bytes).ok()?;
+    let bytes = crate::files::read_head(path, START as usize).ok()?;
     Card::from_bytes(&bytes)
 }
 

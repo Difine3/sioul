@@ -8,7 +8,11 @@
 //! `SIOUL_STORE_BENCH_DIR` (else the system's temporary folder: on Linux
 //! often memory, which leaves the disk out of the figures):
 //!
-//!     SIOUL_STORE_BENCH_DIR=/some/disk/folder cargo test --release -p sioul-core --lib sealed::bench -- --ignored --nocapture
+//!     SIOUL_STORE_BENCH_DIR=/some/disk/folder cargo test --release -p sioul-core --lib sealed::bench::bench -- --ignored --nocapture
+//!
+//! And the window's own reads on a copy of a real profile (`real_profile`, below):
+//! the same reads plain and sealed, one way per process, so that no cache of
+//! the process carries from one to the other.
 
 use super::*;
 use std::path::Path;
@@ -188,4 +192,124 @@ fn du(dir: &Path) -> u64 {
         }
     }
     total
+}
+
+/// What the window reads at its start and as its pages are shown, on a copy
+/// of a real profile, plain or sealed (docs/store.md, "Bench"). The copy is
+/// a folder holding `plain/{config,data,state,cache}/sioul` (Sioul's four
+/// folders in clear, as `sioul store unseal --any --clients` writes them, its
+/// files kept in clear beside them); the sealed way seals a copy of it once,
+/// under the test key, into `sealed-test/` beside it, as the move does. Both
+/// ways write to their copy (a task ticked and unticked): never point it at a
+/// profile in use. Times only are printed, never a name or a content.
+///
+///     SIOUL_STORE_BENCH_PROFILE=~/.cache/some-copy SIOUL_STORE_BENCH_WAY=sealed \
+///         cargo test -p sioul-core --lib sealed::bench::real_profile -- --ignored --nocapture
+#[test]
+#[ignore = "a bench on a copy of a real profile: run on demand (docs/store.md, \"Bench\")"]
+fn real_profile() {
+    let Some(base) = std::env::var_os("SIOUL_STORE_BENCH_PROFILE").map(std::path::PathBuf::from) else {
+        println!("SIOUL_STORE_BENCH_PROFILE is not set: nothing measured");
+        return;
+    };
+    let sealed = std::env::var("SIOUL_STORE_BENCH_WAY").is_ok_and(|w| w == "sealed");
+    let plain = base.join("plain");
+    let here = if sealed { base.join("sealed-test") } else { plain.clone() };
+    let folders = Folders { config: here.join("config/sioul"), data: here.join("data/sioul"), state: here.join("state/sioul"), cache: here.join("cache/sioul") };
+    if sealed && !here.exists() {
+        let copied = std::process::Command::new("cp").arg("-a").arg(&plain).arg(&here).status().unwrap();
+        assert!(copied.success());
+        let started = Instant::now();
+        let store = Store::create(&folders, &RootKey::test(), Options::default()).unwrap();
+        let moved = store.move_plain_files().unwrap();
+        println!("sealed once under the test key: {moved:?} in {:.1} s", started.elapsed().as_secs_f64());
+    }
+    // SAFETY: set before any other thread of this test reads the environment; the bench runs alone (`--ignored`, its own filter).
+    unsafe {
+        std::env::set_var("XDG_CONFIG_HOME", here.join("config"));
+        std::env::set_var("XDG_DATA_HOME", here.join("data"));
+        std::env::set_var("XDG_STATE_HOME", here.join("state"));
+        std::env::set_var("XDG_CACHE_HOME", here.join("cache"));
+    }
+    println!("way: {}", if sealed { "sealed" } else { "plain" });
+    let timed = |label: &str, work: &mut dyn FnMut() -> usize| {
+        let started = Instant::now();
+        let n = work();
+        println!("{label}: {:.1} ms ({n})", started.elapsed().as_secs_f64() * 1e3);
+    };
+    let _mounted = sealed.then(|| {
+        let started = Instant::now();
+        let store = super::install(Store::open(&folders, &RootKey::test(), Options::default()).unwrap());
+        println!("the store opened: {:.1} ms", started.elapsed().as_secs_f64() * 1e3);
+        files::mount(store)
+    });
+    let zone = crate::zone::current();
+    let config_path = crate::config::default_path();
+    let config = crate::config::Config::load(&config_path).unwrap_or_default();
+    for round in ["first", "again", "a third time"] {
+        println!("-- {round}");
+        timed("the configuration read", &mut || crate::config::Config::load(&config_path).map_or(0, |_| 1));
+        timed("the tasks read (tasks::all)", &mut || crate::tasks::all(&zone).len());
+        let now = jiff::Zoned::now();
+        let stamp = now.timestamp().as_second();
+        timed("the agenda's coming weeks (agenda::occurrences)", &mut || crate::agenda::occurrences(stamp - 86_400, stamp + 61 * 86_400).len());
+        timed("the window's minute (reach::Clock::load)", &mut || {
+            let _ = crate::reach::Clock::load(&config, &now);
+            1
+        });
+        timed("every calendar file's metadata, one by one", &mut || {
+            let mut n = 0;
+            for calendar in crate::vdir::collections(crate::vdir::Kind::Calendars) {
+                for path in calendar.items() {
+                    n += usize::from(files::metadata(&path).is_ok());
+                }
+            }
+            n
+        });
+        let inbox = biggest_mail_folder(&folders.data.join("mail"));
+        timed("the largest mail folder listed, each entry's metadata", &mut || {
+            files::read_dir(&inbox).map_or(0, |entries| entries.filter_map(Result::ok).filter(|e| e.metadata().is_ok()).count())
+        });
+        let message = newest(&inbox);
+        timed("a message read (the newest of that folder)", &mut || message.as_ref().and_then(|p| files::read(p).ok()).map_or(0, |b| b.len()));
+    }
+    // A task ticked and unticked: its file read, changed and written, twice.
+    let task = crate::tasks::all(&zone).into_iter().find(|t| t.status == crate::tasks::Status::NeedsAction && !t.key.is_empty());
+    if let Some(task) = task {
+        let path = std::path::PathBuf::from(&task.key);
+        for (label, status) in [("a task ticked", crate::tasks::Status::Completed), ("the task unticked", crate::tasks::Status::NeedsAction)] {
+            timed(label, &mut || {
+                let text = files::read_to_string(&path).unwrap();
+                let changed = crate::tasks::set_status(&text, status, &zone, &jiff::Zoned::now()).unwrap();
+                files::write(&path, changed.as_bytes()).unwrap();
+                1
+            });
+        }
+    }
+}
+
+/// The mail folder of the profile holding the most messages (`cur` and `new` together).
+fn biggest_mail_folder(mail: &Path) -> std::path::PathBuf {
+    let mut best = (0usize, mail.to_path_buf());
+    let mut stack = vec![mail.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = files::read_dir(&dir) else { continue };
+        let mut count = 0;
+        for entry in entries.filter_map(Result::ok) {
+            if entry.metadata().is_ok_and(|m| m.is_dir()) {
+                stack.push(entry.path());
+            } else {
+                count += 1;
+            }
+        }
+        if count > best.0 {
+            best = (count, dir);
+        }
+    }
+    best.1
+}
+
+/// The newest file of a folder.
+fn newest(dir: &Path) -> Option<std::path::PathBuf> {
+    files::read_dir(dir).ok()?.filter_map(Result::ok).filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).max().map(|(_, p)| p)
 }

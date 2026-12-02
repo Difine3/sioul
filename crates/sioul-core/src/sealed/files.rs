@@ -108,9 +108,15 @@ pub fn mount(store: Arc<Store>) -> Mounted {
     Mounted(store)
 }
 
-/// The store over these folders no longer reached through paths.
+/// The store over these folders no longer reached through paths, and the contents it kept in memory let go.
 pub fn unmount(folders: &Folders) {
-    MOUNTED.write().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|other| other.profile() != folders);
+    MOUNTED.write().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|other| {
+        let stays = other.profile() != folders;
+        if !stays {
+            other.forget_contents();
+        }
+        stays
+    });
 }
 
 /// How this program opens the profile's store when a call first needs it
@@ -191,6 +197,13 @@ fn mounted() -> Vec<Arc<Store>> {
 }
 
 fn route(path: &Path) -> Route {
+    let began = super::counts::began();
+    let routed = route_now(path);
+    super::counts::add(super::counts::Kind::Route, began, None);
+    routed
+}
+
+fn route_now(path: &Path) -> Route {
     let path = normal(path);
     for store in mounted() {
         if let Some(route) = within(&store, &path) {
@@ -591,6 +604,22 @@ pub fn read_with_metadata<P: AsRef<Path>>(path: P) -> io::Result<(Vec<u8>, Metad
     }
 }
 
+/// A file's first `limit` bytes at most, as `File::open(path)?.take(limit).read_to_end(…)`
+/// gives them: in a store, its first pieces alone are opened (`Store::read_head`).
+pub fn read_head<P: AsRef<Path>>(path: P, limit: usize) -> io::Result<Vec<u8>> {
+    let path = path.as_ref();
+    again(path, |routed| match routed {
+        Route::Plain(p) => {
+            let mut head = Vec::with_capacity(limit.min(64 << 10));
+            std::fs::File::open(p)?.take(limit as u64).read_to_end(&mut head)?;
+            Ok(head)
+        }
+        Route::Sealed(store, logical) => settle_then(&store, &logical).read_head(&logical, limit).map_err(io_error)?.ok_or_else(|| not_found(path)),
+        Route::Top(..) => Err(io::Error::new(io::ErrorKind::IsADirectory, format!("{}: a folder", path.display()))),
+        Route::Closed => Err(closed()),
+    })
+}
+
 /// The whole file as text, as `std::fs::read_to_string`.
 pub fn read_to_string<P: AsRef<Path>>(path: P) -> io::Result<String> {
     String::from_utf8(read(path)?).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"))
@@ -738,7 +767,7 @@ fn dir_exists(store: &Store, folder: &LogicalPath) -> bool {
     if made_in(store).iter().any(|m| m.is_within(folder)) {
         return true;
     }
-    store.folders(folder).is_ok_and(|below| below.iter().any(|f| store.list(f).is_ok_and(|files| !files.is_empty())))
+    store.folders(folder).is_ok_and(|below| below.iter().any(|f| store.holds_files(f).unwrap_or(false)))
 }
 
 /// The folder that holds `path` made, with its parents (`create_dir_all`),
@@ -883,7 +912,7 @@ pub fn remove_dir<P: AsRef<Path>>(path: P) -> io::Result<()> {
     again(path, |routed| match routed {
         Route::Plain(p) => plain_write(&[&p], || std::fs::remove_dir(&p)),
         Route::Sealed(store, logical) => {
-            let lives = store.folders(&logical).is_ok_and(|below| below.iter().any(|f| store.list(f).is_ok_and(|files| !files.is_empty())));
+            let lives = store.folders(&logical).is_ok_and(|below| below.iter().any(|f| store.holds_files(f).unwrap_or(false)));
             if lives {
                 return Err(io::Error::new(io::ErrorKind::DirectoryNotEmpty, format!("{}: not empty", path.display())));
             }
@@ -1350,10 +1379,9 @@ pub fn read_dir<P: AsRef<Path>>(path: P) -> io::Result<ReadDir> {
         None => Root::ALL.iter().filter(|root| normal(store.profile().of(**root)) == base).filter_map(|root| LogicalPath::new(root.name()).ok()).collect(),
     };
     for folder in &roots {
-        for entry in store.list(folder).map_err(io_error)? {
-            let name = entry.path.file_name().to_string();
+        for (name, len, written_ms, generation) in store.stamps(folder).map_err(io_error)? {
             if names.insert(OsString::from(&name)) {
-                let meta = Metadata(Meta::Sealed { len: entry.size, written_ms: entry.written_ms, dir: false, generation: entry.generation });
+                let meta = Metadata(Meta::Sealed { len, written_ms, dir: false, generation });
                 out.push(Ok(DirEntry(Entry::Listed { path: path.join(&name), meta: Some(meta) })));
             }
         }
@@ -1361,7 +1389,7 @@ pub fn read_dir<P: AsRef<Path>>(path: P) -> io::Result<ReadDir> {
         let mut children: BTreeSet<String> = BTreeSet::new();
         for below in store.folders(folder).map_err(io_error)? {
             let parts: Vec<&str> = below.as_str().split('/').collect();
-            if parts.len() > depth && store.list(&below).is_ok_and(|files| !files.is_empty()) {
+            if parts.len() > depth && store.holds_files(&below).unwrap_or(false) {
                 children.insert(parts[depth].to_string());
             }
         }
