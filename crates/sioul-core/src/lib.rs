@@ -322,6 +322,7 @@ pub mod phonemsgs;
 pub mod phones;
 pub mod plan;
 pub mod places;
+pub mod pool;
 pub mod porch;
 pub mod presets;
 pub mod processors;

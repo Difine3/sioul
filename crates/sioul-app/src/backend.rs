@@ -3508,6 +3508,21 @@ pub mod qobject {
         /// "pages" by default, or "actions" to act on mail and send some (test accounts only).
         #[qinvokable]
         fn grab_steps(self: &Sioul) -> QString;
+
+        /// What the window's thread asked of what Sioul keeps since the start
+        /// (docs/store.md, "Threads"), as JSON: `{sealed, opened, kept, looked}`;
+        /// the step lists "speed" and "window-reads" say it for each act.
+        #[qinvokable]
+        fn store_window_reads(self: &Sioul) -> QString;
+
+        /// An answer a page asks, made off the window's thread (`asked.rs`):
+        /// the one last made for `kind` asked with `json`, "" the first time;
+        /// the new one comes by `answered` when it changed. Kinds:
+        /// "notices-view" (the Porch's notices), "calls-view" (its calls),
+        /// "phone-messages-view" (its phone's messages), "holder-questions"
+        /// (the agenda's questions of who takes a child's event).
+        #[qinvokable]
+        fn ask(self: &Sioul, kind: &QString, json: &QString) -> QString;
     }
 
     #[auto_cxx_name]
@@ -3525,6 +3540,11 @@ pub mod qobject {
         /// An extension asks the person to choose before its sign-in (a platform): `choices` as JSON [{id, name}].
         #[qsignal]
         fn extension_choices(self: Pin<&mut Sioul>, id: QString, choices: QString);
+
+        /// An answer asked by `ask`, made: its key (the kind, a space and
+        /// what was asked of it) and the answer.
+        #[qsignal]
+        fn answered(self: Pin<&mut Sioul>, key: QString, answer: QString);
 
         /// One page of the mailbox, as JSON (`mail::page_texts`): its rows from
         /// `start`, whether more follow; sent only when it changed (§6).
@@ -8917,16 +8937,34 @@ impl qobject::Sioul {
         // Porch's making, a second or more each time on a phone, they could
         // keep the window's process above a core in the back, where Android
         // stops an app that does so.
-        if *self.as_ref().away() {
-            if sioul_core::zone::now().minute() % 5 == 0 {
-                crate::share::exchange_tick(&self.qt_thread(), &self.shared());
+        // What reads what Sioul keeps at the minute, off the window's thread
+        // (docs/store.md, "Threads"), one minute's after the other: the
+        // extensions' state, the sharing's memory and its lanes.
+        static MINUTE: Mutex<()> = Mutex::new(());
+        let away = *self.as_ref().away();
+        let (qt_minute, shared_minute) = (self.qt_thread(), self.shared());
+        std::thread::spawn(move || {
+            let Some(_busy) = one_at_a_time(&MINUTE) else { return };
+            if away {
+                if sioul_core::zone::now().minute() % 5 == 0 {
+                    crate::share::exchange_tick(&qt_minute, &shared_minute);
+                }
+                // Notes, papers and letters as plain files on your server, every five minutes (`plainsync`).
+                crate::plainsync::tick(&qt_minute, &shared_minute, true);
+                return;
             }
-            // Notes, papers and letters as plain files on your server, every five minutes (`plainsync`).
-            crate::plainsync::tick(&self.qt_thread(), &self.shared(), true);
+            // The extensions enabled here: refreshed at start and every three hours, their list read once a day (docs/extensions.md).
+            crate::extensions::tick(&qt_minute);
+            // What changed here goes to your other computers, theirs comes in
+            // (left out when a save's exchange just did it: `share::exchange_tick`).
+            crate::share::exchange_tick(&qt_minute, &shared_minute);
+            crate::share::nudge_tick(&qt_minute, &shared_minute);
+            // Notes, papers and letters as plain files on your server, every two minutes (`plainsync`).
+            crate::plainsync::tick(&qt_minute, &shared_minute, false);
+        });
+        if away {
             return;
         }
-        // The extensions enabled here: refreshed at start and every three hours, their list read once a day (docs/extensions.md).
-        crate::extensions::tick(&self.qt_thread());
         // Your rules about tasks and events: what they show now, acted on once (docs/rules.md).
         crate::arrivals::items_tick(&self.qt_thread(), &self.shared());
         // Mail's topic presets start once, when the mail kept here is enough to judge (docs/topics.md).
@@ -8970,12 +9008,6 @@ impl qobject::Sioul {
             shared.planned_day.store(day, Ordering::Relaxed);
             work::show_work(&self.qt_thread(), &shared);
         }
-        // What changed here goes to your other computers, theirs comes in
-        // (left out when a save's exchange just did it: `share::exchange_tick`).
-        crate::share::exchange_tick(&self.qt_thread(), &self.shared());
-        crate::share::nudge_tick(&self.qt_thread(), &self.shared());
-        // Notes, papers and letters as plain files on your server, every two minutes (`plainsync`).
-        crate::plainsync::tick(&self.qt_thread(), &self.shared(), false);
         // A code your phone let through, told here once (`phonemsgs::tell_codes`), off the window's thread.
         std::thread::spawn(crate::phonemsgs::tell_codes);
         // Invoices stay with the computer that makes them: its claim renewed,
@@ -9920,6 +9952,24 @@ impl qobject::Sioul {
         std::env::var_os("SIOUL_GRAB_PHONE").is_some()
     }
 
+    fn ask(&self, kind: &QString, json: &QString) -> QString {
+        let (kind, json) = (kind.to_string(), json.to_string());
+        let work: crate::asked::Work = match kind.as_str() {
+            "notices-view" => Arc::new(|| crate::notices::view().to_string()),
+            "calls-view" => Arc::new(crate::calls::view),
+            "phone-messages-view" => Arc::new(crate::phonemsgs::view),
+            "holder-questions" => Arc::new(crate::children::questions),
+            _ => return QString::default(),
+        };
+        QString::from(&crate::asked::ask(&self.qt_thread(), &kind, &json, work))
+    }
+
+    fn store_window_reads(&self) -> QString {
+        let reads = sioul_core::sealed::window_reads();
+        let sealed = sioul_core::sealed::opened().is_ok();
+        QString::from(&serde_json::json!({ "sealed": sealed, "opened": reads.opened, "kept": reads.kept, "looked": reads.looked }).to_string())
+    }
+
     fn grab_steps(&self) -> QString {
         let steps = std::env::var("SIOUL_GRAB_STEPS").unwrap_or_else(|_| "pages".into());
         // "tablet": the pages at a tablet's 1280 by 800, its kind a tablet (tools/demo/run.sh sets
@@ -10032,7 +10082,7 @@ impl qobject::Sioul {
         // (pictures alone; docs/tasks.md, "Search"), "extension-log" an extension's card with its last
         // problem's detail and its Details… (make-demo.py --extension; pictures alone; docs/extensions.md),
         // on a demo profile only.
-        if cfg!(feature = "insecure-test-tls") || steps == "demo" || steps == "phone" || steps == "drag" || (["porch-notices", "taskform", "review", "site-open", "site-quit", "site-during", "site-share", "site-devices", "site-colour", "rail", "pauses", "blocks", "unsubscribe", "leave-spam", "attention", "line", "share-panel", "join", "share-send", "spam", "mail-search", "mail-filters", "rules", "security-key", "health-gpg", "calls", "words", "movetask", "compose", "texts", "ai", "health", "tiles", "attachments", "projects-file", "memory", "bitwarden-wait", "tray", "notes-shared", "microsoft", "reach", "steps", "checklist", "composed", "pair", "agenda", "cards", "taskviews", "mail-open", "safe-area", "mailbox", "mailbox-measure", "speed", "budgets-page", "money-tabs", "chain", "letters-page", "persons", "crud", "availability", "topics", "timeline", "eventcard", "invite", "contact-address", "contact-card", "hours", "ties", "rest", "rest-shared", "invoices", "shell", "views", "address-books", "phones", "calendars", "storage", "downloads", "household", "notes-find", "search-tabs", "extension-log"].contains(&steps.as_str()) && offline()) {
+        if cfg!(feature = "insecure-test-tls") || steps == "demo" || steps == "phone" || steps == "drag" || (["porch-notices", "taskform", "review", "site-open", "site-quit", "site-during", "site-share", "site-devices", "site-colour", "rail", "pauses", "blocks", "unsubscribe", "leave-spam", "attention", "line", "share-panel", "join", "share-send", "spam", "mail-search", "mail-filters", "rules", "security-key", "health-gpg", "calls", "words", "movetask", "compose", "texts", "ai", "health", "tiles", "attachments", "projects-file", "memory", "bitwarden-wait", "tray", "notes-shared", "microsoft", "reach", "steps", "checklist", "composed", "pair", "agenda", "cards", "taskviews", "mail-open", "safe-area", "mailbox", "mailbox-measure", "speed", "window-reads", "budgets-page", "money-tabs", "chain", "letters-page", "persons", "crud", "availability", "topics", "timeline", "eventcard", "invite", "contact-address", "contact-card", "hours", "ties", "rest", "rest-shared", "invoices", "shell", "views", "address-books", "phones", "calendars", "storage", "downloads", "household", "notes-find", "search-tabs", "extension-log"].contains(&steps.as_str()) && offline()) {
             return QString::from(&steps);
         }
         QString::from("pages")

@@ -2908,8 +2908,10 @@ fn want(change: impl FnOnce(&mut sioul_sync::trigger::Soon, i64)) {
 /// The worker and the watcher, started once, with the window's handles.
 fn start_worker(qt: &QtThread, shared: &Arc<Shared>) {
     if WORKER.set((qt.clone(), Arc::clone(shared))).is_ok() {
-        // Clients' files: the first move, whether or not sharing is set up (`clientfiles`).
-        crate::clientfiles::at_start(qt, shared);
+        // Clients' files: the first move, whether or not sharing is set up
+        // (`clientfiles`); off the window's thread (it reads the sharing's memory).
+        let (qt, shared) = (qt.clone(), Arc::clone(shared));
+        std::thread::spawn(move || crate::clientfiles::at_start(&qt, &shared));
         // The exchange runs each minute: on a computer its memory and the logs
         // of lines are kept between exchanges, read again only once their files
         // changed under them (`share::set_keeping`; tens of megabytes with many

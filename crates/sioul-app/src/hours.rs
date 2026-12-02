@@ -26,22 +26,24 @@ fn changed(path: &Path) -> Option<SystemTime> {
 }
 
 /// Today's events as the time they hold (their margins counted), read again
-/// every five minutes at most, and on a new day.
+/// every five minutes at most, and on a new day. Read off the window's
+/// thread (`OffWindow`, docs/store.md, "Threads"): a reader on it is given
+/// what was last read (nothing before the first read, at the start) while a
+/// thread reads them again; any other thread reads them at once.
 fn held(now: &Zoned) -> Vec<(i64, i64)> {
-    static KEPT: Mutex<Option<(i64, jiff::civil::Date, Vec<(i64, i64)>)>> = Mutex::new(None);
-    let stamp = now.timestamp().as_second();
-    let mut kept = KEPT.lock().unwrap_or_else(|e| e.into_inner());
-    if let Some((at, day, held)) = kept.as_ref()
-        && *day == now.date()
-        && (0..300).contains(&(stamp - at))
-    {
-        return held.clone();
-    }
-    let midnight = now.date().to_zoned(now.time_zone().clone()).map_or(stamp, |z| z.timestamp().as_second());
-    // From yesterday (a meeting past midnight) to tomorrow night.
-    let held = sioul_core::plan::event_spans(&sioul_core::agenda::occurrences(midnight - 86_400, midnight + 2 * 86_400), 0);
-    *kept = Some((stamp, now.date(), held.clone()));
-    held
+    static KEPT: sioul_core::sealed::OffWindow<(i64, jiff::civil::Date), Vec<(i64, i64)>> = sioul_core::sealed::OffWindow::new();
+    let (stamp, day) = (now.timestamp().as_second(), now.date());
+    let at = now.clone();
+    let held = KEPT.get(
+        |(read, read_day)| *read_day == day && (0..300).contains(&(stamp - read)),
+        move || {
+            let midnight = at.date().to_zoned(at.time_zone().clone()).map_or(stamp, |z| z.timestamp().as_second());
+            // From yesterday (a meeting past midnight) to tomorrow night.
+            ((stamp, at.date()), sioul_core::plan::event_spans(&sioul_core::agenda::occurrences(midnight - 86_400, midnight + 2 * 86_400), 0))
+        },
+    );
+    // On the window's thread while they are read again: as last read (spans in time, right across midnight).
+    held.unwrap_or_default()
 }
 
 /// Health's meals, naps and nights around now, each day's changes applied

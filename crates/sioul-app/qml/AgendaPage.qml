@@ -274,9 +274,19 @@ Item {
 
     // Children's events asked about now (several agendas, part 3: `children::questions`), the nearest first.
     property var questions: []
+    // Made off the window's thread (`ask`; it reads every child's calendar):
+    // what was last made shows at once, the new questions come by `answered`.
     function readQuestions() {
+        if (page.visible)
+            page.takeQuestions(page.sioul.ask("holder-questions", ""))
+        else
+            page.questions = []
+    }
+    function takeQuestions(text) {
+        if (text === "")
+            return
         try {
-            page.questions = page.visible ? JSON.parse(page.sioul.holderQuestions() || "[]") : []
+            page.questions = JSON.parse(text)
         } catch (e) {
             page.questions = []
         }
@@ -295,6 +305,10 @@ Item {
         function onAgendaChanged() {
             page.takeShown()
             page.readQuestions()
+        }
+        function onAnswered(key, answer) {
+            if (key === "holder-questions " && page.visible)
+                page.takeQuestions(answer)
         }
     }
     // Whole: its handlers act from here on. A way given as a literal (Tasks ▸ The day's

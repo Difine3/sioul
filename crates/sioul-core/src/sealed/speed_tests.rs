@@ -363,3 +363,110 @@ fn a_removed_or_purged_file_leaves_the_contents_at_once() {
     assert_eq!(store.contents_held(), (0, 0));
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// A part of a file (a log read on where it grew): the same bytes as the
+/// whole file cut there, sealed uncompressed (its pieces read in place) or
+/// compressed (read whole), across pieces, past its end, never an older
+/// content after a write; a part whose piece is damaged comes from the twin.
+#[test]
+fn a_part_of_a_file_is_the_same_as_the_whole_cut() {
+    let base = scratch("range");
+    let store = Store::create(&Folders::under(&base), &RootKey::test(), Options::default()).unwrap();
+    // 5 pieces of content and a bit, over the contents' largest kept (read from the disk each time).
+    let content = noisy(5 * 65_536 + 1_000 + (2 << 20), 3);
+    for (path, how) in [("data/texts/log/a.jsonl", How { only_here: true, uncompressed: true, ..How::default() }), ("data/texts/log/b.jsonl", How::only_here())] {
+        let path = p(path);
+        store.write(&path, &content, how).unwrap();
+        let len = content.len() as u64;
+        for (from, n) in [(0, 10), (0, 65_536), (65_530, 20), (65_536, 65_536), (3 * 65_536 + 7, 200_000), (len - 5, 5), (len - 5, 100), (len, 10), (len + 10, 10), (17, 0)] {
+            let got = store.read_range(&path, from, n).unwrap().unwrap();
+            let (a, b) = ((from.min(len)) as usize, ((from + n).min(len)) as usize);
+            assert_eq!(got, content[a..b], "{path} {from}+{n}");
+        }
+        // Written again: the new content, never the one read before.
+        let newer = noisy(content.len() + 100, 4);
+        store.write(&path, &newer, how).unwrap();
+        assert_eq!(store.read_range(&path, 70_000, 30).unwrap().unwrap(), newer[70_000..70_030]);
+        store.write(&path, &content, how).unwrap();
+    }
+    // A damaged piece inside the part asked: never served; read whole under the lock, from the twin, and marked.
+    let path = p("data/texts/log/a.jsonl");
+    let generation = store.stat(&path).unwrap().unwrap().generation;
+    // The clear header (28), piece 0 (4 + 512 + 40), three pieces of content (4 + 65 536 + 40 each): inside the fourth.
+    flip(&store, &path, generation, 0, 28 + 556 + 3 * 65_580 + 100);
+    assert_eq!(store.read_range(&path, 3 * 65_536, 1_000).unwrap().unwrap(), content[3 * 65_536..3 * 65_536 + 1_000]);
+    assert!(store.stat(&path).unwrap().unwrap().damaged, "copy 0 marked, once read under the lock");
+    assert_eq!(store.read_range(&path, 3 * 65_536, 1_000).unwrap().unwrap(), content[3 * 65_536..3 * 65_536 + 1_000]);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A part of a log whose pieces were cut short or shifted on the disk, by
+/// someone without the key: the lengths and the end's flag are sealed only
+/// inside each piece, so a part never rests on them alone. The forged copy
+/// does not read as a part; read whole, it is found damaged, marked, and the
+/// twin gives the right bytes.
+#[test]
+fn a_forged_cut_or_shift_of_a_part_is_never_served() {
+    let base = scratch("range-forged");
+    let store = Store::create(&Folders::under(&base), &RootKey::test(), Options::default()).unwrap();
+    let content = noisy(5 * 65_536 + 1_000 + (2 << 20), 5);
+    let how = How { only_here: true, uncompressed: true, ..How::default() };
+    // The clear header (28), piece 0 (4 + 512 + 40), then content pieces of 4 + 65 536 + 40 bytes each.
+    let piece = |i: usize| 28 + 556 + (i - 1) * 65_580;
+    let forge = |path: &LogicalPath, change: &dyn Fn(&mut Vec<u8>)| {
+        let generation = store.stat(path).unwrap().unwrap().generation;
+        let place = store.blob_place(path, super::format::Role::File, generation, 0);
+        let mut bytes = std::fs::read(&place).unwrap();
+        change(&mut bytes);
+        std::fs::write(&place, bytes).unwrap();
+    };
+    // Cut: the third content piece's length says it is the last.
+    let cut = p("data/texts/log/cut.jsonl");
+    store.write(&cut, &content, how).unwrap();
+    forge(&cut, &|bytes| bytes[piece(3)] |= 0x80);
+    let from = 2 * 65_536 + 10;
+    assert_eq!(store.read_range(&cut, from as u64, 100).unwrap().unwrap(), content[from..from + 100], "never cut where the forged flag says");
+    assert!(store.stat(&cut).unwrap().unwrap().damaged, "copy 0 marked, once read whole");
+    assert_eq!(store.read_range(&cut, 0, content.len() as u64 + 10).unwrap().unwrap(), content, "the whole log, from the twin");
+    // Shift: the first content piece, passed over, replaced by a shorter one of junk.
+    let shifted = p("data/texts/log/shifted.jsonl");
+    store.write(&shifted, &content, how).unwrap();
+    forge(&shifted, &|bytes| {
+        let at = piece(1);
+        let junk: Vec<u8> = (1_040u32.to_be_bytes().into_iter()).chain(std::iter::repeat_n(7u8, 1_040)).collect();
+        bytes.splice(at..at + 65_580, junk);
+    });
+    assert_eq!(store.read_range(&shifted, 65_536, 100).unwrap().unwrap(), content[65_536..65_636], "never the bytes of another place");
+    assert!(store.stat(&shifted).unwrap().unwrap().damaged, "copy 0 marked, once read whole");
+    // Untouched, a part past the end checks the end's size and gives nothing more.
+    let whole = p("data/texts/log/whole.jsonl");
+    store.write(&whole, &content, how).unwrap();
+    assert_eq!(store.read_range(&whole, content.len() as u64 - 3, 50).unwrap().unwrap(), content[content.len() - 3..]);
+    assert!(!store.stat(&whole).unwrap().unwrap().damaged);
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// A change that opens the content it changes (an append through a handle,
+/// `update`) decrypts on the calling thread: counted as such on the window's.
+#[test]
+fn a_change_that_opens_its_content_counts_on_the_window_s_thread() {
+    let base = scratch("window-update");
+    let store = Store::create(&Folders::under(&base), &RootKey::test(), Options::default()).unwrap();
+    let path = p("data/notes/log.txt");
+    store.write(&path, b"one\n", How::default()).unwrap();
+    std::thread::scope(|scope| {
+        scope
+            .spawn(|| {
+                super::mark_window_thread();
+                let before = super::window_reads().opened;
+                store.update(&path, How::default(), &mut |old| Ok(Some([old.unwrap_or_default(), b"two\n"].concat()))).unwrap();
+                let after = super::window_reads().opened;
+                super::unmark_window_thread();
+                assert!(after > before, "the update's decryption counted");
+            })
+            .join()
+            .unwrap();
+    });
+    assert_eq!(text(&store, "data/notes/log.txt").as_deref(), Some("one\ntwo\n"));
+    let _ = std::fs::remove_dir_all(&base);
+}

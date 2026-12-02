@@ -50,9 +50,15 @@ ColumnLayout {
     readonly property var rows: section.porch.newOnes(section.shown.lines)
     readonly property int count: section.rows.length
 
+    // Made off the window's thread (`ask`): what was last made shows at
+    // once, and the new view comes by `answered` (docs/store.md, "Threads").
     function reload() {
-        const view = JSON.parse(section.sioul.callsView() || "null") || ({})
-        section.shown = { lines: view.lines || [], phone: view.phone === true, links: view.links || { tel: false, sms: false } }
+        section.take(section.sioul.ask("calls-view", ""))
+    }
+    function take(text) {
+        const view = JSON.parse(text || "null")
+        if (view)
+            section.shown = { lines: view.lines || [], phone: view.phone === true, links: view.links || { tel: false, sms: false } }
     }
 
     function act(verb, args) {
@@ -161,6 +167,10 @@ ColumnLayout {
 
         function onPorchChanged() {
             section.reload()
+        }
+        function onAnswered(key, answer) {
+            if (key === "calls-view ")
+                section.take(answer)
         }
     }
 

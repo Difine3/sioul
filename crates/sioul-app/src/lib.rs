@@ -129,6 +129,7 @@ mod storegate;
 mod addressbooks;
 mod agenda;
 mod agents;
+mod asked;
 mod alarms;
 mod appnotes;
 mod appointments;
@@ -672,7 +673,12 @@ pub fn run() -> i32 {
         sioul_quit_on_signals()
     };
     desktop::icons();
+    // This thread is the window's from here: each read of what Sioul keeps
+    // that it still makes is counted (docs/store.md, "Threads"), and said
+    // with SIOUL_STORE_WINDOW=1, so that none is left on it.
+    sioul_core::sealed::mark_window_thread();
     after_store();
+    std::thread::spawn(read_ahead);
     let mut engine = QQmlApplicationEngine::new();
     // SAFETY: the engine exists and outlives the call, which gives it an interceptor that lives as long as the program.
     unsafe { sioul_style_overrides(engine.as_mut_ptr().cast()) };
@@ -692,6 +698,7 @@ pub fn run() -> i32 {
         Some(app) => app.exec(),
         None => 1,
     };
+    sioul_core::sealed::say_window_places();
     // The sites' pages closed before Qt WebEngine shuts down with the
     // application: some sites write their login back only then (docs/sites.md, "Closing").
     #[cfg(not(target_os = "android"))]
@@ -839,6 +846,25 @@ pub unsafe extern "C" fn sioul_android_init(vm: *mut std::ffi::c_void, context: 
 }
 
 /// What reads and writes Sioul's files at the start, once what Sioul keeps is open.
+/// What the window and its pages read first when they are made, read now
+/// off the window's thread, while the window's code is loaded (docs/store.md,
+/// "Threads"): what Sioul keeps of them is then in memory, and the window's
+/// thread is given it without decrypting anything. The window's own state
+/// (the tasks' view, the contacts' filter, the weather, do-not-disturb's),
+/// what now is for (the devices, the switch), the mailbox's kept view and the
+/// topics, the agenda's view and its questions.
+fn read_ahead() {
+    for path in [work::WorkState::path(), sioul_core::contactfilter::Filter::default_path(), backend::weather_cache(), sioul_core::config::state_dir().join("dnd.toml")] {
+        let _ = crate::files::read(&path);
+    }
+    let _ = dispatch::known();
+    let _ = everywhere::now();
+    let _ = mail::mailbox_view();
+    let _ = topics::view();
+    let _ = agenda::view();
+    let _ = children::questions();
+}
+
 fn after_store() {
     // Copies in clear of sealed files opened at an earlier start, taken away
     // (review-finish G8); a memo recorded when Sioul stopped, sealed into its

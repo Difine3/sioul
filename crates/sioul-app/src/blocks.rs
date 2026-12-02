@@ -24,7 +24,7 @@ use jiff::{Timestamp, Zoned};
 use sioul_core::agenda::Occurrence;
 use sioul_core::blocks::{self, Blocks, Closing, Fix, Pin};
 use sioul_core::tasks::Task;
-use sioul_core::vdir::{self, Collection, Kind};
+use sioul_core::vdir::{self, Collection};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -493,7 +493,7 @@ mod tests {
     fn a_block_given_a_guest_is_left_to_its_meeting() {
         // Writes Sioul's files where it reads them: never the person's own (review of 36002ea).
         sioul_core::config::stand_ins_only();
-        let calendar = vdir::create(Kind::Calendars, vdir::LOCAL, "Blocks given a guest", None, &["VEVENT"]).unwrap();
+        let calendar = vdir::create(vdir::Kind::Calendars, vdir::LOCAL, "Blocks given a guest", None, &["VEVENT"]).unwrap();
         let now = Zoned::now();
         let day = now.date().tomorrow().unwrap().strftime("%Y%m%d").to_string();
         let block = |uid: &str, extra: &str| format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VEVENT\r\nUID:{uid}\r\nDTSTART:{day}T100000Z\r\nDTEND:{day}T110000Z\r\nSUMMARY:Guest task\r\n{}:guest-task-1\r\n{extra}END:VEVENT\r\nEND:VCALENDAR\r\n", blocks::TASK);

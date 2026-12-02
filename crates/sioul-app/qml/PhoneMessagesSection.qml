@@ -58,9 +58,15 @@ ColumnLayout {
         return JSON.parse(section.sioul.phoneMessages(verb, JSON.stringify(args || {})) || "null")
     }
 
+    // Made off the window's thread (`ask`): what was last made shows at
+    // once, and the new view comes by `answered` (docs/store.md, "Threads").
     function reload() {
-        const view = section.act("view", {}) || ({})
-        section.shown = { lines: view.lines || [], links: view.links || { tel: false, sms: false }, texts: view.texts === true, notices: view.notices || [] }
+        section.take(section.sioul.ask("phone-messages-view", ""))
+    }
+    function take(text) {
+        const view = JSON.parse(text || "null")
+        if (view)
+            section.shown = { lines: view.lines || [], links: view.links || { tel: false, sms: false }, texts: view.texts === true, notices: view.notices || [] }
     }
 
     function answered(answer) {
@@ -188,6 +194,10 @@ ColumnLayout {
 
         function onPorchChanged() {
             section.reload()
+        }
+        function onAnswered(key, answer) {
+            if (key === "phone-messages-view ")
+                section.take(answer)
         }
     }
 

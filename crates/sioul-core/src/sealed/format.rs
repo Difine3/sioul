@@ -442,6 +442,12 @@ pub(crate) struct Got {
 }
 
 fn read_piece(reader: &mut impl Read, cipher: &XChaCha20Poly1305, clear: &[u8; HEADER], header: &Header, name: &str, index: u64) -> Result<(bool, Vec<u8>), Fault> {
+    let (end, sealed) = read_sealed_piece(reader, header)?;
+    Ok((end, open_piece(cipher, clear, name, index, end, &sealed)?))
+}
+
+/// A piece's sealed bytes as they are on the disk, and whether it is the last.
+fn read_sealed_piece(reader: &mut impl Read, header: &Header) -> Result<(bool, Vec<u8>), Fault> {
     let mut length = [0u8; 4];
     reader.read_exact(&mut length).map_err(short)?;
     let length = u32::from_be_bytes(length);
@@ -451,9 +457,13 @@ fn read_piece(reader: &mut impl Read, cipher: &XChaCha20Poly1305, clear: &[u8; H
     }
     let mut sealed = vec![0u8; length];
     reader.read_exact(&mut sealed).map_err(short)?;
+    Ok((end, sealed))
+}
+
+/// A piece's sealed bytes opened, bound to the clear header, the blob's name, its index and whether it ends.
+fn open_piece(cipher: &XChaCha20Poly1305, clear: &[u8; HEADER], name: &str, index: u64, end: bool, sealed: &[u8]) -> Result<Vec<u8>, Fault> {
     let (nonce, body) = sealed.split_at(24);
-    let plain = cipher.decrypt(XNonce::from_slice(nonce), Payload { msg: body, aad: &bound(clear, name, index, end) }).map_err(|_| Fault::Broken("a piece does not open"))?;
-    Ok((end, plain))
+    cipher.decrypt(XNonce::from_slice(nonce), Payload { msg: body, aad: &bound(clear, name, index, end) }).map_err(|_| Fault::Broken("a piece does not open"))
 }
 
 fn begin(reader: &mut impl Read) -> Result<([u8; HEADER], Header), Fault> {
@@ -499,6 +509,85 @@ pub(crate) fn open_prefix(reader: &mut dyn Read, cipher: &XChaCha20Poly1305, nam
     let mut capped = Capped { inner: out, room: upto };
     let got = open_upto(reader, cipher, name, expected, &mut capped, u64::MAX, Some(upto))?;
     Ok((!got.hash.is_empty()).then_some(got.hash))
+}
+
+/// The bytes `from..from + len` of a blob's content (fewer past its end), when
+/// it was sealed uncompressed: each content piece then holds the content's
+/// bytes in order, so the pieces before the range are passed over by their
+/// lengths alone, never read nor opened; each piece read is opened as `open`
+/// opens it, bound to the blob's name (its path, generation and copy), in
+/// its place. None for a compressed blob (its pieces are not the content's
+/// bytes in place): the caller reads it whole.
+///
+/// A piece's length and whether it is the last are not sealed until the
+/// piece is opened, so nothing here rests on them alone: the writer fills
+/// every content piece but the last whole (`seal`), so a piece passed over
+/// must be whole unless only the end follows it, which places every piece by
+/// its index; and the end, once reached, is opened and its size held to the
+/// bytes counted. A blob cut short, or whose pieces were shifted, does not
+/// open here. What lies after the range is not read, and a part is not held
+/// to the whole blob's hash.
+pub(crate) fn open_range<R: Read + std::io::Seek>(reader: &mut R, cipher: &XChaCha20Poly1305, name: &str, expected: &Expected, from: u64, len: u64) -> Result<Option<Vec<u8>>, Fault> {
+    let (clear, header) = begin(reader)?;
+    if header.role != expected.role || header.copy != expected.copy || expected.generation.is_some_and(|g| g != header.generation) {
+        return Err(Fault::Broken("another blob"));
+    }
+    let (end, plain) = read_piece(reader, cipher, &clear, &header, name, 0)?;
+    if end {
+        return Err(Fault::Broken("no content"));
+    }
+    let inner = Inner::decode(&plain).ok_or(Fault::Broken("its head does not read"))?;
+    if expected.path.is_some_and(|path| path != inner.path) {
+        return Err(Fault::Broken("another file"));
+    }
+    if inner.compressed {
+        return Ok(None);
+    }
+    let until = from.saturating_add(len);
+    let whole = u64::from(header.piece);
+    let mut out = Vec::with_capacity(len.min(64 << 20) as usize);
+    // Where the next piece's content begins.
+    let mut at = 0u64;
+    let mut index = 1u64;
+    // A content piece shorter than a whole one was met: only the end may follow it.
+    let mut ended = false;
+    while at < until {
+        let mut length = [0u8; 4];
+        reader.read_exact(&mut length).map_err(short)?;
+        let length = u32::from_be_bytes(length);
+        let (last, length) = (length & END != 0, (length & !END) as usize);
+        if !(AROUND..=header.piece as usize + AROUND + 64).contains(&length) {
+            return Err(Fault::Broken("a piece out of bounds"));
+        }
+        if last {
+            // The end, opened: a flag set on another piece, or a blob cut short, does not open as it.
+            let mut sealed = vec![0u8; length];
+            reader.read_exact(&mut sealed).map_err(short)?;
+            let size: [u8; 8] = open_piece(cipher, &clear, name, index, true, &sealed)?.as_slice().try_into().map_err(|_| Fault::Broken("its end does not read"))?;
+            if u64::from_be_bytes(size) != at {
+                return Err(Fault::Broken("not the size it was sealed at"));
+            }
+            break;
+        }
+        let holds = (length - AROUND) as u64;
+        if ended || holds == 0 || holds > whole {
+            return Err(Fault::Broken("a piece out of its place"));
+        }
+        ended = holds < whole;
+        if at + holds <= from {
+            reader.seek(std::io::SeekFrom::Current(length as i64)).map_err(Fault::Io)?;
+        } else {
+            let mut sealed = vec![0u8; length];
+            reader.read_exact(&mut sealed).map_err(short)?;
+            let plain = open_piece(cipher, &clear, name, index, false, &sealed)?;
+            let start = from.saturating_sub(at) as usize;
+            let stop = (until - at).min(plain.len() as u64) as usize;
+            out.extend_from_slice(&plain[start.min(stop)..stop]);
+        }
+        at += holds;
+        index += 1;
+    }
+    Ok(Some(out))
 }
 
 /// A writer that passes on its first `room` bytes and drops the rest, saying them written.

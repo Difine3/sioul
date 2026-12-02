@@ -937,14 +937,24 @@ pub fn occurrences(from: i64, to: i64) -> Vec<Occurrence> {
     // but the calendars of busy blocks Sioul keeps from them for your availabilities (`availability::mirror_places`).
     let mirrors = crate::availability::mirror_places();
     let own_time = crate::own_time::current();
-    let mut all: Vec<Occurrence> = vdir::collections(Kind::Calendars)
-        .iter()
+    let calendars: Vec<(Collection, crate::agendas::Marks)> = vdir::collections(Kind::Calendars)
+        .into_iter()
         .filter(|c| c.holds("VEVENT") && !mirrors.iter().any(|(account, id)| c.account == *account && c.id == *id))
-        .flat_map(|calendar| {
-            let marks = crate::agendas::marks_of(calendar);
-            calendar.items_with_metadata().into_iter().flat_map(|(path, meta)| file_occurrences_listed(&path, &meta, calendar, &marks, from, to, &zone, &own, &own_time)).collect::<Vec<_>>()
+        .map(|calendar| {
+            let marks = crate::agendas::marks_of(&calendar);
+            (calendar, marks)
         })
         .collect();
+    // Each calendar listed once, then its files read on the process's pool
+    // (`pool`): the first read of a process opens every calendar file.
+    let files: Vec<(usize, PathBuf, crate::files::Metadata)> = calendars.iter().enumerate().flat_map(|(i, (calendar, _))| calendar.items_with_metadata().into_iter().map(move |(path, meta)| (i, path, meta))).collect();
+    let mut all: Vec<Occurrence> = crate::pool::map(&files, |(i, path, meta)| {
+        let (calendar, marks) = &calendars[*i];
+        file_occurrences_listed(path, meta, calendar, marks, from, to, &zone, &own, &own_time)
+    })
+    .into_iter()
+    .flatten()
+    .collect();
     // Your answers, by your accounts' addresses: an invitation needs you once accepted, none once declined.
     if all.iter().any(|e| !e.attendees.is_empty()) {
         mark_answers(&mut all, &own);

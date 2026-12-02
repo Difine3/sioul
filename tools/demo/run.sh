@@ -21,6 +21,11 @@
 # computer's layout, since the room decides it (docs/android.md, "Tablets"). --release runs
 # target/release/sioul-app rather than target/debug/sioul-app; build it first.
 # RUN_HOUR=19 shows 19:xx on a weekday rather than the afternoon (moment.py).
+# SEALED=1 seals the demo profile at the window's start under the tests' key
+# (SIOUL_TEST_STORE_KEY; a build with `--features sioul-sync/test-store-key`,
+# else it stays in clear). "window-reads" on it is the check that the window's
+# thread decrypts nothing during a page switch, a message opened or a tick
+# (docs/store.md, "Threads"): it fails when the window says it did.
 #
 # The sandbox, bubblewrap's (no bwrap, no run):
 # - the real home out of reach (a tmpfs on /home), the profile mounted as the
@@ -116,6 +121,9 @@ fi
 if [[ "$steps" == "tablet" ]]; then
     env+=(SIOUL_DEVICE_KIND=tablet)
 fi
+if [[ -n "${SEALED:-}" ]]; then
+    env+=(SIOUL_TEST_STORE_KEY=1 SIOUL_STORE_WINDOW=1 QT_LOGGING_RULES="js.info=true;qml.info=true")
+fi
 # The session's runtime folder (/run/user/<uid>) hidden: its D-Bus, Wayland and audio sockets;
 # and the system's bus (/run/dbus): the sandbox's own session bus stands in for it.
 hide=()
@@ -148,5 +156,17 @@ elif [[ $status -ne 0 ]]; then
 fi
 if grep -qE "TypeError|ReferenceError" "$shots/log"; then
     echo "run.sh: script errors in the log (above)." >&2
+    exit 1
+fi
+if [[ -n "${SEALED:-}" ]]; then
+    grep -E "the window's thread decrypted in|window reads:" "$shots/log" | head -40 || true
+fi
+if grep -q "window reads: FAILED" "$shots/log"; then
+    echo "run.sh: the window's thread decrypted what Sioul keeps during a page switch, a message opened or a tick (above)." >&2
+    exit 1
+fi
+# The check passes only when the window said it passed: a run that never reached its end checked nothing.
+if [[ "$steps" == "window-reads" ]] && ! grep -q "window reads: none decrypted" "$shots/log"; then
+    echo "run.sh: window-reads: the window never said whether its thread decrypted anything (its steps did not reach their end)." >&2
     exit 1
 fi

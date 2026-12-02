@@ -37,6 +37,7 @@ mod manifest;
 mod store;
 mod storefile;
 mod synced;
+mod window;
 
 #[cfg(test)]
 mod bench;
@@ -56,6 +57,7 @@ pub use moving::Moved;
 pub use store::Store;
 pub use storefile::{StoreFile, Way, Wrapped, new_id};
 pub use synced::synced_roots;
+pub use window::{OffWindow, WindowReads, mark_window_thread, on_window_thread, say_window_places, unmark_window_thread, window_reads};
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

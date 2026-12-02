@@ -95,6 +95,13 @@ Item {
         function textWith(key, name, value) {
             return key + ":" + value
         }
+        // Answers made off the window's thread (`ask`, `answered`): given at once here.
+        signal answered(string key, string answer)
+        function ask(kind, json) {
+            if (kind === "phone-messages-view")
+                return phoneMessages("view", "{}")
+            return ""
+        }
         function phoneMessages(verb, json) {
             const args = JSON.parse(json)
             mock.asked = mock.asked.concat([[verb, args]])

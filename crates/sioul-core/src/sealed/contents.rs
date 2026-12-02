@@ -20,7 +20,9 @@
 //!   removal or a restore gives the file another generation (or none), so a
 //!   kept content is never given for a file that changed: it is simply no
 //!   longer asked for, and goes with the oldest.
-//! - **Bounded**: `LIMIT` bytes in all, the least recently read going first;
+//! - **Bounded**: `LIMIT` bytes in all (64 MB on a computer, 16 MB on a
+//!   phone, whose memory is tighter and whose one process keeps them all),
+//!   the least recently read going first;
 //!   a file larger than `LARGEST` is never kept (a message with its
 //!   attachments, a database: read or streamed as before).
 //! - **Let go** with its store (`sealed::uninstall`, `files::unmount`, and
@@ -29,8 +31,12 @@
 use std::collections::{BTreeMap, HashMap};
 use zeroize::Zeroizing;
 
-/// The most kept in all, in bytes.
+/// The most kept in all, in bytes: 64 MB on a computer, 16 MB on a phone.
+#[cfg(not(target_os = "android"))]
 pub(crate) const LIMIT: usize = 64 << 20;
+/// The most kept in all, in bytes: 64 MB on a computer, 16 MB on a phone.
+#[cfg(target_os = "android")]
+pub(crate) const LIMIT: usize = 16 << 20;
 /// The largest file kept, in bytes.
 pub(crate) const LARGEST: usize = 1 << 20;
 

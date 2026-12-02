@@ -145,19 +145,15 @@ pub fn next_start(now: i64) -> Option<i64> {
 /// (review B9), not at each reading: kept with the minute and the window
 /// read, and read again for another minute or a wider window.
 fn holding_events(from: i64, to: i64, now: i64) -> Vec<Occurrence> {
-    static READ: std::sync::Mutex<Option<(i64, i64, i64, Vec<Occurrence>)>> = std::sync::Mutex::new(None);
+    // Read again each minute, off the window's thread (`OffWindow`): there, the
+    // events last read are given meanwhile (none, the first seconds of a start).
+    static READ: crate::sealed::OffWindow<(i64, i64, i64), Vec<Occurrence>> = crate::sealed::OffWindow::new();
     let minute = now.div_euclid(60);
-    let mut kept = READ.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    if let Some((at, read_from, read_to, events)) = kept.as_ref()
-        && *at == minute
-        && *read_from <= from
-        && to <= *read_to
-    {
-        return events.clone();
-    }
-    let events: Vec<Occurrence> = crate::agenda::occurrences(from, to).into_iter().filter(holds_you).collect();
-    *kept = Some((minute, from, to, events.clone()));
-    events
+    READ.get(
+        |(at, read_from, read_to)| *at == minute && *read_from <= from && to <= *read_to,
+        move || ((minute, from, to), crate::agenda::occurrences(from, to).into_iter().filter(holds_you).collect()),
+    )
+    .unwrap_or_default()
 }
 
 /// The first start of `stretches` after `now`.

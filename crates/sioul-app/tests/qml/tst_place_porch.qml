@@ -117,6 +117,17 @@ Item {
         function callsView() {
             return JSON.stringify({ lines: mock.callLines, phone: false, links: { tel: true, sms: true } })
         }
+        // Answers made off the window's thread (`ask`, `answered`): given at once here.
+        signal answered(string key, string answer)
+        function ask(kind, json) {
+            if (kind === "calls-view")
+                return callsView()
+            if (kind === "phone-messages-view")
+                return phoneMessages("view", "{}")
+            if (kind === "notices-view")
+                return notices("view", "{}")
+            return ""
+        }
         function phoneMessages(verb, json) {
             return JSON.stringify({ lines: [], notices: [] })
         }

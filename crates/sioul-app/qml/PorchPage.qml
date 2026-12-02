@@ -53,6 +53,10 @@ Item {
         function onLettersChanged() {
             page.readNotices()
         }
+        function onAnswered(key, answer) {
+            if (key === "notices-view " && page.visible)
+                porchPlace.keep(() => page.takeNotices(answer))
+        }
     }
     // The Porch's sections that are not mail, as notices (`notices::view`):
     // {sites, money, letters}, each a list of rows; read while shown.
@@ -60,9 +64,16 @@ Item {
     function readNotices() {
         porchPlace.keep(page.readNoticesNow)
     }
+    // Made off the window's thread (`ask`): what was last made shows at
+    // once, and the new notices come by `answered` (docs/store.md, "Threads").
     function readNoticesNow() {
         if (page.visible)
-            page.notices = JSON.parse(page.sioul.notices("view", "{}") || "{}")
+            page.takeNotices(page.sioul.ask("notices-view", ""))
+    }
+    function takeNotices(text) {
+        const notices = JSON.parse(text || "null")
+        if (notices)
+            page.notices = notices
     }
     // The notices just dismissed or read here, by id: gone from the rows at
     // once, before the Porch is read again; back with Undo.

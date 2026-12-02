@@ -766,7 +766,6 @@ impl Logs {
 /// A log read on from where it was read (`LogRead`), or again whole when it
 /// is not that file grown; only whole lines. Whether its lines changed.
 fn grow(path: &Path, device: &str, read: &mut LogRead, sealer: &dyn Sealer) -> bool {
-    use std::io::{Read, Seek, SeekFrom};
     let Ok(meta) = crate::files::metadata(path) else {
         let had = !read.lines.is_empty();
         *read = LogRead::default();
@@ -776,23 +775,24 @@ fn grow(path: &Path, device: &str, read: &mut LogRead, sealer: &dyn Sealer) -> b
     if seen == read.seen {
         return false;
     }
-    let Ok(mut file) = crate::files::File::open(path) else { return false };
-    // The bytes before the place it was read to, as they were: the same file, grown.
+    // The bytes before the place it was read to, as they were, and what
+    // follows: the same file, grown. Only those bytes are read (a sealed
+    // log's pieces that hold them: `files::read_range`), never the file again
+    // whole, unless it is not that file grown.
     let from = read.upto - read.before.len() as u64;
-    let mut before = vec![0u8; read.before.len()];
-    let same = seen.len > read.upto && file.seek(SeekFrom::Start(from)).is_ok() && file.read_exact(&mut before).is_ok() && before == read.before;
+    let grown = if seen.len > read.upto { crate::files::read_range(path, from, seen.len - from).ok() } else { None };
+    let same = grown.as_ref().is_some_and(|bytes| bytes.len() as u64 == seen.len - from && bytes.starts_with(&read.before));
     let mut changed = false;
-    if !same {
+    let bytes = if same {
+        grown.map(|mut bytes| bytes.split_off(read.before.len())).unwrap_or_default()
+    } else {
         changed = !read.lines.is_empty();
         *read = LogRead::default();
-        if file.seek(SeekFrom::Start(0)).is_err() {
-            return changed;
+        match crate::files::read_range(path, 0, seen.len) {
+            Ok(bytes) => bytes,
+            Err(_) => return changed,
         }
-    }
-    let mut bytes = Vec::new();
-    if file.take(seen.len.saturating_sub(read.upto)).read_to_end(&mut bytes).is_err() {
-        return changed;
-    }
+    };
     // Whole lines only: one being written is read at the next look.
     let Some(end) = bytes.iter().rposition(|b| *b == b'\n') else {
         read.seen = Stamp::partial(read.upto);

@@ -154,6 +154,9 @@ Item {
         function refreshHealth() {}
         function relayToday() {}
         function holderQuestions() { return "[]" }
+        // Answers made off the window's thread (`ask`, `answered`): given at once here.
+        signal answered(string key, string answer)
+        function ask(kind, json) { return kind === "holder-questions" ? holderQuestions() : "" }
     }
 
     QtObject {

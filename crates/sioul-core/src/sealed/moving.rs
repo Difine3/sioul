@@ -74,7 +74,12 @@ const ASIDE: &str = "sealed-moving";
 /// How a moved file is written: a message (Maildir) and a cache have no
 /// earlier versions (their source is the server, or they are made again).
 pub fn how_for(path: &LogicalPath) -> How {
-    if path.root() == Root::Cache || path.as_str().starts_with("data/mail/") { How::unversioned() } else { How::default() }
+    let how = if path.root() == Root::Cache || path.as_str().starts_with("data/mail/") { How::unversioned() } else { How::default() };
+    // The phones' logs of texts: what others wrote, whose size they drive, and
+    // read on where they grew (`files::read_range`), which only a content
+    // sealed in place allows. Their lines are sealed already: compressed,
+    // they gained a quarter at most.
+    if path.as_str().starts_with("data/texts/log/") { How { uncompressed: true, ..how } } else { how }
 }
 
 /// What tells a plain file left by the move from the same file changed since

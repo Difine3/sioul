@@ -10,6 +10,7 @@ use super::keys::{Keys, RootKey};
 use super::lock::{self, ProfileLock};
 use super::contents::Contents;
 use super::counts::{self, Kind as Counted};
+use super::window::{self, Cost};
 use super::manifest::{Cached, CachedRoot, Folder, Found, Loaded, Op, Rec, Shared, Ver};
 use super::storefile::{self, StoreFile};
 use super::{Collected, Entry, Error, Expect, Folders, How, Kind, Lines, LogicalPath, Notice, Opened, Options, Purged, Root, Source, Version, Written, disk, lines};
@@ -415,6 +416,7 @@ impl Store {
                     let key = Contents::key(path.as_str(), rec.g, &rec.h);
                     if let Some(bytes) = key.as_deref().and_then(|key| self.contents.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(key)) {
                         counts::add(Counted::ReadKept, began, None);
+                        window::note(Cost::Kept, path.folder().as_str());
                         return Ok(Some(Opened { bytes, generation: rec.g, from: Source::Current }));
                     }
                     if !rec.d.contains(&rec.g) {
@@ -422,6 +424,7 @@ impl Store {
                         if self.open_checked(path, rec, rec.g, 0, &mut bytes).is_ok() {
                             self.keep_content(key, &bytes);
                             counts::add(Counted::ReadOpened, began, Some(path.folder().as_str()));
+                            window::note(Cost::Opened, path.folder().as_str());
                             return Ok(Some(Opened { bytes, generation: rec.g, from: Source::Current }));
                         }
                     }
@@ -444,6 +447,7 @@ impl Store {
         };
         self.mark_damaged(path, &failed);
         counts::add(Counted::ReadLocked, began, Some(path.folder().as_str()));
+        window::note(Cost::Opened, path.folder().as_str());
         read.map(Some)
     }
 
@@ -464,6 +468,7 @@ impl Store {
             Some(rec) => {
                 if let Some(bytes) = Contents::key(path.as_str(), rec.g, &rec.h).and_then(|key| self.contents.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key)) {
                     counts::add(Counted::ReadKept, began, None);
+                    window::note(Cost::Kept, path.folder().as_str());
                     return Ok(Some(bytes[..bytes.len().min(limit)].to_vec()));
                 }
                 if !rec.d.contains(&rec.g) {
@@ -479,6 +484,7 @@ impl Store {
                         if whole_hash.as_ref().is_ok_and(|hash| hash.as_ref().is_none_or(|hash| rec.h.is_empty() || *hash == rec.h)) {
                             bytes.truncate(limit);
                             counts::add(Counted::ReadOpened, began, Some(path.folder().as_str()));
+                            window::note(Cost::Opened, path.folder().as_str());
                             return Ok(Some(bytes));
                         }
                     }
@@ -489,6 +495,49 @@ impl Store {
             opened.bytes.truncate(limit);
             opened.bytes
         }))
+    }
+
+    /// A file's bytes `from..from + len` (fewer past its end): a log read on
+    /// from where it was read. Without the folder's lock, from its content
+    /// kept here, or, when it was sealed uncompressed, from its current
+    /// copy's pieces that hold them alone (`format::open_range`: each bound
+    /// to its name, so to this path and generation; the pieces before passed
+    /// over unread). Anything else is read whole as `read` reads it, then cut.
+    pub fn read_range(&self, path: &LogicalPath, from: u64, len: u64) -> Result<Option<Vec<u8>>, Error> {
+        Store::file_path(path)?;
+        let began = counts::began();
+        let cut = |bytes: &[u8]| {
+            let start = (from.min(bytes.len() as u64)) as usize;
+            let stop = (from.saturating_add(len).min(bytes.len() as u64)) as usize;
+            bytes[start..stop].to_vec()
+        };
+        let state = self.folder_now(&path.folder())?;
+        match state.entries.get(path.file_name()) {
+            None => return Ok(None),
+            Some(rec) if rec.rm => return Ok(None),
+            Some(rec) if rec.k == 1 => return Err(Error::Refused(format!("{path} only grows: read it with read_lines"))),
+            Some(rec) => {
+                if let Some(bytes) = Contents::key(path.as_str(), rec.g, &rec.h).and_then(|key| self.contents.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get(&key)) {
+                    counts::add(Counted::ReadKept, began, None);
+                    window::note(Cost::Kept, path.folder().as_str());
+                    return Ok(Some(cut(&bytes)));
+                }
+                if !rec.d.contains(&rec.g) {
+                    let place = self.blob_place(path, Role::File, rec.g, 0);
+                    let name = self.name(Role::File, path.as_str(), rec.g, 0);
+                    if let Ok(file) = std::fs::File::open(&place) {
+                        let mut file = std::io::BufReader::with_capacity(64 << 10, file);
+                        let expected = Expected { role: Role::File, copy: 0, generation: Some(rec.g), path: Some(path.as_str()) };
+                        if let Ok(Some(bytes)) = format::open_range(&mut file, &self.keys.sealing, &name, &expected, from, len) {
+                            counts::add(Counted::ReadOpened, began, Some(path.folder().as_str()));
+                            window::note(Cost::Opened, path.folder().as_str());
+                            return Ok(Some(bytes));
+                        }
+                    }
+                }
+            }
+        }
+        Ok(self.read(path)?.map(|opened| cut(&opened.bytes)))
     }
 
     /// A content read kept in memory under its identity (`contents.rs`).
@@ -533,6 +582,7 @@ impl Store {
     /// again, the next copy is read.
     pub fn read_into(&self, path: &LogicalPath, out: &mut dyn Write) -> Result<Option<u64>, Error> {
         Store::file_path(path)?;
+        window::note(Cost::Opened, path.folder().as_str());
         let mut failed = Vec::new();
         let read = {
             let (_held, state) = self.read_folder(&path.folder())?;
@@ -573,6 +623,7 @@ impl Store {
         let state = self.folder_now(&path.folder())?;
         let entry = state.entries.get(path.file_name()).filter(|rec| !rec.rm).map(|rec| Store::entry(path, rec));
         counts::add(Counted::Stat, began, None);
+        window::note(Cost::Looked, path.folder().as_str());
         Ok(entry)
     }
 
@@ -582,12 +633,14 @@ impl Store {
         let state = self.folder_now(folder)?;
         let listed = state.entries.iter().filter(|(_, rec)| !rec.rm).map(|(name, rec)| folder.join(name).map(|path| Store::entry(&path, rec))).collect();
         counts::add(Counted::List, began, None);
+        window::note(Cost::Looked, folder.as_str());
         listed
     }
 
     /// Whether a folder holds a file now, from its list alone (a folder is
     /// implicit: it exists while a file lives below it), without listing them.
     pub fn holds_files(&self, folder: &LogicalPath) -> Result<bool, Error> {
+        window::note(Cost::Looked, folder.as_str());
         Ok(self.folder_now(folder)?.entries.values().any(|rec| !rec.rm))
     }
 
@@ -599,6 +652,7 @@ impl Store {
         let state = self.folder_now(folder)?;
         let stamps = state.entries.iter().filter(|(_, rec)| !rec.rm).map(|(name, rec)| (name.clone(), rec.s, rec.t, rec.g)).collect();
         counts::add(Counted::List, began, None);
+        window::note(Cost::Looked, folder.as_str());
         Ok(stamps)
     }
 
@@ -732,6 +786,8 @@ impl Store {
             let old = match &rec {
                 Some(rec) if rec.k == 1 && !rec.rm => return Err(Error::Refused(format!("{path} only grows: append to it"))),
                 Some(rec) if !rec.rm => {
+                    // The content opened to be changed: a decryption, counted as a read on the window's thread.
+                    window::note(Cost::Opened, path.folder().as_str());
                     let opened = self.read_rec(path, rec, &mut failed)?;
                     // Never an earlier version given as the file to change: the change would roll it back unsaid.
                     if let Source::Earlier { .. } = opened.from {
@@ -1069,6 +1125,7 @@ impl Store {
         if !(rec.v.iter().any(|v| v.g == generation) || (!rec.rm && rec.g == generation)) {
             return Err(Error::Absent);
         }
+        window::note(Cost::Opened, path.folder().as_str());
         let mut bytes = Vec::new();
         let copies: Vec<u8> = if rec.g == generation && rec.tw { vec![0, 1] } else { vec![0] };
         for copy in copies {
@@ -1355,6 +1412,7 @@ impl Store {
         if rec.k != 1 {
             return Err(Error::Refused(format!("{path} is written whole: read it whole")));
         }
+        window::note(Cost::Opened, path.folder().as_str());
         let (lines, damaged) = self.lines_of(path, rec)?;
         Ok(Some(Lines { lines, damaged }))
     }

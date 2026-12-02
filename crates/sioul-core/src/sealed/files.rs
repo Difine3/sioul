@@ -620,6 +620,25 @@ pub fn read_head<P: AsRef<Path>>(path: P, limit: usize) -> io::Result<Vec<u8>> {
     })
 }
 
+/// A file's bytes `from..from + len`, fewer past its end (a log read on from
+/// where it was read): a sealed file's pieces that hold them alone when it
+/// was sealed uncompressed (`Store::read_range`), else read whole then cut.
+pub fn read_range<P: AsRef<Path>>(path: P, from: u64, len: u64) -> io::Result<Vec<u8>> {
+    let path = path.as_ref();
+    again(path, |routed| match routed {
+        Route::Plain(p) => {
+            let mut file = std::fs::File::open(p)?;
+            file.seek(SeekFrom::Start(from))?;
+            let mut bytes = Vec::with_capacity(len.min(64 << 20) as usize);
+            file.take(len).read_to_end(&mut bytes)?;
+            Ok(bytes)
+        }
+        Route::Sealed(store, logical) => settle_then(&store, &logical).read_range(&logical, from, len).map_err(io_error)?.ok_or_else(|| not_found(path)),
+        Route::Top(..) => Err(io::Error::new(io::ErrorKind::IsADirectory, format!("{}: a folder", path.display()))),
+        Route::Closed => Err(closed()),
+    })
+}
+
 /// The whole file as text, as `std::fs::read_to_string`.
 pub fn read_to_string<P: AsRef<Path>>(path: P) -> io::Result<String> {
     String::from_utf8(read(path)?).map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "stream did not contain valid UTF-8"))

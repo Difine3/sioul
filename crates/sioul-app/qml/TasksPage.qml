@@ -135,6 +135,9 @@ Item {
     readonly property bool rest: page.window.moment.sleep === true && !page.anyway
 
     onVisibleChanged: {
+        // As the window closes, its Sioul is already gone: nothing to show or to forget.
+        if (!page.sioul)
+            return
         page.takeShown()
         // Lists made or removed elsewhere while Sioul runs: asked of their servers (at most every five minutes).
         if (page.visible && typeof page.sioul.refreshLists === "function")
