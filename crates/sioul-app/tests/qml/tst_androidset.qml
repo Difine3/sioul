@@ -16,7 +16,8 @@
 // its head and ⚙ (notes, none read yet, a folder holding none), the folder
 // asked for in its place with the ⚙ in the window's bar (none set, one that
 // does not read), a note open with a way back (text, a PDF on the phone's
-// PdfView, a note gone meanwhile). On a computer, the folder asked for keeps
+// PdfView, a note gone meanwhile), a box of its checklist tapped while it is
+// read. On a computer, the folder asked for keeps
 // the ⚙ beside its title. On a stand-in for Sioul, its words as their keys.
 // Run by tools/qml-test.sh, which makes the phone's set for it.
 
@@ -71,14 +72,22 @@ Item {
 
         function note(path) {
             if (path === mock.plan.path)
-                return JSON.stringify({ path: path, title: mock.plan.title, kind: "text", text: "# Plan for the week\n\nThe dentist on Tuesday.\n", blocks: [{ html: "<p>The dentist on Tuesday.</p>\n", kind: "p", picture: false, key: "b0" }], outline: [], tags: [], checkboxes: [], related: [], base: "", stamp: "1" })
+                return JSON.stringify({ path: path, title: mock.plan.title, kind: "text", text: "# Plan for the week\n\nThe dentist on Tuesday.\n\n- [" + (mock.ticked ? "x" : " ") + "] Carte Vitale\n", blocks: [{ html: "<p>The dentist on Tuesday.</p>\n", kind: "p", picture: false, key: "b0" }, { html: "<ul>\n<li><a href=\"sioul-check:4\">" + (mock.ticked ? "\u2611" : "\u2610") + "</a>\u00a0Carte Vitale</li>\n</ul>\n", kind: "ul", picture: false, key: "b1" + mock.ticked }], outline: [], tags: [], checkboxes: [], related: [], base: "", stamp: mock.ticked ? "2" : "1" })
             if (path === mock.lease.path)
                 return JSON.stringify({ path: path, title: "lease", kind: "pdf", url: "file:///storage/emulated/0/Documents/admin/lease.pdf", text: "", blocks: [], outline: [], tags: [], checkboxes: [], related: [], base: "", stamp: "1" })
             // Gone, or not readable: as Rust says it.
             return ""
         }
         function noteStamp(path) {
-            return mock.note(path) === "" ? "" : "1"
+            return mock.note(path) === "" ? "" : JSON.parse(mock.note(path)).stamp
+        }
+        // A box of the plan's checklist ticked while it is read (`work::tick_note`).
+        property bool ticked: false
+        property var ticks: []
+        function tickNote(path, line, state, stamp) {
+            mock.ticks = mock.ticks.concat([path + ":" + line + ":" + state + ":" + stamp])
+            mock.ticked = !mock.ticked
+            return JSON.stringify({ problem: "", stamp: mock.ticked ? "2" : "1" })
         }
         function related(uri) {
             return "[]"
@@ -185,6 +194,16 @@ Item {
                 return named(item.contentItem, name)
             return null
         }
+        function all(item, name, found) {
+            if (!item)
+                return found
+            if (item.objectName === name)
+                found.push(item)
+            const kids = item.children || []
+            for (let i = 0; i < kids.length; ++i)
+                all(kids[i], name, found)
+            return found
+        }
         // Shown on the page: visible (its parents too), with a size, inside the page.
         function shows(name) {
             const item = named(page, name)
@@ -217,6 +236,8 @@ Item {
             mock.access = true
             mock.asked = 0
             mock.set = []
+            mock.ticked = false
+            mock.ticks = []
         }
         // The page let go once what it put off to later has run.
         function unload() {
@@ -350,6 +371,29 @@ Item {
             page.back()
             tryVerify(() => shows("noteSearch") && shows("notesSettings"), 2000, "back to the list and its ⚙")
             verify(!page.canGoBack)
+        }
+
+        // A note's checklist on a phone: its box tapped while the note is read ticks it, by its
+        // line and the stamp shown, and the note is drawn again ticked; not in edit mode.
+        function test_a_box_ticks_on_a_phone() {
+            made(mock.listed([mock.plan]))
+            page.open(mock.plan.path)
+            tryVerify(() => shows("noteTitle") && shows("notePanel"))
+            const list = named(page, "noteReadList")
+            let block
+            tryVerify(() => {
+                list.forceLayout()
+                block = all(list.contentItem, "noteBlock", []).find(b => typeof b.getText === "function" && b.visible && b.getText(0, b.length).indexOf("\u2610") >= 0)
+                return block !== undefined && block.width > 100
+            }, 2000, "the box drawn")
+            const at = block.getText(0, block.length).indexOf("\u2610")
+            const box = block.positionToRectangle(at)
+            const next = block.positionToRectangle(at + 1)
+            mouseClick(block, (box.x + next.x) / 2, box.y + box.height / 2)
+            tryVerify(() => mock.ticks.length === 1, 2000, "tapped")
+            compare(mock.ticks[0], "admin/plan.md:4:toggle:1")
+            verify(!page.editing)
+            tryVerify(() => page.blocks.some(b => b.html.indexOf("\u2611") >= 0), 2000, "drawn ticked")
         }
 
         // A PDF open on a phone: the phone's PdfView, with Open with… under its title.

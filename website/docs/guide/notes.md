@@ -63,6 +63,8 @@ A note opens to be read. Its links are followed with a click, wherever they lead
 
 A note changed on another device, come through the sharing, shows at once, as the Health, Papers and Time pages do; while you are typing in it, what you typed stays as it is, and a line under its title says that a newer version came. If the note changed elsewhere while you were writing (on another device, by a sync app, in another program), your version is never saved over it: it is kept beside it, as "Plan (conflict 2026-10-05 21.50)", and stays open; the status line says so. The other version keeps the name. On a small screen, the open note takes the whole page, and **Back** keeps the note, saved, and closes it.
 
+A note's checklist (`- [ ] Bring the green folder`, `- [x] Call the office`) shows as boxes while you read it: a tap on a box ticks it or takes the tick away, without switching to Edit. Only that box's character changes in the file; the status line says so, with **Undo**. If the note changed in another app or on another device since it was shown, the tick is not written: the status line says so, and the note shows as it is now. A box written inside a block of code stays as it was written.
+
 A line such as `- [ ] Ask for the certificate`, not ticked, is listed beside the note (under it on a narrow screen), under **Lines not ticked**, one click from becoming a task: **Make it a task**. The task stays tied to its note.
 
 ## New notes
@@ -96,7 +98,7 @@ A right click on a note, or a long press on a touch screen:
 
 ## On several devices {#on-several-computers}
 
-Your notes travel with their folder's own sync: Nextcloud, Dropbox, Syncthing. Where no sync carries the folder, on Android for one, Sioul's sharing carries them, sealed, file by file, once you switch **Notes** on in it. Sioul does not carry a folder that a sync app already carries: two carriers would undo each other's changes. See [Sharing between your devices](sharing.md).
+Your notes travel with their folder's own sync: Nextcloud, Dropbox, Syncthing. Where no sync carries the folder, on Android for one, Sioul keeps it in step with a folder of your Nextcloud itself, as plain files that Nextcloud Notes and Obsidian read ([Notes, papers and letters as plain files on your server](sharing.md#plain-files-on-your-server)); or, if you choose so, Sioul's sharing carries them, sealed, file by file, once you switch **Notes** on in it. Sioul does not carry a folder that a sync app already carries: two carriers would undo each other's changes. See [Sharing between your devices](sharing.md).
 
 On Android, where no sync app carries your notes folder, Sioul's sharing can: switch **Notes** on in the sharing, on the phone or the tablet and on a computer, and give Sioul Android's access to all your files ([Notes and papers](sharing.md#notes-and-papers)).
 
@@ -264,6 +266,9 @@ As of October 2026, from each app's own documentation.
 
 - **A first start that just works.** A new device has no notes, no projects, no budgets yet. Sioul takes each list it has not written yet for an empty one, and makes a folder the first time it writes into it. Sioul 0.0.1 did not: "New project" failed on a new computer and on a new phone with "file not found", because every test ran on a device that already had its files. Every first thing (a project, the task list, a note, a paper, a rule, a word, a budget, an account switched off) is now made in tests that start from empty folders, on Linux, Windows and macOS, and with the phone's own folders.
 - **Your notes where other apps find them, on a phone too, and never hidden.** A phone keeps its notes in Sioul's own storage, which no other app can open. Android lets an app read by its path only what it wrote itself in the shared `Documents` folder: a note another app put there, or rewrote (a sync app does), and Sioul's own notes after a reinstall, would be missing from Sioul's list without a word. With Android's access to all your files, Sioul reads them all (Android's developer documentation, read on 2 December 2026). So `Documents/Notes` is offered, and taken only once that access is given; Sioul's lists, which hold your money and your clients, never go there. Notes already in Sioul's own storage stay there, since moving your files is your choice.
+
+- **Boxes you tick while reading.** A checklist is read far more often than it is edited: a shopping list, the papers to bring. Switching to Edit to tick one box puts the whole Markdown text in front of you, for one character. So the boxes are ticked where they are read, and the tick changes that character alone, so that Obsidian, Nextcloud Notes and a sync app see the smallest change there is. A box is drawn where Markdown's own rules (CommonMark and GitHub's task lists) see one, never in a block of code, so what you see is what other programs see.
+- **Your notes as plain files on your server, unless you choose sealed.** Notes are yours to read with any program: Nextcloud Notes on a phone, Obsidian, your server's own pages. Sealed in Sioul's sharing, only Sioul can open them; as plain files, other programs can, and so can whoever runs the server. So plain files are the way, and sealed stays a choice. Sioul does what Nextcloud's own client does, keeping both versions when a file changed on both sides, so that nothing is lost; and it never takes a file off your server because it went missing on a device, since a folder not plugged in or an access taken back looks the same as a deletion.
 
 ## For technical readers {#for-technical-readers}
 

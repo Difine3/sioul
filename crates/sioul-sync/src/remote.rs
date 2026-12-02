@@ -896,6 +896,18 @@ impl Server {
         Ok(self.request(false, "DELETE", url, &headers, Vec::new())?.status().as_u16())
     }
 
+    /// A file moved there (`MOVE`), never over another (`Overwrite: F`),
+    /// only as it was seen (`If-Match`) when its ETag is known: 201 or 204
+    /// moved, 412 changed or taken meanwhile, 404 gone (`plain`).
+    pub(crate) fn move_to(&self, url: &str, to: &str, seen: Option<&str>) -> Result<u16, SyncError> {
+        dav::allowed(to)?;
+        let mut headers: Vec<(&str, &str)> = vec![("Destination", to), ("Overwrite", "F")];
+        if let Some(etag) = seen {
+            headers.push(("If-Match", etag));
+        }
+        Ok(self.request(false, "MOVE", url, &headers, Vec::new())?.status().as_u16())
+    }
+
     /// A file's ETag there now (`Depth: 0`); none when it is not there.
     pub(crate) fn etag(&self, url: &str) -> Result<Option<String>, SyncError> {
         let mut response = self.request(false, "PROPFIND", url, &[("Depth", "0"), ("Content-Type", XML)], LIST.as_bytes().to_vec())?;

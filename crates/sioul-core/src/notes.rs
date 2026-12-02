@@ -1340,6 +1340,76 @@ pub fn write(root: &Path, path: &str, text: &str) -> Result<PathBuf, String> {
     Ok(target)
 }
 
+/// A note's text written whole over its file (`files::write_whole`: the
+/// bytes beside, put on the disk, then renamed over), its file's permissions
+/// kept as they were: a tick of its checklist (the Notes page,
+/// `checklist::ticked`) changes one character and nothing else of the file.
+/// Only an existing note: a missing one is not made by a tick.
+pub fn write_whole(root: &Path, path: &str, text: &str) -> Result<PathBuf, String> {
+    let relative = normalize(path).ok_or_else(|| format!("{path}: outside the notes"))?;
+    if kind_of_file(&relative) != Some(NoteKind::Text) {
+        return Err(format!("{path}: not a Markdown file"));
+    }
+    let target = root.join(&relative);
+    let permissions = crate::files::metadata(&target).map_err(|e| format!("{}: {e}", target.display()))?.permissions();
+    let extension = target.extension().and_then(|e| e.to_str()).unwrap_or("md");
+    let temporary = target.with_extension(format!("{extension}.new"));
+    Births::keep(&target);
+    crate::files::write_whole(&target, &temporary, text).map_err(|e| format!("{}: {e}", target.display()))?;
+    // `write_whole` makes the file the person's alone: a note keeps what it had.
+    let _ = crate::files::set_permissions(&target, permissions);
+    crate::changes::said(crate::changes::Kind::Notes);
+    Ok(target)
+}
+
+/// Why a tick of a note's checklist was not written (`tick`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TickRefused {
+    /// The file is not as it was shown (another app, the sharing, an agent
+    /// changed it), or that line holds no item of the checklist now.
+    Changed,
+    /// It could not be written: the system's words.
+    Failed(String),
+}
+
+/// A box of a note's checklist ticked (the Notes page reads the note and
+/// ticks it): under the notes' lock (`with_lock_in`), the file read as bytes
+/// and refused unless `shown` says it is still the text that was shown, the
+/// item on `line` (from 0) given `mark` (`checklist::ticked`, the writer the
+/// agents' `check_item` uses too: one character, the rest byte for byte, its
+/// line endings and a byte-order mark included), then written whole
+/// (`write_whole`). Returns the text before and after, for Undo (`untick`).
+pub fn tick(state: &Path, root: &Path, path: &str, line: usize, mark: impl FnOnce(crate::checklist::Mark) -> crate::checklist::Mark, shown: impl FnOnce(&str) -> bool) -> Result<(String, String), TickRefused> {
+    let relative = normalize(path).filter(|p| kind_of_file(p) == Some(NoteKind::Text)).ok_or(TickRefused::Changed)?;
+    let file = root.join(relative);
+    with_lock_in(state, || {
+        let current = crate::files::read(&file).ok().and_then(|bytes| String::from_utf8(bytes).ok()).ok_or(TickRefused::Changed)?;
+        if !shown(&current) {
+            return Err(TickRefused::Changed);
+        }
+        let item = crate::checklist::items(&current).into_iter().find(|i| i.line == line).ok_or(TickRefused::Changed)?;
+        let after = crate::checklist::ticked(&current, line, mark(item.mark)).map_err(|_| TickRefused::Changed)?;
+        if after != current {
+            write_whole(root, path, &after).map_err(TickRefused::Failed)?;
+        }
+        Ok((current, after))
+    })
+}
+
+/// A tick undone (`tick`'s Undo): the note written back as `before`, only
+/// while its file is still `after`, byte for byte; a change since (another
+/// tick, another app) is never undone, `Changed`.
+pub fn untick(state: &Path, root: &Path, path: &str, before: &str, after: &str) -> Result<(), TickRefused> {
+    let relative = normalize(path).ok_or(TickRefused::Changed)?;
+    let file = root.join(relative);
+    with_lock_in(state, || {
+        if crate::files::read(&file).ok().as_deref() != Some(after.as_bytes()) {
+            return Err(TickRefused::Changed);
+        }
+        write_whole(root, path, before).map(drop).map_err(TickRefused::Failed)
+    })
+}
+
 /// One writer at a time among Sioul's own writers of notes: the window and
 /// an agent (`sioul mcp`) each read a note again, change it and write it with
 /// this held, so that neither writes an older copy over the other's change,
@@ -1539,6 +1609,67 @@ mod find_tests;
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A tick and an untick change one byte and keep every other byte of the
+    /// file (CRLF, a byte-order mark, no last line break, its permissions); a
+    /// file changed since it was shown is refused, nothing written; a box in a
+    /// block of code is never ticked; Undo puts the file back only while it
+    /// is as the tick left it.
+    #[test]
+    fn a_tick_is_byte_exact_and_refused_on_a_changed_file() {
+        use crate::checklist::{Mark, toggled};
+        let dir = std::env::temp_dir().join(format!("sioul-tick-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let (root, state) = (dir.join("notes"), dir.join("state"));
+        std::fs::create_dir_all(root.join("admin")).unwrap();
+        std::fs::create_dir_all(&state).unwrap();
+        let text = "\u{feff}# Doctor\r\n\r\nBring:\r\n- [ ] Carte Vitale\r\n  - [x] Old results\r\n\r\n```\r\n- [ ] in code\r\n```\r\n1. [ ] Ask about the dose";
+        let file = root.join("admin/Doctor.md");
+        std::fs::write(&file, text).unwrap();
+        #[cfg(unix)]
+        std::fs::set_permissions(&file, std::os::unix::fs::PermissionsExt::from_mode(0o644)).unwrap();
+        let shown = |t: &str| t == text;
+        let (before, after) = tick(&state, &root, "admin/Doctor.md", 3, toggled, shown).unwrap();
+        assert_eq!(before, text);
+        let written = std::fs::read(&file).unwrap();
+        assert_eq!(written, after.as_bytes());
+        assert_eq!(written.len(), text.len());
+        assert_eq!(written.iter().zip(text.as_bytes()).filter(|(a, b)| a != b).count(), 1, "one byte");
+        assert!(after.contains("- [x] Carte Vitale\r\n") && after.starts_with('\u{feff}') && after.ends_with("dose"));
+        #[cfg(unix)]
+        assert_eq!(std::os::unix::fs::PermissionsExt::mode(&std::fs::metadata(&file).unwrap().permissions()) & 0o777, 0o644, "its permissions kept");
+        assert!(!root.join("admin/Doctor.md.new").exists(), "nothing left beside");
+        // Unticked: back to the file as it was, byte for byte; a nested and a numbered item too.
+        let (_, back) = tick(&state, &root, "admin/Doctor.md", 3, toggled, |t| t == after).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), text.as_bytes());
+        assert_eq!(back, text);
+        let (_, nested) = tick(&state, &root, "admin/Doctor.md", 4, toggled, shown).unwrap();
+        assert!(nested.contains("  - [ ] Old results\r\n"));
+        let (_, numbered) = tick(&state, &root, "admin/Doctor.md", 9, |_| Mark::Skipped, |t| t == nested).unwrap();
+        assert!(numbered.ends_with("1. [-] Ask about the dose"));
+        std::fs::write(&file, text).unwrap();
+        // Changed underneath since it was shown: refused, the file untouched.
+        std::fs::write(&file, format!("{text}\r\nA line another app added.")).unwrap();
+        assert_eq!(tick(&state, &root, "admin/Doctor.md", 3, toggled, shown), Err(TickRefused::Changed));
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), format!("{text}\r\nA line another app added."));
+        std::fs::write(&file, text).unwrap();
+        // A box in a block of code, a line that is no item, a missing note, a path out of the notes: refused.
+        for line in [7, 0, 2, 99] {
+            assert_eq!(tick(&state, &root, "admin/Doctor.md", line, toggled, shown), Err(TickRefused::Changed), "line {line}");
+        }
+        assert_eq!(std::fs::read(&file).unwrap(), text.as_bytes());
+        assert_eq!(tick(&state, &root, "admin/Gone.md", 3, toggled, shown), Err(TickRefused::Changed));
+        assert_eq!(tick(&state, &root, "../outside.md", 3, toggled, shown), Err(TickRefused::Changed));
+        // Undo: put back while the file is as the tick left it; never over a change since.
+        let (before, after) = tick(&state, &root, "admin/Doctor.md", 3, toggled, shown).unwrap();
+        untick(&state, &root, "admin/Doctor.md", &before, &after).unwrap();
+        assert_eq!(std::fs::read(&file).unwrap(), text.as_bytes());
+        let (before, after) = tick(&state, &root, "admin/Doctor.md", 3, toggled, shown).unwrap();
+        std::fs::write(&file, format!("{after}\r\nTyped since.")).unwrap();
+        assert_eq!(untick(&state, &root, "admin/Doctor.md", &before, &after), Err(TickRefused::Changed));
+        assert!(std::fs::read_to_string(&file).unwrap().ends_with("Typed since."), "a change since is never undone");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn folders_made_renamed_taken_out() {

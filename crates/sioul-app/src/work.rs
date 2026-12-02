@@ -1574,6 +1574,10 @@ pub(crate) fn trash_note(qt: &QtThread, shared: &Arc<Shared>, path: &str) -> Str
     let Some(root) = load_config().notes_root_path() else { return tr().text("error-no-store", None) };
     match notes::trash(&root, path) {
         Ok(trashed) => {
+            // Taken out by Sioul: taken out of your server's plain files too, at the next step (`plainsync`).
+            if let Some(relative) = notes::normalize(path) {
+                crate::plainsync::deleted(&root.join(relative));
+            }
             mail::offer_untrash(qt, shared, trashed, path.to_string(), say("note-trashed", &[("title", path.rsplit('/').next().unwrap_or(path).to_string())]));
             show_work(qt, shared);
             String::new()
@@ -1592,6 +1596,8 @@ pub(crate) fn rename_note(qt: &QtThread, shared: &Arc<Shared>, path: &str, name:
         Ok(done) => done,
         Err(e) => return answer(Err(e)),
     };
+    // Renamed by Sioul: moved on your server's plain files too, whatever is typed into it before (`plainsync`).
+    crate::plainsync::moved(&vault.root.join(path), &vault.root.join(&new_path));
     retarget_note(qt, shared, &loaded, path, &new_path);
     show_work(qt, shared);
     serde_json::json!({ "path": new_path }).to_string()
@@ -2394,6 +2400,7 @@ pub(crate) fn rename_folder(qt: &QtThread, shared: &Arc<Shared>, path: &str, nam
         Ok(done) => done,
         Err(e) => return answer(Err(e)),
     };
+    crate::plainsync::moved(&vault.root.join(path), &vault.root.join(&new_path));
     for (from, to) in &moved {
         retarget_note(qt, shared, &loaded, from, to);
     }
@@ -2512,6 +2519,54 @@ pub(crate) fn save_note(qt: &QtThread, shared: &Arc<Shared>, path: &str, text: &
             answer(String::new(), path, String::new())
         }
         Err(e) => answer(e, path, String::new()),
+    }
+}
+
+/// A box of a note's checklist ticked while the note is read (the Notes
+/// page, `compose::note_blocks`): `state` "toggle", "done", "open" or
+/// "skipped" on the item at `line` of the file (`notes::tick`, through
+/// `checklist::ticked`, the same writer as a task's checklist and the agents'
+/// `check_item`: one character changed, the rest of the file byte for byte),
+/// written whole (`notes::write_whole`) under the notes' lock, said with
+/// Undo (`notes::untick`, only while the file is as the tick left it). The file changed since the note was shown (`stamp`:
+/// another app, the sharing, an agent): nothing written, said calmly, and the
+/// page reads the note again. Returns {"problem", "stamp"}.
+pub(crate) fn tick_note(qt: &QtThread, shared: &Arc<Shared>, path: &str, line: usize, state: &str, stamp: &str) -> String {
+    use sioul_core::checklist::{Mark, toggled};
+    let answer = |problem: String, stamp: String| serde_json::json!({ "problem": problem, "stamp": stamp }).to_string();
+    let changed = || tr().text("note-tick-changed", None);
+    let Some(root) = load_config().notes_root_path() else { return answer(tr().text("error-no-store", None), String::new()) };
+    let wanted = if state == "toggle" { None } else { Some(Mark::parse(state)) };
+    if wanted == Some(None) {
+        return answer(changed(), String::new());
+    }
+    let state_dir = sioul_core::config::state_dir();
+    let mark = |was: Mark| wanted.flatten().unwrap_or_else(|| toggled(was));
+    match notes::tick(&state_dir, &root, path, line, mark, |current| !stamp.is_empty() && text_stamp(current) == stamp) {
+        Ok((before, after)) => {
+            show_work(qt, shared);
+            let Some(item) = sioul_core::checklist::items(&after).into_iter().find(|i| i.line == line) else { return answer(String::new(), text_stamp(&after)) };
+            let word = match item.mark {
+                Mark::Done => "note-ticked-done",
+                Mark::Skipped => "note-ticked-skipped",
+                Mark::Open => "note-ticked-open",
+            };
+            let stamp = text_stamp(&after);
+            let path = path.to_string();
+            mail::offer_back(qt, shared, say(word, &[("item", item.text)]), move |qt, shared| {
+                // Put back only while the note is as the tick left it: a change since is never undone.
+                let back = match notes::untick(&state_dir, &root, &path, &before, &after) {
+                    Ok(()) => String::new(),
+                    Err(notes::TickRefused::Changed) => tr().text("undo-too-late", None),
+                    Err(notes::TickRefused::Failed(e)) => e,
+                };
+                show_work(qt, shared);
+                back
+            });
+            answer(String::new(), stamp)
+        }
+        Err(notes::TickRefused::Changed) => answer(changed(), String::new()),
+        Err(notes::TickRefused::Failed(e)) => answer(e, String::new()),
     }
 }
 

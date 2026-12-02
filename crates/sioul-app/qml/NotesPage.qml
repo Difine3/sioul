@@ -7,7 +7,8 @@
 // (notesview.rs). One line under it chooses what the list shows (by folder,
 // last changed, created) and of which type, kept on this device. A note
 // opens read, its links followed with a click, wherever they lead (another
-// note, a task, a message); editing is one switch away. On the side: its
+// note, a task, a message), its checklist's boxes ticked with a tap; editing
+// is one switch away. On the side: its
 // outline, what is tied to it, and its unticked lines, each one click from
 // becoming a task; on a narrow screen, the outline folds at the top of the note.
 //
@@ -359,7 +360,8 @@ Item {
     // list after it (`more`) has no space under its list: Qt gives that space
     // to a list's last item, before a list nested in it.
     function blockText(block, more, room) {
-        const html = (block.picture ? page.fitted(block.html, room) : block.html).replace(/<a href=/g, '<a style="color:' + page.theme.accent + '" href=')
+        // The checklist's boxes in the words' colour, without a line under them; links in the theme's.
+        const html = (block.picture ? page.fitted(block.html, room) : block.html).replace(/<a href="sioul-check:/g, '<a style="text-decoration:none; color:' + page.theme.text + '" href="sioul-check:').replace(/<a href=/g, '<a style="color:' + page.theme.accent + '" href=')
         return page.theme.spaced(more ? "<style>ul, ol { margin-bottom: 0px; }</style>" + html : html)
     }
 
@@ -502,6 +504,21 @@ Item {
         }
     }
 
+    // A box of the note's checklist, tapped while it is read (`sioul-check:<line>`,
+    // compose::note_blocks): ticked or unticked in its file, one character
+    // (work::tick_note), said with Undo. The file changed since it was shown
+    // (another app, another device): nothing written, said, the note read again.
+    function tick(line, state) {
+        if (!page.note || page.editing)
+            return
+        const answer = JSON.parse(page.sioul.tickNote(page.path, line, state, page.note.stamp || ""))
+        if (answer.problem !== "") {
+            page.sioul.status = answer.problem
+            page.shownStamp = ""
+        }
+        page.reload()
+    }
+
     // "../plan.md#october" from "admin/letters.md" → "plan.md".
     function resolve(href) {
         let target = href.split("#")[0]
@@ -534,6 +551,11 @@ Item {
             } catch (malformed) {
                 return words
             }
+        }
+        // A box of its checklist: ticked at once, nothing opened.
+        if (/^sioul-check:\d+$/.test(href)) {
+            page.tick(Number(href.slice("sioul-check:".length)), "toggle")
+            return
         }
         // A heading of this note, or of another (`[[plan#Money]]`): the note opens there.
         if (href.startsWith("#")) {
@@ -1379,7 +1401,7 @@ Item {
                                 baseUrl: page.note && page.note.base ? page.note.base : ""
                                 textFormat: TextEdit.RichText
                                 wrapMode: TextEdit.Wrap
-                                // rich on purpose: Markdown made HTML in Rust (compose::markdown_blocks): HTML written in it shows as words, a picture from elsewhere as a link.
+                                // rich on purpose: Markdown made HTML in Rust (compose::note_blocks): HTML written in it shows as words, a picture from elsewhere as a link, a box of the checklist as a link that ticks it.
                                 text: page.blockText(block.modelData, page.itemFollowed(block.index), block.modelData.picture ? block.width - 8 : 0)
                                 color: page.theme.text
                                 font.family: page.theme.readingFamily || font.family

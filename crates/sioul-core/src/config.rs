@@ -154,6 +154,12 @@ pub struct Config {
     /// Papers: their folder once Sioul's lists left the notes folder (docs/papers.md).
     #[serde(default)]
     pub papers: PaperSettings,
+    /// Notes, papers and letters as plain files on the person's server
+    /// (`[plain]`, docs/database.md, "Plain files on your server"): how they
+    /// go where no sync app carries them, with which account, into which
+    /// folders there. A Sioul before it passes the table over.
+    #[serde(default)]
+    pub plain: PlainSettings,
     /// Supplies: where their tasks to resupply go (docs/supplies.md).
     #[serde(default)]
     pub supplies: SupplySettings,
@@ -980,6 +986,57 @@ pub struct PaperSettings {
     /// `Papers` in the documents folder (`storage::default_papers`).
     #[serde(default)]
     pub folder: Option<String>,
+}
+
+/// Notes, papers and letters as plain files on the person's server
+/// (`[plain]`; `sioul_sync::plain`, the window's `plainsync`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+pub struct PlainSettings {
+    /// How they go where no sync app carries them (`plain.carry`, this
+    /// device's own): "plain", as plain files on the server; "sealed", in
+    /// the sharing between devices (its parts Notes and Papers). Unset:
+    /// plain, but on a device that shared its notes or papers sealed before
+    /// this setting came, which is set to "sealed" once (the window's
+    /// `plainsync::settle`): nothing it did changes by itself.
+    #[serde(default)]
+    pub carry: Option<String>,
+    /// The account whose server keeps them (`plain.account`, this device's
+    /// own): a Nextcloud's contacts and calendars account. Unset: none, and
+    /// nothing goes.
+    #[serde(default)]
+    pub account: Option<String>,
+    /// Their folders there, by their paths among the account's files
+    /// (`plain.notes`, `plain.papers`, `plain.letters`, travelling with the
+    /// settings so that every device uses the same): unset or blank, "Notes"
+    /// (Nextcloud Notes' own), "Papers" and "Letters".
+    #[serde(default)]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub papers: Option<String>,
+    #[serde(default)]
+    pub letters: Option<String>,
+}
+
+impl PlainSettings {
+    /// Whether they go as plain files (else sealed, in the sharing).
+    pub fn plain(&self) -> bool {
+        self.carry.as_deref() != Some("sealed")
+    }
+
+    /// The folder there of "notes", "papers" or "letters", its path among
+    /// the account's files; none for another kind, or a path that would
+    /// leave them ("..").
+    pub fn place(&self, kind: &str) -> Option<String> {
+        let (said, default) = match kind {
+            "notes" => (&self.notes, "Notes"),
+            "papers" => (&self.papers, "Papers"),
+            "letters" => (&self.letters, "Letters"),
+            _ => return None,
+        };
+        let said = said.as_deref().map(|p| p.trim().replace('\\', "/")).filter(|p| !p.trim_matches('/').is_empty()).unwrap_or_else(|| default.to_string());
+        let parts: Vec<&str> = said.split('/').filter(|part| !part.is_empty()).collect();
+        (!parts.iter().any(|part| *part == ".." || *part == ".")).then(|| parts.join("/"))
+    }
 }
 
 /// Supplies (docs/supplies.md): the Supplies page's own setting, behind its ⚙.

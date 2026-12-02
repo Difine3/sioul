@@ -478,15 +478,39 @@ fn prefixed(subject: &str, prefix: &str, known: &[String]) -> String {
 /// fetches nothing.
 pub fn markdown_html(markdown: &str) -> String {
     let mut out = String::new();
-    pulldown_cmark::html::push_html(&mut out, shown_events(markdown).into_iter().map(|(event, _)| event));
+    pulldown_cmark::html::push_html(&mut out, shown_events(markdown, None).into_iter().map(|(event, _)| event));
     out
+}
+
+/// A note's checklist drawn to be ticked (`note_blocks`): the line of the
+/// note's file its drawn text starts on (from 0: its front matter and title
+/// left out above it), and the lines of the file that hold the checklist's
+/// items (`checklist::items` of the whole file), which the window may tick.
+#[derive(Debug, Clone, Default)]
+pub struct NoteBoxes {
+    pub first: usize,
+    pub listed: std::collections::BTreeSet<usize>,
+}
+
+impl NoteBoxes {
+    /// The boxes of `file`, a note's whole text, drawn from its line `first`.
+    pub fn of(file: &str, first: usize) -> NoteBoxes {
+        NoteBoxes { first, listed: crate::checklist::items(file).iter().map(|i| i.line).collect() }
+    }
 }
 
 /// The events of `markdown` as `markdown_html` and `markdown_blocks` write
 /// them, its rules applied (HTML written in it, pictures from elsewhere, line
 /// breaks), each with the bytes of `markdown` it comes from.
-fn shown_events(markdown: &str) -> Vec<(pulldown_cmark::Event<'_>, std::ops::Range<usize>)> {
-    use pulldown_cmark::{Event, Options, Parser, Tag, TagEnd};
+///
+/// With `boxes` (a note's), a task list's box (GFM's `[ ]` and `[x]`, and
+/// `[-]`, not needed this time: `checklist`) is drawn as ☐, ☑ or ⊟, a link
+/// `sioul-check:<its line in the file>` where the file's checklist holds that
+/// line (`NoteBoxes::listed`), else for reading only; never in a block of
+/// code, which the parser keeps as written. Without, a box is GFM's HTML.
+fn shown_events<'a>(markdown: &'a str, boxes: Option<&NoteBoxes>) -> Vec<(pulldown_cmark::Event<'a>, std::ops::Range<usize>)> {
+    use pulldown_cmark::{CowStr, Event, Options, Parser, Tag, TagEnd};
+    use crate::checklist::Mark;
     let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
     let mut events: Vec<(Event, std::ops::Range<usize>)> = Vec::new();
     // Links open around here, the lines of a block of HTML so far, and a
@@ -494,9 +518,50 @@ fn shown_events(markdown: &str) -> Vec<(pulldown_cmark::Event<'_>, std::ops::Ran
     // whether it is a link of its own (in a link, its words are enough).
     let (mut links, mut lines) = (0usize, 0usize);
     let mut far: Option<(String, bool, bool)> = None;
+    // Where each line starts, for a box's line; the parser's texts merged when
+    // boxes are drawn: it cuts "[-] Keys" at its bracket.
+    let starts: Vec<usize> = std::iter::once(0).chain(markdown.match_indices('\n').map(|(at, _)| at + 1)).collect();
+    let line_of = |offset: usize| starts.partition_point(|&s| s <= offset).saturating_sub(1);
+    let mut parsed: Vec<(Event, std::ops::Range<usize>)> = Vec::new();
     for (event, range) in Parser::new_ext(markdown, options).into_offset_iter() {
+        if boxes.is_some()
+            && let (Event::Text(more), Some((Event::Text(text), at))) = (&event, parsed.last_mut())
+            && at.end == range.start
+        {
+            *text = CowStr::from(format!("{text}{more}"));
+            at.end = range.end;
+            continue;
+        }
+        parsed.push((event, range));
+    }
+    let boxed = |mark: Mark, offset: usize| {
+        let boxes = boxes.expect("drawn with boxes");
+        let line = boxes.first + line_of(offset);
+        Event::InlineHtml(CowStr::from(crate::description::box_html(mark, boxes.listed.contains(&line).then_some(line))))
+    };
+    for (event, range) in parsed {
         if let (Some((_, words, _)), Event::Text(text) | Event::Code(text)) = (far.as_mut(), &event) {
             *words |= !text.trim().is_empty();
+        }
+        // An item's first words: "[-] …" is a box too (not needed this time), which GFM does not read.
+        let first_words = boxes.is_some()
+            && links == 0
+            && far.is_none()
+            && matches!(events.as_slice(), [.., (Event::Start(Tag::Item), _)] | [.., (Event::Start(Tag::Item), _), (Event::Start(Tag::Paragraph), _)]);
+        if let Event::Text(text) = &event
+            && first_words
+            && let Some(rest) = text.strip_prefix("[-]")
+            && rest.starts_with(char::is_whitespace)
+        {
+            events.push((boxed(Mark::Skipped, range.start), range.clone()));
+            events.push((Event::Text(CowStr::from(rest.trim_start().to_string())), range));
+            continue;
+        }
+        if let Event::TaskListMarker(done) = event
+            && boxes.is_some()
+        {
+            events.push((boxed(if done { Mark::Done } else { Mark::Open }, range.start), range));
+            continue;
         }
         let mut push = |event: Event<'static>| events.push((event, range.clone()));
         match event {
@@ -590,6 +655,17 @@ fn drawn_in(tag: &pulldown_cmark::Tag) -> Option<String> {
 /// The blocks of `markdown` at its top level (`Block`), from the events
 /// `markdown_html` writes, never by cutting its HTML.
 pub fn markdown_blocks(markdown: &str) -> Vec<Block> {
+    blocks(markdown, None)
+}
+
+/// A note's blocks (`markdown_blocks`), its checklist's boxes drawn to be
+/// ticked (`NoteBoxes`, `shown_events`): the Notes page ticks them while the
+/// note is read (docs/tasks.md, "Notes").
+pub fn note_blocks(markdown: &str, boxes: &NoteBoxes) -> Vec<Block> {
+    blocks(markdown, Some(boxes))
+}
+
+fn blocks(markdown: &str, boxes: Option<&NoteBoxes>) -> Vec<Block> {
     use pulldown_cmark::{Event, Tag, TagEnd};
     let mut blocks = Vec::new();
     // Lines counted so far: up to which byte, and how many.
@@ -613,7 +689,7 @@ pub fn markdown_blocks(markdown: &str) -> Vec<Block> {
     let (mut start, mut first, mut last) = (0usize, String::new(), String::new());
     let mut list: Option<(bool, Option<u64>, bool)> = None;
     let mut depth = 0usize;
-    for (event, range) in shown_events(markdown) {
+    for (event, range) in shown_events(markdown, boxes) {
         match (&event, depth, list.is_some()) {
             // A list at the top: its items are the blocks.
             (Event::Start(Tag::List(number)), 0, _) => {
@@ -1533,6 +1609,35 @@ mod tests {
             out.push_str(html);
         }
         out
+    }
+
+    /// A note's checklist drawn to be ticked: each box a link naming its line in
+    /// the file (from its first drawn line on), nested, numbered, `*` and `+`
+    /// items too, `[-]` a box; never one in a block of code, fenced or
+    /// indented; one in a quote, which the checklist does not hold, for
+    /// reading only. Without boxes the blocks are as before.
+    #[test]
+    fn a_note_s_boxes_link_their_line() {
+        let file = "---\ntags: [x]\n---\n# Plan\nWords.\n\n- [ ] one\n  - [x] nested\n* [ ] star\n+ [X] plus\n1. [ ] numbered\n- [-] Keys and wallet\n\n```\n- [ ] fenced\n```\n\nText.\n\n    - [ ] indented\n\n> - [ ] quoted\n";
+        // Drawn from line 4 ("Words."): its front matter and title above it.
+        let body: String = file.split_inclusive('\n').skip(4).collect();
+        let blocks = note_blocks(&body, &NoteBoxes::of(file, 4));
+        let html: String = blocks.iter().map(|b| b.html.as_str()).collect();
+        for (line, glyph) in [(6, '\u{2610}'), (7, '\u{2611}'), (8, '\u{2610}'), (9, '\u{2611}'), (10, '\u{2610}'), (11, '\u{229f}')] {
+            assert!(html.contains(&format!("<a href=\"sioul-check:{line}\">{glyph}</a>")), "line {line}: {html}");
+        }
+        assert_eq!(html.matches("sioul-check:").count(), 6, "{html}");
+        assert!(html.contains("Keys and wallet") && !html.contains("[-]"), "{html}");
+        assert!(html.contains("- [ ] fenced") && html.contains("- [ ] indented"), "code as written: {html}");
+        assert!(html.contains("\u{2610}\u{a0}quoted"), "a quote's box, not a link: {html}");
+        assert!(!html.contains("<input"), "{html}");
+        // Every line a link names is an item the writer ticks.
+        for line in [6, 7, 8, 9, 10, 11] {
+            assert!(crate::checklist::ticked(file, line, crate::checklist::Mark::Done).is_ok(), "line {line}");
+        }
+        // Without boxes: GFM's own, as every other text.
+        assert!(markdown_blocks(&body).iter().any(|b| b.html.contains("<input")));
+        assert_eq!(joined(&markdown_blocks(&body)), markdown_html(&body));
     }
 
     #[test]

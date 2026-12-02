@@ -216,6 +216,8 @@ mod texts;
 mod thingsearch;
 mod wiring;
 mod pim;
+// Notes, papers and letters as plain files on your server (docs/database.md, "Plain files on your server").
+mod plainsync;
 mod projects;
 // Settings ▸ What reaches you, in words, and a person's sheet (docs/attention.md).
 mod reaches;

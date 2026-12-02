@@ -789,6 +789,62 @@ pub fn for_view(view: &str, config: &Config, tr: &Translator, lists: &[(String, 
                 .collect();
             // The notes folder is the Notes page's (its ⚙), the sharing Settings' own
             // tab ("files", its id kept for older links: SharePanel.qml).
+            // Notes, papers and letters on your server, as plain files or sealed in the
+            // sharing (docs/database.md, "Plain files on your server"): that tab's, above
+            // the sharing between devices, since they go one way or the other.
+            b.section = "files".into();
+            b.group = tr.text("set-plain-group", None);
+            let carry = if config.plain.plain() { "plain" } else { "sealed" };
+            let s = b.push("plain.carry", "plain-carry", Kind::Choice, SettingValue::Text(carry.into()));
+            s.choices = [("plain", "set-plain-carry-plain"), ("sealed", "set-plain-carry-sealed")].iter().map(|(v, l)| Choice { value: SettingValue::Text(v.to_string()), label: tr.text(l, None) }).collect();
+            if config.plain.plain() {
+                // A Nextcloud's account (its contacts and calendars), whose files the server keeps Nextcloud's way.
+                let accounts: Vec<Choice> = config
+                    .accounts
+                    .iter()
+                    .filter(|a| a.is_dav() && a.auth.as_deref() != Some("google") && a.url.as_deref().is_some_and(|u| u.contains("/remote.php/")))
+                    .map(|a| Choice { value: SettingValue::Text(a.id.clone()), label: a.address.clone().unwrap_or_else(|| a.id.clone()) })
+                    .collect();
+                let s = b.push("plain.account", "plain-account", Kind::Choice, SettingValue::Text(config.plain.account.clone().unwrap_or_default()));
+                s.choices = std::iter::once(Choice { value: SettingValue::Text(String::new()), label: tr.text("set-plain-account-none", None) }).chain(accounts).collect();
+                if config.plain.account.as_deref().is_some_and(|a| !a.is_empty()) {
+                    // Before the lists left the notes folder, nothing goes plain (the letters' list
+                    // and texts sit in it then): said, the sharing carrying them sealed meanwhile.
+                    if !config.storage.is_moved() {
+                        b.note(tr.text("set-plain-not-moved", None), Vec::new());
+                    }
+                    for kind in ["notes", "papers", "letters"] {
+                        b.push(&format!("plain.{kind}"), &format!("plain-{kind}"), Kind::Text, SettingValue::Text(config.plain.place(kind).unwrap_or_default()));
+                    }
+                    // Two folders there that overlap: the later does not go (the window's `plainsync::folders`).
+                    let places: Vec<String> = ["notes", "papers", "letters"].iter().filter_map(|k| config.plain.place(k)).collect();
+                    for (i, one) in places.iter().enumerate() {
+                        for other in places.iter().skip(i + 1) {
+                            let (a, c) = (one.to_lowercase(), other.to_lowercase());
+                            if a == c || a.starts_with(&format!("{c}/")) || c.starts_with(&format!("{a}/")) {
+                                let mut args = crate::i18n::args();
+                                args.set("one", one.clone());
+                                args.set("other", other.clone());
+                                b.note(tr.text("set-plain-overlap", Some(&args)), Vec::new());
+                            }
+                        }
+                    }
+                }
+                // Most files gone from one side at once: one card, and the person's word on it (`plain::decide`).
+                let held: std::collections::BTreeMap<String, serde_json::Value> = crate::files::read(crate::config::state_dir().join("share").join("plain").join("held.json")).ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_default();
+                for (name, waiting) in held {
+                    let side = if waiting["side"].as_str() == Some("here") { "here" } else { "there" };
+                    let mut args = crate::i18n::args();
+                    args.set("count", waiting["count"].as_u64().unwrap_or(0) as i64);
+                    args.set("place", waiting["place"].as_str().unwrap_or_default().to_string());
+                    b.note(tr.text(&format!("set-plain-held-{side}"), Some(&args)), Vec::new());
+                    if waiting["decided"].as_str().is_none_or(str::is_empty) {
+                        for word in ["remove", "restore"] {
+                            b.push(&format!("plain.held.{name}.{word}"), &format!("plain-held-{side}-{word}"), Kind::Action, SettingValue::Bool(false));
+                        }
+                    }
+                }
+            }
             b.section = "hours".into();
             // The time zone this device shows (`zone::current`): its own, followed, or one chosen.
             // It decides today and every time said, on every page: Settings ▸ Hours' first row,
@@ -1712,8 +1768,37 @@ mod tests {
         assert!(!switch.help.is_empty() && !switch.help.starts_with("set-"));
     }
 
+    /// The plain files' rows: before the lists moved, a sentence says nothing
+    /// goes yet; a hold waiting for the person's word shows one card and its
+    /// two buttons, and none once the word is said.
+    /// The plain files' hold is read from the state folder every test shares:
+    /// the test that writes one and the test that lists every page's settings
+    /// take this lock, so that one never sees the other's card.
+    static PLAIN_HELD: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+    #[test]
+    fn a_plain_files_hold_shows_one_card_and_two_buttons() {
+        let _held = PLAIN_HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        crate::config::stand_ins_only();
+        let tr = Translator::new("en");
+        let chosen: Config = toml::from_str("[plain]\naccount = \"cloud\"\n").unwrap();
+        let notes = |config: &Config| for_view("parameters", config, &tr, &[], None).into_iter().filter(|s| s.section == "files" && s.key.starts_with("note.")).count();
+        assert_eq!(notes(&chosen), 1, "the lists not moved: said");
+        let held = crate::config::state_dir().join("share").join("plain").join("held.json");
+        crate::files::create_dir_all(held.parent().unwrap()).unwrap();
+        crate::files::write(&held, br#"{"notes":{"side":"there","count":15,"place":"Notes"}}"#).unwrap();
+        let rows = for_view("parameters", &chosen, &tr, &[], None);
+        let keys: Vec<&str> = rows.iter().filter(|s| s.key.starts_with("plain.held.")).map(|s| s.key.as_str()).collect();
+        assert_eq!(keys, ["plain.held.notes.remove", "plain.held.notes.restore"]);
+        assert!(rows.iter().any(|s| s.label.contains("15") && s.label.contains("notes are no longer on the server")), "{rows:?}");
+        crate::files::write(&held, br#"{"notes":{"side":"here","count":12,"place":"Notes","decided":"remove"}}"#).unwrap();
+        assert!(!for_view("parameters", &chosen, &tr, &[], None).iter().any(|s| s.key.starts_with("plain.held.")), "decided: no buttons");
+        let _ = crate::files::remove_file(&held);
+    }
+
     #[test]
     fn each_page_has_its_own() {
+        let _held = PLAIN_HELD.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let config: Config = toml::from_str("case_store = \"~/Notes\"\n[[account]]\nid = \"a\"\nkind = \"imap\"\naddress = \"jane@example.org\"\nshield = true\nshield_ai = true\n").unwrap();
         let tr = Translator::new("en");
         // The lists that hold only tasks depend on what this computer holds: left out.
@@ -1757,12 +1842,21 @@ mod tests {
             parameters,
             vec![
                 // colour: "screen_colours" and "calmer_colours" are the Sites page's (below).
-                "language", "theme", "places_named", "passwords_shown", "reading.family", "reading.size", "reading.spacing", "device_kind", "agenda.time_zone", "window", "window.admin", "needs", "time_off", "reminders.mail", "reminders.mail_newsletters", "reminders.gather", "notices.informative_minutes", "reminders.gathered", "free_time.nothing",
+                "language", "theme", "places_named", "passwords_shown", "reading.family", "reading.size", "reading.spacing", "device_kind", "plain.carry", "plain.account", "agenda.time_zone", "window", "window.admin", "needs", "time_off", "reminders.mail", "reminders.mail_newsletters", "reminders.gather", "notices.informative_minutes", "reminders.gathered", "free_time.nothing",
                 "dnd.button", "dnd.focus", "dnd.pauses", "dnd.sleep", "reminders.asked_days", "reminders_closed",
                 "free_time.moves", "free_time.latest_after", "free_time.movement", "pause.helps", "pause.grounding", "pause.breathing", "pause.pace", "pause.after", "pause.country", "invoice",
                 "invoice.folder", "invoice.rate", "mcp.outside_projects", "mcp.texts", "mcp.spam"
             ]
         );
+        // Notes, papers and letters on your server: the Sharing tab's, the folders there once an account is chosen.
+        let chosen: Config = toml::from_str("[plain]\naccount = \"cloud\"\n").unwrap();
+        let plain: Vec<String> = for_view("parameters", &chosen, &tr, &[], None).into_iter().filter(|s| s.key.starts_with("plain.")).map(|s| format!("{} {}", s.section, s.key)).collect();
+        assert_eq!(plain, ["files plain.carry", "files plain.account", "files plain.notes", "files plain.papers", "files plain.letters"]);
+        let sealed: Config = toml::from_str("[plain]\ncarry = \"sealed\"\naccount = \"cloud\"\n").unwrap();
+        assert_eq!(for_view("parameters", &sealed, &tr, &[], None).iter().filter(|s| s.key.starts_with("plain.")).count(), 1, "sealed: the choice alone");
+        assert_eq!(chosen.plain.place("notes").as_deref(), Some("Notes"));
+        let named: Config = toml::from_str("[plain]\nnotes = \"/Documents//Mes notes/\"\npapers = \"  \"\nletters = \"../out\"\n").unwrap();
+        assert_eq!((named.plain.place("notes").as_deref(), named.plain.place("papers").as_deref(), named.plain.place("letters")), (Some("Documents/Mes notes"), Some("Papers"), None));
         // The invoices' keys of before November 2026 keep their meaning: a
         // table written with them alone is read as it was (`invoice::life`:
         // France, an EI, the micro regime and the franchise for a VAT line

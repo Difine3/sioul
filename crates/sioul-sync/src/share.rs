@@ -303,7 +303,7 @@ const fn with_ids(list: &'static str, by: &'static [&'static str]) -> Keyed {
 /// zone it shows, what it is (a phone, a tablet or a computer), and where it
 /// reads the extensions' signed list (an address on this device for a trial,
 /// or one that only this device should follow: docs/extensions.md).
-const CONFIG_LOCAL: &[&str] = &["case_store", "known_senders", "blocked_senders", "reading", "history_weeks", "letters.inbox", "letters.folder", "papers.folder", "dnd.background", "dnd.code_fetch", "agenda.time_zone", "spam.train_here", "spam.train_network", "device_kind", "extensions.manifest"];
+const CONFIG_LOCAL: &[&str] = &["case_store", "known_senders", "blocked_senders", "reading", "history_weeks", "letters.inbox", "letters.folder", "papers.folder", "dnd.background", "dnd.code_fetch", "agenda.time_zone", "spam.train_here", "spam.train_network", "device_kind", "extensions.manifest", "plain.carry", "plain.account"];
 static CONFIG_RULES: Rules = Rules { keyed: &[Keyed { list: "account", by: &["id"], local: &["maildir", "history_weeks"], also: &[], ids: false }], whole: &[], local: CONFIG_LOCAL, next: Some(&CONFIG_RULES_2) };
 /// Format 2: pinned sites, routines and task kinds one each, by their ids;
 /// days off one each; the words you added to a list and those you took
@@ -947,6 +947,12 @@ const NOT_NOTES_MOVED: &[&str] = &[
     sioul_core::papers::FOLDER,
     sioul_core::letters::FOLDER,
 ];
+
+/// What never goes from the notes folder as plain files (`plain`): Sioul's
+/// own lists, and the papers' and letters' folders, which go apart.
+pub fn not_notes() -> &'static [&'static str] {
+    NOT_NOTES_MOVED
+}
 
 /// What a store of a folder's top alone (`Store::flat`, the letters' list
 /// and texts once moved) holds: the list and the `.txt` texts at its top,
@@ -2089,7 +2095,7 @@ pub(crate) fn clean_leftovers(dir: &Path) {
 /// Names that sync apps, editors and systems make beside your files: hidden
 /// ones, temporary and backup copies, conflicted copies, locks. Sioul's own
 /// copies of a file two devices changed ("lease (conflict …).md") are none of them.
-fn made_by_tools(name: &str) -> bool {
+pub(crate) fn made_by_tools(name: &str) -> bool {
     let lower = name.to_lowercase();
     name.starts_with('.')
         || name.starts_with('~')
@@ -2873,7 +2879,7 @@ pub(crate) fn temporary(path: &Path) -> PathBuf {
 
 /// How the names of files being written end: what is left of them after a
 /// crash is cleaned after an hour (`clean_leftovers`).
-pub(crate) const TEMPORARY: &str = ".sioul.tmp";
+pub const TEMPORARY: &str = ".sioul.tmp";
 
 /// A file's last change set to `when`, through a handle that cannot write it.
 /// On Windows, a handle on its attributes alone (`FILE_WRITE_ATTRIBUTES`):
@@ -12784,7 +12790,7 @@ mod tests {
         let (desk, laptop) = (Computer::new(&base, "desk"), Computer::new(&base, "laptop"));
 
         // The desk shares first: its settings, its lists, a draft, a session.
-        desk.write("config/config.toml", "language = \"fr\"\ncase_store = \"~/Notes\"\ndevice_kind = \"tablet\"\n\n[tasks]\nkind = \"plan\"\n\n[agenda]\ntime_zone = \"Asia/Tokyo\"\n\n[dnd]\ncode_fetch = true\n\n[spam]\ntrain_here = false\ntrain_network = \"unmetered\"\n\n[extensions]\nmanifest = \"/desk/sioul-extensions/manifest.toml\"\n\n[[account]]\nid = \"perso\"\nkind = \"imap\"\nmaildir = \"/desk/mail\"\n");
+        desk.write("config/config.toml", "language = \"fr\"\ncase_store = \"~/Notes\"\ndevice_kind = \"tablet\"\n\n[tasks]\nkind = \"plan\"\n\n[agenda]\ntime_zone = \"Asia/Tokyo\"\n\n[dnd]\ncode_fetch = true\n\n[spam]\ntrain_here = false\ntrain_network = \"unmetered\"\n\n[extensions]\nmanifest = \"/desk/sioul-extensions/manifest.toml\"\n\n[plain]\ncarry = \"sealed\"\naccount = \"cloud\"\nnotes = \"Mes notes\"\n\n[[account]]\nid = \"perso\"\nkind = \"imap\"\nmaildir = \"/desk/mail\"\n");
         desk.write("config/blocked-senders.txt", "spam@example.org\n");
         desk.write("data/drafts/a1.toml", "subject = \"Hello\"\n");
         desk.write("data/time/2026-10.toml", "[[session]]\ntask = \"t1\"\nstart = 100\nminutes = 25\n");
@@ -12803,6 +12809,8 @@ mod tests {
         assert!(!config.contains("device_kind"), "what a device is (a tablet here) stays on it: {config}");
         assert!(!config.contains("code_fetch"), "the faster fetch for codes after an unlock stays on the device that turned it on: {config}");
         assert!(!config.contains("/desk/sioul-extensions"), "where the extensions' list is read stays on each device: {config}");
+        // Notes as plain files or sealed, and the account they go to, are each device's own; the folders there travel.
+        assert!(config.contains("notes = \"Mes notes\"") && !config.contains("carry") && !config.contains("account = \"cloud\""), "plain files: {config}");
         assert!(config.contains("id = \"perso\"") && !config.contains("/desk/mail"), "accounts come, without this computer's paths: {config}");
         assert_eq!(laptop.read("data/drafts/a1.toml"), "subject = \"Hello\"\n");
         assert!(laptop.read("data/time/2026-10.toml").contains("task = \"t1\""));

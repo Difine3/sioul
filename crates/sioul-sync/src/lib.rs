@@ -93,6 +93,7 @@
 //! - [`device_table`]: every device of yours in one table, for the window and the command line.
 //! - [`lease`]: one computer at a time for a part of the work: reminding doses, numbering invoices.
 //! - [`remote`]: the shared folder read from its server too, when the sync app is late.
+//! - [`plain`]: notes, papers and letters kept in step with a folder of a WebDAV server as plain files, where no sync app carries them.
 //! - [`loginflow`]: signing in to a Nextcloud through its own page in the browser, for a device joining the others.
 //!
 //! ## The computer
@@ -157,6 +158,8 @@ pub mod notify;
 pub mod ocr;
 pub mod peers;
 pub mod photo;
+// Notes, papers and letters as plain files on a WebDAV server (docs/database.md, "Plain files on your server").
+pub mod plain;
 // What the computer says of itself (power, saving, idle, a metered connection): the spam filter's training by itself.
 pub mod power;
 // The sharing folder fetched from its server too, beside the sync app (docs/database.md).

@@ -19,8 +19,9 @@
 //! - **An item** is a line: a bullet (`-`, `*`, `+`) or a number (`1.`,
 //!   `1)`), a box, its words. `[ ]` is to do, `[x]` done, `[-]` not needed
 //!   this time (the Obsidian Tasks plugin's "dropped": a convention, not
-//!   GFM); neither done nor missed, nothing counts it. Lines in a fenced
-//!   block of code are never items.
+//!   GFM); neither done nor missed, nothing counts it. Lines in a block of
+//!   code (fenced or indented) or of HTML, as CommonMark reads them, are
+//!   never items.
 //! - **A group** is named by a line that ends with a colon just before items
 //!   ("Bring:"); it lasts until the next words that are no item.
 //! - **Its detail**: the lines indented under an item.
@@ -162,23 +163,43 @@ fn fence(line: &str) -> bool {
     line.starts_with("```") || line.starts_with("~~~")
 }
 
+/// The lines that are code or HTML as CommonMark reads them (pulldown-cmark,
+/// the parser that draws the notes): a fenced block, its fences included, closed
+/// only by a fence of its own kind and length; an indented block; a block of
+/// HTML. A box drawn in one of them is never a box (the Notes page draws
+/// boxes where the same parser finds them).
+fn code_lines(notes: &str) -> Vec<bool> {
+    use pulldown_cmark::{Event, Options, Parser, Tag};
+    let starts: Vec<usize> = std::iter::once(0).chain(notes.match_indices('\n').map(|(at, _)| at + 1)).collect();
+    let line_of = |offset: usize| starts.partition_point(|&s| s <= offset).saturating_sub(1);
+    let mut code = vec![false; starts.len()];
+    let options = Options::ENABLE_TABLES | Options::ENABLE_STRIKETHROUGH | Options::ENABLE_TASKLISTS;
+    for (event, range) in Parser::new_ext(notes, options).into_offset_iter() {
+        if let Event::Start(Tag::CodeBlock(_) | Tag::HtmlBlock) = event
+            && range.end > range.start
+        {
+            for line in line_of(range.start)..=line_of(range.end - 1) {
+                code[line] = true;
+            }
+        }
+    }
+    code
+}
+
 /// The items, and the lines that are the list's (items, their detail, the
 /// lines naming their groups), by line.
 fn read(notes: &str) -> (Vec<Item>, Vec<bool>) {
     let lines: Vec<&str> = notes.split('\n').map(|l| l.strip_suffix('\r').unwrap_or(l)).collect();
     let mut listed = vec![false; lines.len()];
     let mut items: Vec<Item> = Vec::new();
-    let (mut code, mut group) = (false, String::new());
+    let mut group = String::new();
+    let code = code_lines(notes);
     // A line naming a group, waiting for its items; whether the last words were an item's.
     let mut naming: Option<(usize, String)> = None;
     let mut in_item = false;
     for (i, line) in lines.iter().enumerate() {
-        if fence(line) {
-            code = !code;
+        if code.get(i).copied().unwrap_or(false) {
             (naming, group, in_item) = (None, String::new(), false);
-            continue;
-        }
-        if code {
             continue;
         }
         if let Some((_, mark, text)) = boxed(line) {
@@ -557,6 +578,20 @@ mod tests {
         let french = "## À emporter\u{202f}:\n- [ ] Carte Vitale\n\n**Check:**\n\n- [ ] Keys";
         assert_eq!(items(french).iter().map(|i| i.group.as_str()).collect::<Vec<_>>(), ["À emporter", "Check"]);
         assert_eq!(free_text(french), "", "the names of its groups are the list's");
+    }
+
+    /// Code as CommonMark reads it: a fence closes only with its own kind
+    /// and length, an indented block is code, a block of HTML too; an item
+    /// nested in a list, however deep, stays one.
+    #[test]
+    fn code_is_read_as_commonmark_reads_it() {
+        let notes = "- [ ] first\n\n````\n```\n- [ ] in a long fence\n```\n````\n\nWords.\n\n    - [ ] indented code\n\n~~~\n- [ ] tildes\n~~~\n\n<div>\n- [ ] html\n</div>\n\n- [ ] parent\n    - [x] nested\n        1. [ ] deeper";
+        let texts: Vec<String> = items(notes).iter().map(|i| i.text.clone()).collect();
+        assert_eq!(texts, ["first", "parent", "nested", "deeper"], "{notes}");
+        for line in [4, 10, 13, 17] {
+            assert_eq!(ticked(notes, line, Mark::Done), Err(Stale), "line {line}");
+        }
+        assert!(ticked(notes, 21, Mark::Open).unwrap().contains("    - [ ] nested"));
     }
 
     #[test]

@@ -1536,6 +1536,14 @@ pub mod qobject {
         #[qinvokable]
         fn save_note(self: Pin<&mut Sioul>, path: &QString, text: &QString, stamp: &QString) -> QString;
 
+        /// A box of a note's checklist ticked while it is read: the item on
+        /// `line` of the file, `state` "toggle", "done", "open" or
+        /// "skipped", the note as read at `stamp`; returns JSON {problem,
+        /// stamp}: a problem when the file changed meanwhile, nothing written
+        /// (`work::tick_note`).
+        #[qinvokable]
+        fn tick_note(self: Pin<&mut Sioul>, path: &QString, line: i32, state: &QString, stamp: &QString) -> QString;
+
         /// A new note in the notes folder, linking `links` (a JSON list); returns its path.
         #[qinvokable]
         fn create_note(self: Pin<&mut Sioul>, title: &QString, links: &QString) -> QString;
@@ -4025,6 +4033,19 @@ const REPLAN_EVERY: i64 = 12 * 3600;
 
 /// How long what you did stays in the status line before routine news.
 const SAID_FOR: std::time::Duration = std::time::Duration::from_secs(30);
+
+/// Whether Sioul may reach your files by their path ("All files access" on
+/// Android; always elsewhere): the window's question, and the plain files'
+/// (`plainsync`), from any thread.
+pub(crate) fn all_files_access() -> bool {
+    #[cfg(target_os = "android")]
+    {
+        // SAFETY: android/main.cpp's, asking Android through Java (a thread of Sioul's is attached there).
+        unsafe { sioul_android_files_access() }
+    }
+    #[cfg(not(target_os = "android"))]
+    true
+}
 
 pub(crate) fn config_path() -> PathBuf {
     #[cfg(test)]
@@ -7526,6 +7547,11 @@ impl qobject::Sioul {
         QString::from(&work::save_note(&self.qt_thread(), &self.shared(), &path.to_string(), &text.to_string(), &stamp.to_string()))
     }
 
+    fn tick_note(self: Pin<&mut Self>, path: &QString, line: i32, state: &QString, stamp: &QString) -> QString {
+        let Ok(line) = usize::try_from(line) else { return QString::from(&serde_json::json!({ "problem": tr().text("note-tick-changed", None), "stamp": "" }).to_string()) };
+        QString::from(&work::tick_note(&self.qt_thread(), &self.shared(), &path.to_string(), line, &state.to_string(), &stamp.to_string()))
+    }
+
     fn create_note(self: Pin<&mut Self>, title: &QString, links: &QString) -> QString {
         QString::from(&work::create_note(&self.qt_thread(), &self.shared(), &title.to_string(), &links.to_string()))
     }
@@ -8000,13 +8026,7 @@ impl qobject::Sioul {
     }
 
     fn files_access(&self) -> bool {
-        #[cfg(target_os = "android")]
-        {
-            // SAFETY: android/main.cpp's, asking Android through Java.
-            unsafe { sioul_android_files_access() }
-        }
-        #[cfg(not(target_os = "android"))]
-        true
+        all_files_access()
     }
 
     fn ask_files_access(self: Pin<&mut Self>) {
@@ -8901,6 +8921,8 @@ impl qobject::Sioul {
             if sioul_core::zone::now().minute() % 5 == 0 {
                 crate::share::exchange_tick(&self.qt_thread(), &self.shared());
             }
+            // Notes, papers and letters as plain files on your server, every five minutes (`plainsync`).
+            crate::plainsync::tick(&self.qt_thread(), &self.shared(), true);
             return;
         }
         // The extensions enabled here: refreshed at start and every three hours, their list read once a day (docs/extensions.md).
@@ -8952,6 +8974,8 @@ impl qobject::Sioul {
         // (left out when a save's exchange just did it: `share::exchange_tick`).
         crate::share::exchange_tick(&self.qt_thread(), &self.shared());
         crate::share::nudge_tick(&self.qt_thread(), &self.shared());
+        // Notes, papers and letters as plain files on your server, every two minutes (`plainsync`).
+        crate::plainsync::tick(&self.qt_thread(), &self.shared(), false);
         // A code your phone let through, told here once (`phonemsgs::tell_codes`), off the window's thread.
         std::thread::spawn(crate::phonemsgs::tell_codes);
         // Invoices stay with the computer that makes them: its claim renewed,
@@ -9714,6 +9738,8 @@ impl qobject::Sioul {
             ("task_categories", config::SettingValue::Rename(change)) => work::rename_category(&self.qt_thread(), &self.shared(), &change.from, &change.to),
             ("reminders_closed", config::SettingValue::Bool(on)) => crate::remind::set_background(on),
             // The papers' or letters' folder (Papers ▸ ⚙, Letters ▸ ⚙): once Sioul's lists moved, the files follow, off this thread.
+            // The person's word on a hold of the plain files (Settings ▸ Sharing): done at the next step, at once.
+            (k, _) if k.starts_with("plain.held.") => crate::plainsync::decide(&self.qt_thread(), &self.shared(), k),
             ("papers.folder" | "letters.folder", config::SettingValue::Text(folder)) => crate::storage::change_folder(&self.qt_thread(), &self.shared(), &key, &folder),
             // The notes folder: once the lists moved, never in or around their folders (`storage::check_notes_folder`).
             ("case_store", config::SettingValue::Text(folder)) => crate::storage::check_notes_folder(&folder).and_then(|()| sioul_core::settings::change(&config_path(), &key, shown.as_ref(), &config::SettingValue::Text(folder))),
@@ -9770,6 +9796,11 @@ impl qobject::Sioul {
             notes_folder_now(&qt, &shared);
             show(&qt, &shared);
             work::show_work(&qt, &shared);
+        }
+        // Notes, papers and letters as plain files, or sealed: the sharing's parts as they are now, and a step at once.
+        if key.starts_with("plain.") {
+            crate::devices::parts_now();
+            crate::plainsync::now_step(&qt, &shared);
         }
         if key == "device_kind" {
             self.as_mut().set_device_kind(QString::from(crate::devicekind::kind().word()));

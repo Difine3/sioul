@@ -699,6 +699,8 @@ fn step(reason: &str) -> serde_json::Value {
     let fetch_first = reason != "folder" && reason != "heard" && reason != "messages" && reason != "unlocked" && !pressed && (in_use || !asleep);
     rounds_wait();
     let exchanged = crate::share::exchange_here(fetch_first);
+    // Notes, papers and letters as plain files on your server, where the sharing runs, when due (`plainsync`).
+    let plain = std::thread::spawn(crate::plainsync::background_step);
     // The exchange done: the mail round may tell what it fetched, what another device told now known.
     drop(exchanged_said);
     // New mail's notification taken away once each message it told is settled on any device, at
@@ -785,7 +787,7 @@ fn step(reason: &str) -> serde_json::Value {
     // paper on a slow line goes on without holding the step (asked again
     // later if it is cut).
     let until = std::time::Instant::now() + std::time::Duration::from_secs(25);
-    while !(wanted.is_finished() && look.is_finished() && extensions.is_finished()) && std::time::Instant::now() < until {
+    while !(wanted.is_finished() && look.is_finished() && extensions.is_finished() && plain.is_finished()) && std::time::Instant::now() < until {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     // Whether the phone keeps close, read again now that this step's pull brought

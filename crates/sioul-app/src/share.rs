@@ -183,7 +183,7 @@ fn after_exchange<T>(work: impl FnOnce() -> T) -> T {
 /// or papers are switched on); until then guessed: a notes folder in the same
 /// top folder of its storage as the sharing folder (Documents…), which eDrive
 /// carries whole, whatever name the storage goes by.
-fn notes_carried(config: &Config, here: &share::Here) -> Option<PathBuf> {
+pub(crate) fn notes_carried(config: &Config, here: &share::Here) -> Option<PathBuf> {
     let store = config.notes_root_path()?;
     let carried = if cfg!(target_os = "android") { carried_on_phone(here.notes_said(&store), here.folder_path().is_some_and(|folder| same_top(&on_storage(&store), &on_storage(&folder), &storage()))) } else { carried(&store, &synced_roots()) };
     carried.then_some(store)
@@ -244,8 +244,12 @@ fn same_top(a: &Path, b: &Path, storage: &Path) -> bool {
     top(a).is_some() && top(a) == top(b)
 }
 
-/// Why a part cannot be shared from here, when it cannot: notes and papers while a sync app carries the notes folder.
+/// Why a part cannot be shared from here, when it cannot: notes and papers while a sync app carries the notes folder,
+/// or while Sioul keeps them as plain files on your server (`plainsync`).
 fn refused(part: &str, config: &Config, here: &share::Here) -> Option<String> {
+    if let Some(account) = crate::plainsync::carries(part, config, here) {
+        return Some(say("share-part-plain", &[("account", account)]));
+    }
     carried_for(part, config, here).map(|store| say("share-part-carried", &[("store", shorten(&store))]))
 }
 
@@ -256,6 +260,10 @@ fn refused(part: &str, config: &Config, here: &share::Here) -> Option<String> {
 /// papers' or the letters' folder, the notes folder then speaking of the
 /// notes alone. Sioul's own lists, private, travel by the sharing alone.
 fn carried_for(part: &str, config: &Config, here: &share::Here) -> Option<PathBuf> {
+    // Kept as plain files on your server by Sioul itself: one carrier, never two (`plainsync`).
+    if crate::plainsync::carries(part, config, here).is_some() {
+        return Some(config.notes_root_path().unwrap_or_default());
+    }
     match part {
         "notes" => notes_carried(config, here),
         "papers" if config.storage.is_moved() => [config.papers_folder(), config.letters_folder()].into_iter().find(|folder| folder_carried(folder, here)),
@@ -282,7 +290,7 @@ pub(crate) fn carrier_of(folder: &Path) -> Option<String> {
 /// Whether a sync app carries a folder of papers or letters: on a computer,
 /// as for the notes folder; on a phone, guessed as the notes folder is (in
 /// the same top folder of its storage as the sharing folder).
-fn folder_carried(folder: &Path, here: &share::Here) -> bool {
+pub(crate) fn folder_carried(folder: &Path, here: &share::Here) -> bool {
     if cfg!(target_os = "android") {
         here.folder_path().is_some_and(|sharing| same_top(&on_storage(folder), &on_storage(&sharing), &storage()))
     } else {
@@ -625,6 +633,10 @@ pub(crate) fn status(folder: &str) -> String {
                 lines.push(tr().text("share-others", Some(&args)));
             }
             None => lines.push(tr().text("share-alone", None)),
+        }
+        // Notes carried one way here and the other way on another device: they no longer meet (`plainsync`).
+        if let Some(key) = key() {
+            lines.extend(crate::plainsync::split_lines(&sioul_sync::devices::all(&path, &key).0, &here, &load_config()));
         }
         if let Some((at, said)) = LAST.lock().ok().and_then(|l| l.clone()) {
             lines.push(say("share-last", &[("when", when(at))]));
@@ -3255,7 +3267,7 @@ const FIRST_READING: std::time::Duration = std::time::Duration::from_secs(2);
 
 /// The connection metered or measured slow: the sharing's full rounds wait
 /// (`share::set_frugal`), large files go at most every ten minutes.
-fn frugal_now() -> bool {
+pub(crate) fn frugal_now() -> bool {
     metered() || sioul_sync::remote::Sending::load(&memory_path()).slow()
 }
 
@@ -3655,6 +3667,16 @@ fn attached(here: &share::Here) -> Option<PathBuf> {
 /// The keyring not answering now for one of them: its error, nothing looked for with fewer.
 fn logins(config: &Config) -> Result<Vec<sioul_sync::remote::Login>, sioul_sync::SyncError> {
     config.accounts.iter().filter(|a| a.auth.as_deref() != Some("google")).filter_map(|a| login_of(a).transpose()).collect()
+}
+
+/// The login of the account plain files go to (`plainsync`), its password
+/// from the keyring; why not, in words.
+pub(crate) fn plain_login(account: &sioul_core::config::Account) -> Result<sioul_sync::remote::Login, String> {
+    match login_of(account) {
+        Ok(Some(login)) if login.password.is_some() => Ok(login),
+        Ok(_) => Err(tr().text("plain-no-password", None)),
+        Err(e) => Err(e.to_string()),
+    }
 }
 
 /// The keyring not answering now: an error (`server_login`); no password kept: a login without one.

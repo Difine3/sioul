@@ -47,7 +47,7 @@ Your mail, and the agendas and address books on your servers, travel by those se
 
 What only Sioul keeps travels between your devices through the [sharing folder](sharing.md), sealed end to end on your device before it leaves: no server, and no one who holds the folder, can read it. What is inside is the same plain files: once your other device opens a change, it writes it into the same TOML files, and your notes and papers into the same Markdown, PDF and image files. So each of your devices holds your data in the open formats above (your texts aside: [below](#where-it-does-not-hold-yet)), and any one of your computers is a way out (a phone keeps them in its private storage: [below](#where-it-does-not-hold-yet)). The sealed folder on its own opens only in Sioul, with your passphrase: keep at least one device, or a backup of one device's folders.
 
-Your notes and papers are plain files on your server when your own sync app carries their folder (Nextcloud's client, Syncthing, Dropbox). Carried by Sioul's sharing instead (on a phone whose sync app does not carry the notes folder), they are sealed there like the rest.
+Your notes and papers are plain files on your server when your own sync app carries their folder (Nextcloud's client, Syncthing, Dropbox), and when Sioul keeps them there itself as plain files, its way where no sync app carries them ([Notes, papers and letters as plain files on your server](sharing.md#plain-files-on-your-server)). Carried by Sioul's sharing instead, if you choose sealed, they are sealed there like the rest.
 
 ## A calendar an extension fills {#a-calendar-an-extension-fills}
 
@@ -76,7 +76,7 @@ Linux, Windows, macOS and Android: GitHub builds Sioul for each of them at every
 ## Where it does not hold yet {#where-it-does-not-hold-yet}
 
 - **Sioul's archive of your texts**, on each of your devices, is sealed, so that a copy is unreadable without your sharing's key. Your phone's messages app stays the record of your texts; but a text you delete on the phone stays only in Sioul's archive, and no other program opens it.
-- **Your notes and papers on a server** are plain files there only when your own sync app carries their folder: Sioul does not yet write them to a WebDAV server as plain files itself. Carried by Sioul's sharing, they are sealed there, and Nextcloud Notes or Obsidian elsewhere cannot open them ([above](#between-your-devices)).
+- **Your notes and papers on a server** are sealed there when you chose to carry them in Sioul's sharing, and Nextcloud Notes or Obsidian elsewhere cannot open them ([above](#between-your-devices)). Notes, papers and letters go as plain files only once Sioul's lists have left your notes folder.
 - **On an Android phone**, Sioul's own files are in its private storage, which other apps cannot open. Your notes go there too unless you keep them in `Documents/Notes` on the phone's shared storage, where other apps can open them: offered once on a new phone, and on the Notes page's ⚙, **Notes in Documents** ([Notes](notes.md#your-notes-folder)). The papers', the letters' and the invoices' folders can be there too (chosen in Papers ▸ ⚙, Letters ▸ ⚙ and Settings ▸ Invoices). The command line (above) is a computer's: a phone has none.
 - **The sealed sharing folder** opens only in Sioul, with your passphrase ([above](#between-your-devices)).
 - **Your rules and mail filters** run only in Sioul; another program keeps their file but does not run them.

@@ -340,7 +340,8 @@ pub(crate) fn outline_of(vault: &Vault, folder: &str, text: &str, title_line: us
     notes::outline(&vault.with_links(folder, text)).into_iter().map(|h| OutlineRow { drawn: h.line != title_line, level: h.level, text: h.text, line: h.line, block: None }).collect()
 }
 
-/// A text note as the page reads it: its blocks (`compose::markdown_blocks`)
+/// A text note as the page reads it: its blocks (`compose::note_blocks`, its
+/// checklist's boxes links that tick them, `sioul-check:<line in the file>`)
 /// and its outline, each drawn heading with its block. Its front matter is not
 /// shown, nor a first heading saying its title (shown above the text); its
 /// `[[links]]` are made links (`Vault::with_links`).
@@ -353,7 +354,9 @@ pub(crate) fn shown(vault: &Vault, note: &Note, text: &str) -> (Vec<Block>, Vec<
         body_lines.remove(0);
         title_line = body_start + blank + 1;
     }
-    let blocks = sioul_core::compose::markdown_blocks(&vault.with_links(note.folder(), &body_lines.join("\n")));
+    // Its checklist's boxes ticked while it is read, each by its line in the file (`compose::note_blocks`).
+    let boxes = sioul_core::compose::NoteBoxes::of(text, body_start + blank + usize::from(title_line > 0));
+    let blocks = sioul_core::compose::note_blocks(&vault.with_links(note.folder(), &body_lines.join("\n")), &boxes);
     let mut outline = outline_of(vault, note.folder(), text, title_line);
     place_headings(&mut outline, &blocks, body_start + blank + 1 + usize::from(title_line > 0));
     (blocks, outline)

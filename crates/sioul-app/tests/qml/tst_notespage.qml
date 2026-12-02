@@ -11,7 +11,9 @@
 // and the long title is cut, not the column. A heading of the outline
 // pressed brings its place to the top of the note, read or being edited;
 // on a phone, 412 points wide, the outline is a fold at the top of the
-// note, closed until opened. On a stand-in for Sioul, its English words.
+// note, closed until opened. A box of its checklist ticks while the note
+// is read, by its line and the stamp shown; refused when the file changed
+// underneath, the note read again. On a stand-in for Sioul, its English words.
 // Run by tools/qml-test.sh.
 
 import QtQuick
@@ -70,17 +72,37 @@ Item {
         // The note: its title's heading, then six parts, each a heading and a long paragraph.
         readonly property var parts: ["Where it stands", "The mock-up", "The pages", "Opening hours", "A menu entry for the children's corner of the library, below the photo of the reading room", "Launch"]
         readonly property string paragraph: "Two layouts were sketched, the calm one with the reading room's photo preferred by everyone at the first meeting. Each stage is invoiced at its end, and the site reads well on a phone, where most visitors look for when the library is open. The words stay short, the photos large, and nothing moves by itself on the page."
-        readonly property string noteText: "# Fernhill Library\n\nFor Iris Calloway and Oskar.\n\n" + mock.parts.map(p => "## " + p + "\n\n" + mock.paragraph + "\n").join("\n") + "\n- [ ] Opening hours right under the photo\n"
+        // Its last line, a box of its checklist: ticked through `tickNote`, which a test answers.
+        property bool ticked: false
+        property string stamp: "1"
+        // What `tickNote` was asked, and the problem it answers with ("" writes).
+        property var ticks: []
+        property string tickProblem: ""
+        readonly property string noteText: "# Fernhill Library\n\nFor Iris Calloway and Oskar.\n\n" + mock.parts.map(p => "## " + p + "\n\n" + mock.paragraph + "\n").join("\n") + "\n- [" + (mock.ticked ? "x" : " ") + "] Opening hours right under the photo\n"
+        // That box's line in the file, from 0, as `compose::note_blocks` names it in its link.
+        readonly property int boxLine: mock.noteText.split("\n").findIndex(l => l.indexOf("Opening hours right") >= 0)
         // The headings as Rust gives them (`notesview::shown`): the first line of each part, from 5 on,
         // each with its block (the title's heading, its paragraph, then a heading and a paragraph a part).
         readonly property var outline: [{ level: 1, text: "Fernhill Library", line: 1, drawn: true, block: 0 }].concat(mock.parts.map((p, i) => ({ level: 2, text: p, line: 5 + 4 * i, drawn: true, block: 2 + 2 * i })))
         // The note's blocks, as `compose::markdown_blocks` cuts it.
         readonly property var blocks: [{ html: "<h1>Fernhill Library</h1>\n", kind: "h1" }, { html: "<p>For Iris Calloway and Oskar.</p>\n", kind: "p" }]
             .concat(...mock.parts.map(p => [{ html: "<h2>" + p + "</h2>\n", kind: "h2" }, { html: "<p>" + mock.paragraph + "</p>\n", kind: "p" }]))
-            .concat([{ html: "<ul>\n<li><input disabled=\"\" type=\"checkbox\"/>\nOpening hours right under the photo</li>\n</ul>\n", kind: "ul" }])
-            .map((b, i) => ({ html: b.html, kind: b.kind, picture: false, key: "b" + i }))
+            .concat([{ html: "<ul>\n<li><a href=\"sioul-check:" + mock.boxLine + "\">" + (mock.ticked ? "\u2611" : "\u2610") + "</a>\u00a0Opening hours right under the photo</li>\n</ul>\n", kind: "ul" }])
+            .map((b, i) => ({ html: b.html, kind: b.kind, picture: false, key: "b" + i + (mock.ticked ? "x" : "") }))
         function noteStamp(path) {
-            return path === "Projects/Fernhill Library.md" ? "1" : ""
+            return path === "Projects/Fernhill Library.md" ? mock.stamp : ""
+        }
+        // A box ticked while the note is read (`work::tick_note`): written unless a problem is set,
+        // which stands for the file changed by another app since it was shown.
+        function tickNote(path, line, state, stamp) {
+            mock.ticks = mock.ticks.concat([{ path: path, line: line, state: state, stamp: stamp }])
+            if (mock.tickProblem !== "") {
+                mock.stamp = "3"
+                return JSON.stringify({ problem: mock.tickProblem, stamp: "" })
+            }
+            mock.ticked = !mock.ticked
+            mock.stamp = mock.ticked ? "2" : "1"
+            return JSON.stringify({ problem: "", stamp: mock.stamp })
         }
         function copyText(text) {
             return true
@@ -162,7 +184,7 @@ Item {
                 ],
                 related: [],
                 base: "",
-                stamp: "1"
+                stamp: mock.stamp
             })
         }
         function related(uri) {
@@ -234,6 +256,11 @@ Item {
         }
 
         function cleanup() {
+            mock.ticked = false
+            mock.stamp = "1"
+            mock.ticks = []
+            mock.tickProblem = ""
+            mock.status = ""
             fakeWindow.compact = false
             page.editing = false
             page.dirty = false
@@ -349,6 +376,54 @@ Item {
             editor.insert(editor.length, "\n## Added at the end\n")
             compare(headings(named(page, "outlineSide")).length, 7, "not at each key")
             tryVerify(() => headings(named(page, "outlineSide")).length === 8, 3000, "the heading added, after a pause")
+        }
+
+        // The block that draws the checklist's box, and a click on the box itself.
+        function clickBox() {
+            const list = named(page, "noteReadList")
+            waitForRendering(page)
+            list.positionViewAtEnd()
+            list.forceLayout()
+            wait(50)
+            let block
+            tryVerify(() => {
+                block = all(list.contentItem, "noteBlock", []).find(b => typeof b.getText === "function" && b.visible && /[\u2610\u2611]/.test(b.getText(0, b.length)))
+                return block !== undefined
+            }, 2000, "the box is drawn")
+            const at = block.getText(0, block.length).search(/[\u2610\u2611]/)
+            const box = block.positionToRectangle(at)
+            const next = block.positionToRectangle(at + 1)
+            mouseClick(block, (box.x + next.x) / 2, box.y + box.height / 2)
+        }
+
+        // A box of the checklist, clicked while the note is read: ticked through the
+        // backend, by its line in the file and the note's stamp as read; drawn ticked
+        // after; clicked again, unticked. Never in edit mode.
+        function test_a_box_ticks_while_the_note_is_read() {
+            openAt(1280)
+            verify(!page.editing)
+            clickBox()
+            tryVerify(() => mock.ticks.length === 1, 2000, "the click ticks")
+            compare(mock.ticks[0].path, "Projects/Fernhill Library.md")
+            compare(mock.ticks[0].line, mock.boxLine)
+            compare(mock.ticks[0].state, "toggle")
+            compare(mock.ticks[0].stamp, "1", "the note as it was shown")
+            verify(!page.editing, "still read, not edited")
+            tryVerify(() => page.blocks.some(b => b.html.indexOf("\u2611") >= 0), 2000, "read again, ticked")
+            clickBox()
+            tryVerify(() => mock.ticks.length === 2 && mock.ticks[1].stamp === "2", 2000, "unticked, from the new stamp")
+            tryVerify(() => page.blocks.some(b => b.html.indexOf("\u2610") >= 0))
+        }
+
+        // The file changed by another app since it was shown: nothing written, said, and read again.
+        function test_a_box_on_a_note_changed_underneath_is_refused_calmly() {
+            openAt(1280)
+            mock.tickProblem = "This note changed since it was shown."
+            clickBox()
+            tryVerify(() => mock.ticks.length === 1, 2000)
+            compare(mock.status, "This note changed since it was shown.")
+            compare(page.shownStamp, "3", "the note read again as it is now")
+            verify(page.blocks.some(b => b.html.indexOf("\u2610") >= 0), "still unticked")
         }
 
         // On a phone, the outline is one fold at the top of the note, closed until opened.

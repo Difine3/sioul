@@ -35,7 +35,7 @@ const KEPT: &[&str] = &["http", "https", "mailto", "tel"];
 
 /// A box as HTML, held to its item's first word: a link that ticks the item
 /// on `line` when given.
-fn box_html(mark: Mark, line: Option<usize>) -> String {
+pub(crate) fn box_html(mark: Mark, line: Option<usize>) -> String {
     let glyph = match mark {
         Mark::Open => "\u{2610}",
         Mark::Done => "\u{2611}",
