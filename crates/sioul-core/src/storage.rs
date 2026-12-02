@@ -238,14 +238,27 @@ impl Places {
 }
 
 /// The person's documents folder, as each system names it (XDG's
-/// `user-dirs.dirs` on Linux, the system's own elsewhere); on a phone, the
-/// folder the notes are in when they are on its shared storage, else Sioul's
-/// own storage, as the notes folder's default is.
+/// `user-dirs.dirs` on Linux, the system's own elsewhere); on a phone,
+/// `phone_documents`.
 pub fn documents(notes: Option<&Path>) -> PathBuf {
-    if cfg!(target_os = "android") {
-        return notes.filter(|n| n.starts_with("/storage") || n.starts_with("/sdcard")).and_then(Path::parent).map_or_else(|| crate::config::expand_home("~"), Path::to_path_buf);
+    documents_on(notes, crate::config::Phone::here().as_ref())
+}
+
+/// `documents` on a given system (`config::Phone`; none for a computer).
+pub fn documents_on(notes: Option<&Path>, phone: Option<&crate::config::Phone>) -> PathBuf {
+    if let Some(phone) = phone {
+        return phone_documents(notes, &phone.home, &phone.shared);
     }
     directories::UserDirs::new().and_then(|dirs| dirs.document_dir().map(Path::to_path_buf)).unwrap_or_else(|| crate::config::expand_home("~/Documents"))
+}
+
+/// A phone's documents folder (`documents`): the folder holding the notes
+/// when they are on its shared storage (`shared`, or `/storage`, `/sdcard`
+/// by another of its names), `Documents` for `Documents/Notes`, so that
+/// papers and letters go to `Documents/Papers` and `Documents/Letters`
+/// beside them; else `home`, Sioul's own storage, as the notes are.
+pub fn phone_documents(notes: Option<&Path>, home: &Path, shared: &Path) -> PathBuf {
+    notes.filter(|n| n.starts_with(shared) || n.starts_with("/storage") || n.starts_with("/sdcard")).and_then(Path::parent).map_or_else(|| home.to_path_buf(), Path::to_path_buf)
 }
 
 /// The papers' folder by default: `Papers` in the documents folder.

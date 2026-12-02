@@ -110,8 +110,7 @@ fn write_atomically(path: &Path, text: &str) -> Result<(), String> {
         crate::files::create_dir_all(parent).map_err(fail)?;
     }
     let temporary = path.with_extension("toml.new");
-    crate::files::write(&temporary, text).map_err(fail)?;
-    crate::files::rename(&temporary, path).map_err(fail)
+    crate::files::write_whole(path, &temporary, text).map_err(fail)
 }
 
 /// Adds a session to its month's file, in `dir`, with an id of its own when it has none.

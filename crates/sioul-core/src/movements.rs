@@ -820,9 +820,9 @@ impl Store {
     /// The store of a notes folder; none yet is an empty one (format 0).
     pub fn load(root: &Path) -> Result<Store, String> {
         let path = Store::path(root);
-        match crate::files::read_to_string(&path) {
-            Ok(text) => toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Store::default()),
+        match crate::files::read_list(&path) {
+            Ok(Some(text)) => toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display())),
+            Ok(None) => Ok(Store::default()),
             Err(e) => Err(format!("{}: {e}", path.display())),
         }
     }
@@ -835,9 +835,9 @@ impl Store {
         let path = Store::path(root);
         crate::filelock::with_lock(&path, || {
             let fail = |e: String| format!("{}: {e}", path.display());
-            let text = match crate::files::read_to_string(&path) {
-                Ok(text) => text,
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+            let text = match crate::files::read_list(&path) {
+                Ok(Some(text)) => text,
+                Ok(None) => String::new(),
                 Err(e) => return Err(fail(e.to_string())),
             };
             let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| fail(e.to_string()))?;
@@ -856,8 +856,7 @@ impl Store {
             let written = edit.doc.to_string();
             if written != text {
                 let temporary = path.with_extension("toml.new");
-                crate::files::write(&temporary, written).map_err(|e| fail(e.to_string()))?;
-                crate::files::rename(&temporary, &path).map_err(|e| fail(e.to_string()))?;
+                crate::files::write_whole(&path, &temporary, written).map_err(|e| fail(e.to_string()))?;
                 crate::changes::said(crate::changes::Kind::Money);
             }
             Ok(out)

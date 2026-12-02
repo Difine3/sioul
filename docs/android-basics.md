@@ -289,7 +289,7 @@ An app's *private storage* is a folder only that app can read, removed with it: 
 
 - **Java reads the same files**, by the same paths under `getFilesDir()`: `HomeCard` reads `state/sioul/home-card.json`, `Calls` reads `state/sioul/calls/`, `ShareActivity` writes into `data/sioul/handed/`.
 - **Java's own memory** (the alarms given, to give them again after a restart; the shortcuts last given) is in Android's `SharedPreferences`, small key-value files of the app. The alarm at waking keeps its list in *device-protected storage* (`createDeviceProtectedStorageContext`), which can be read before the phone's first unlock; the other files cannot.
-- **The notes folder** is `~/Notes`, so `files/Notes`, unless another is chosen (`case_store` in the configuration).
+- **The notes folder** is `~/Notes`, so `files/Notes`, written down at the first start, unless another is chosen (`case_store`); `Documents/Notes` once chosen with "All files access" ([notes-folder.md](notes-folder.md#on-a-phone)).
 - **The sharing folder** is wherever your sync app keeps it, in the phone's shared storage, read by its path with "All files access"; or a folder Sioul keeps in step itself, in its own storage ([android.md](android.md#what-differs-on-android)).
 - **Passwords** go to Android's KeyStore: a key the KeyStore keeps, and never lets out, encrypts each password into the app's private storage (the `android-keyring` crate, set up by `sioul_sync::android::init` with what `main.cpp` lends: the Java VM and the application's `Context`).
 - **No cloud backup**: `android:allowBackup="false"`, and `res/xml/sioul_data_extraction_rules.xml` for moving to a new phone ([android.md](android.md#how-it-is-made)).

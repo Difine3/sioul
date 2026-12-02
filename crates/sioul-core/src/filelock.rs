@@ -835,7 +835,9 @@ pub fn with_lock<T>(path: &Path, f: impl FnOnce() -> T) -> T {
     // Empty, it says nothing; yours alone all the same, as what it guards is (0600 on Unix).
     #[cfg(unix)]
     std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let file = path.parent().and_then(|parent| std::fs::create_dir_all(parent).ok()).and_then(|()| options.open(lock_path(path)).ok());
+    // Its folder made only when it is one of Sioul's own: a folder the person chose that is missing (a drive
+    // not plugged in) is never made by a lock; `f` then finds it missing and says so (`files::unreachable`).
+    let file = path.parent().filter(|parent| files::exists(parent) || files::inside_sioul(parent)).and_then(|parent| std::fs::create_dir_all(parent).ok()).and_then(|()| options.open(lock_path(path)).ok());
     let locked = file.as_ref().is_some_and(|f| f.lock().is_ok());
     HELD.with(|held| held.borrow_mut().push(lock.clone()));
     let holding = Holding(lock);

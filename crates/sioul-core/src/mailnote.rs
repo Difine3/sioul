@@ -489,8 +489,7 @@ impl Ledger {
         }
         let text = toml::to_string(&Ledger { format: LEDGER_FORMAT, ..self.clone() }).map_err(|e| e.to_string())?;
         let temporary = path.with_extension(format!("toml.{}", std::process::id()));
-        crate::files::write(&temporary, text).map_err(fail)?;
-        crate::files::rename(&temporary, path).map_err(fail)
+        crate::files::write_whole(path, &temporary, text).map_err(fail)
     }
 
     /// Whether a message was dealt with already: told, or waiting.

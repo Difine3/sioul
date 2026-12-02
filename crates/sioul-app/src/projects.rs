@@ -22,8 +22,19 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 pub(crate) fn store() -> Result<ProjectStore, String> {
-    let root = load_config().records_root().ok_or_else(|| tr().text("error-no-store", None))?;
+    let root = reachable_root()?;
     ProjectStore::load(&root)
+}
+
+/// Where Sioul's lists are, when it is there: a folder chosen that is missing
+/// now (a drive not plugged in) is said, never read as "no project" nor made
+/// by a write (docs/notes-folder.md, "A blank profile").
+pub(crate) fn reachable_root() -> Result<PathBuf, String> {
+    let root = load_config().records_root().ok_or_else(|| tr().text("error-no-store", None))?;
+    if !crate::files::exists(&root) && !crate::files::inside_sioul(&root) {
+        return Err(crate::backend::say("folder-unreachable", &[("path", root.display().to_string())]));
+    }
+    Ok(root)
 }
 
 /// Every session with its project and title.
@@ -175,7 +186,7 @@ pub(crate) fn remove(qt: &QtThread, shared: &Arc<Shared>, id: &str) -> String {
 /// A budget made (`id` empty) or changed; returns {"id"} or {"error"}.
 pub(crate) fn save_budget(qt: &QtThread, shared: &Arc<Shared>, id: &str, edit: &str) -> String {
     let result = serde_json::from_str::<budget::BudgetEdit>(edit).map_err(|e| e.to_string()).and_then(|edit| {
-        let root = load_config().records_root().ok_or_else(|| tr().text("error-no-store", None))?;
+        let root = reachable_root()?;
         budget::save_budget(&root.join(budget::LEDGER), id, &edit)
     });
     crate::backend::show(qt, shared);

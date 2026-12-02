@@ -609,9 +609,14 @@ impl Ledger {
         Ledger::load_file(&root.join(LEDGER))
     }
 
-    /// Reads a budget file anywhere.
+    /// Reads a budget file anywhere. None there yet (a blank profile): no
+    /// budget, never an error; one there that does not read is one.
     pub fn load_file(path: &Path) -> Result<Ledger, String> {
-        let text = crate::files::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = match crate::files::read_list(path) {
+            Ok(Some(text)) => text,
+            Ok(None) => return Ok(Ledger::default()),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
         toml::from_str(&text).map_err(|e| format!("{}: {e}", path.display()))
     }
 
@@ -1117,11 +1122,21 @@ pub fn person_of(budget: &Budget) -> Option<String> {
     budget.links.iter().find(|l| crate::links::kind_of(l) == crate::links::Kind::Person).map(|l| crate::links::id_of(l))
 }
 
+/// The budget file's text; none there yet (a blank profile's first
+/// movement, its first preset), empty: the write makes it, its folder too.
+/// One there that does not read is an error, never written over.
+fn text_or_none(path: &Path) -> Result<String, String> {
+    match crate::files::read_list(path) {
+        Ok(Some(text)) => Ok(text),
+        Ok(None) => Ok(String::new()),
+        Err(e) => Err(e.to_string()),
+    }
+}
+
 fn write_ledger(path: &Path, doc: &DocumentMut) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("{}: {e}", path.display());
     let temporary = path.with_extension("toml.new");
-    crate::files::write(&temporary, doc.to_string()).map_err(fail)?;
-    crate::files::rename(&temporary, path).map_err(fail)?;
+    crate::files::write_whole(path, &temporary, doc.to_string()).map_err(fail)?;
     // Every view of money reads it again (Budgets, a person's page, the dates asked).
     crate::changes::said(crate::changes::Kind::Money);
     Ok(())
@@ -1141,9 +1156,9 @@ pub fn save_budget(path: &Path, id: &str, edit: &BudgetEdit) -> Result<String, S
             return Err(fail("a target is a number".into()));
         }
         // The first budget makes the file; a file that cannot be read is never written over.
-        let text = match crate::files::read_to_string(path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        let text = match crate::files::read_list(path) {
+            Ok(Some(text)) => text,
+            Ok(None) => String::new(),
             Err(e) => return Err(fail(e.to_string())),
         };
         let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| fail(e.to_string()))?;
@@ -1343,9 +1358,9 @@ pub fn change_line(path: &Path, place: usize, seen: &SeenLine, label: &str, amou
 pub fn lower_planned(path: &Path, link: &str, by: Money) -> Result<Option<(Line, bool)>, String> {
     crate::filelock::with_lock(path, || {
         let fail = |e: String| format!("{}: {e}", path.display());
-        let text = match crate::files::read_to_string(path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        let text = match crate::files::read_list(path) {
+            Ok(Some(text)) => text,
+            Ok(None) => return Ok(None),
             Err(e) => return Err(fail(e.to_string())),
         };
         let ledger: Ledger = toml::from_str(&text).map_err(|e| fail(e.to_string()))?;
@@ -1472,7 +1487,7 @@ pub fn record_line_once(path: &Path, line: &Line, origin: &str) -> Result<(Strin
     // Read, changed and written under the file's lock, which the sharing takes too.
     crate::filelock::with_lock(path, || {
         let fail = |e: String| format!("{}: {e}", path.display());
-        let text = crate::files::read_to_string(path).map_err(|e| fail(e.to_string()))?;
+        let text = text_or_none(path).map_err(fail)?;
         let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| fail(e.to_string()))?;
         let messages: Vec<&str> = line.links.iter().map(|l| l.trim()).filter(|l| is_message_key(l)).collect();
         if !messages.is_empty()
@@ -1549,8 +1564,7 @@ pub fn record_line_once(path: &Path, line: &Line, origin: &str) -> Result<(Strin
         let lines = doc.entry("line").or_insert(Item::ArrayOfTables(ArrayOfTables::new()));
         lines.as_array_of_tables_mut().ok_or_else(|| fail("`line` is not a list of tables".into()))?.push(table);
         let temporary = path.with_extension("toml.new");
-        crate::files::write(&temporary, doc.to_string()).map_err(|e| fail(e.to_string()))?;
-        crate::files::rename(&temporary, path).map_err(|e| fail(e.to_string()))?;
+        crate::files::write_whole(path, &temporary, doc.to_string()).map_err(|e| fail(e.to_string()))?;
         crate::changes::said(crate::changes::Kind::Money);
         Ok((id, true))
     })
@@ -1836,7 +1850,7 @@ pub fn record_preset(path: &Path, preset: &PresetEdit, origin: &str) -> Result<(
         if !preset.amount.is_finite() {
             return Err(fail("an amount is needed".into()));
         }
-        let text = crate::files::read_to_string(path).map_err(|e| fail(e.to_string()))?;
+        let text = text_or_none(path).map_err(fail)?;
         let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| fail(e.to_string()))?;
         let day_value = |text: &str| -> Option<toml_edit::Datetime> {
             let d: Date = text.parse().ok()?;
@@ -1872,8 +1886,7 @@ pub fn record_preset(path: &Path, preset: &PresetEdit, origin: &str) -> Result<(
         let presets = doc.entry("preset").or_insert(Item::ArrayOfTables(ArrayOfTables::new()));
         presets.as_array_of_tables_mut().ok_or_else(|| fail("`preset` is not a list of tables".into()))?.push(table);
         let temporary = path.with_extension("toml.new");
-        crate::files::write(&temporary, doc.to_string()).map_err(|e| fail(e.to_string()))?;
-        crate::files::rename(&temporary, path).map_err(|e| fail(e.to_string()))?;
+        crate::files::write_whole(path, &temporary, doc.to_string()).map_err(|e| fail(e.to_string()))?;
         crate::changes::said(crate::changes::Kind::Money);
         Ok(())
     })
@@ -1950,7 +1963,7 @@ fn day_of(date: Date) -> toml_edit::Datetime {
 fn change_linked<T>(path: &Path, link: &str, change: impl FnOnce(&mut Table) -> T) -> Result<Option<T>, String> {
     crate::filelock::with_lock(path, || {
         let fail = |e: String| format!("{}: {e}", path.display());
-        let text = crate::files::read_to_string(path).map_err(|e| fail(e.to_string()))?;
+        let text = text_or_none(path).map_err(fail)?;
         let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| fail(e.to_string()))?;
         let Some(lines) = doc.get_mut("line").and_then(Item::as_array_of_tables_mut) else { return Ok(None) };
         let Some(line) = lines.iter_mut().find(|t| t.get("links").and_then(Item::as_array).is_some_and(|a| a.iter().any(|v| v.as_str() == Some(link)))) else { return Ok(None) };
@@ -1959,8 +1972,7 @@ fn change_linked<T>(path: &Path, link: &str, change: impl FnOnce(&mut Table) -> 
         let changed = doc.to_string();
         if changed != text {
             let temporary = path.with_extension("toml.new");
-            crate::files::write(&temporary, changed).map_err(|e| fail(e.to_string()))?;
-            crate::files::rename(&temporary, path).map_err(|e| fail(e.to_string()))?;
+            crate::files::write_whole(path, &temporary, changed).map_err(|e| fail(e.to_string()))?;
             crate::changes::said(crate::changes::Kind::Money);
         }
         Ok(Some(out))
@@ -2179,6 +2191,33 @@ mod tests {
         let rent = &ledger.presets[0];
         assert_eq!((rent.amount, rent.day, rent.from), (Money(-65_000), 5, Some(date("2026-11-01"))));
         assert!(std::fs::read_to_string(&path).unwrap().starts_with("# Budgets"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A blank profile's first movement and first recurring one: no budget
+    /// file in its folder is "nothing yet", never "file not found"; each
+    /// writes the file. Its folder missing is said, and never made. A file
+    /// that does not read stays an error.
+    #[test]
+    fn a_first_line_and_preset_on_a_blank_profile_make_the_file() {
+        let dir = std::env::temp_dir().join(format!("sioul-budget-blank-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("Notes").join(LEDGER);
+        // The notes folder chosen and missing: said, never made.
+        assert!(Ledger::load_file(&path).unwrap_err().contains("not reachable"));
+        assert!(record_line_once(&path, &Line { budget: "home".into(), date: date("2026-12-02"), ..Line::default() }, "x").is_err() && !dir.join("Notes").exists());
+        std::fs::create_dir_all(dir.join("Notes")).unwrap();
+        assert!(Ledger::load_file(&path).unwrap().lines.is_empty());
+        let line = Line { budget: "home".into(), date: date("2026-12-02"), amount: Money(-1_250), label: "Bread".into(), ..Line::default() };
+        record_line_once(&path, &line, "Added in Sioul").unwrap();
+        assert_eq!(Ledger::load_file(&path).unwrap().lines.len(), 1);
+        std::fs::remove_file(&path).unwrap();
+        record_preset(&path, &PresetEdit { budget: "home".into(), label: "Rent".into(), amount: -650.0, every: "month".into(), day: 5, ..PresetEdit::default() }, "Added in Sioul").unwrap();
+        assert_eq!(Ledger::load_file(&path).unwrap().presets.len(), 1);
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(change_linked(&path, "sioul:x", |_| ()).unwrap(), None);
+        std::fs::create_dir_all(&path).unwrap();
+        assert!(Ledger::load_file(&path).is_err() && record_line_once(&path, &line, "x").is_err());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

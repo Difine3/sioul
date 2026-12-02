@@ -355,8 +355,8 @@ impl Wallet {
     pub fn load_at(places: &crate::storage::Places) -> Result<Wallet, String> {
         let root = places.records.as_path();
         let path = root.join(MANIFEST);
-        let papers = match crate::files::read_to_string(&path) {
-            Ok(text) => {
+        let papers = match crate::files::read_list(&path) {
+            Ok(Some(text)) => {
                 let mut papers = toml::from_str::<File>(&text).map_err(|e| format!("{}: {e}", path.display()))?.papers;
                 for paper in papers.iter_mut().filter(|p| p.kind == Kind::Other) {
                     let measure = Kind::of(&paper.measure);
@@ -366,7 +366,7 @@ impl Wallet {
                 }
                 papers
             }
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+            Ok(None) => Vec::new(),
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
         Ok(Wallet { root: root.to_path_buf(), docs: places.papers.clone(), papers })
@@ -469,7 +469,7 @@ impl Wallet {
         doc.insert("paper", toml_edit::Item::ArrayOfTables(list));
         let path = self.root.join(MANIFEST);
         let temporary = self.root.join(format!("{MANIFEST}.new"));
-        crate::files::write(&temporary, doc.to_string()).and_then(|()| crate::files::rename(&temporary, &path)).map_err(|e| format!("{}: {e}", path.display()))
+        crate::files::write_whole(&path, &temporary, doc.to_string()).map_err(|e| format!("{}: {e}", path.display()))
     }
 }
 

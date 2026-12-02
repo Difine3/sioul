@@ -656,6 +656,13 @@ pub fn for_view(view: &str, config: &Config, tr: &Translator, lists: &[(String, 
         "notes" => {
             b.group = tr.text("set-files-group", None);
             b.push("case_store", "notes-root", Kind::Folder, SettingValue::Text(config.notes_root.clone().unwrap_or_default()));
+            // On a phone: the notes in the shared Documents folder, which other apps read, once
+            // Android gives its access (the window asks it first); nothing moves either way
+            // (docs/notes-folder.md, "On a phone").
+            if let Some(phone) = crate::config::Phone::here() {
+                let there = config.notes_root_path().is_some_and(|notes| notes == phone.documents_notes());
+                b.push("notes_documents", "notes-documents", Kind::Bool, SettingValue::Bool(there));
+            }
             // The projects' file under its first name: renamed only when you say
             // so (`projects::rename_file`); with both names there, which one is read,
             // where Sioul's lists are (the notes folder until they moved: `Config::records_root`).
@@ -1416,6 +1423,8 @@ pub fn apply(config_path: &Path, config: &Config, key: &str, value: &SettingValu
         }
         // Secrets go to the keyring (the window's to do), never into the configuration.
         "ai_key" | "github_token" => Err(format!("{key}: kept in the system keyring, never in the configuration")),
+        // A phone's notes in Documents: the window's, which asks Android's access first.
+        "notes_documents" | "notes_documents.declined" => Err(format!("{key}: changed from a phone's window")),
         "tasks.kind" => {
             let SettingValue::Rename(change) = value else { return Err(format!("{key}: a change expected")) };
             crate::config::change_kind(config_path, &change.from, &change.to)

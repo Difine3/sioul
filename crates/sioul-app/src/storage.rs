@@ -98,12 +98,60 @@ fn moved_now(papers: &str, letters: &str, carry: bool) -> Result<String, String>
 /// chosen: as it was.
 pub(crate) fn check_notes_folder(folder: &str) -> Result<(), String> {
     let config = load_config();
+    // On a phone, Sioul's lists never go to the shared storage: a notes folder there waits for their move.
+    if let Some(phone) = sioul_core::config::Phone::here()
+        && !config.storage.is_moved()
+        && !folder.trim().is_empty()
+        && phone.is_shared(&crate::backend::local_path(folder.trim()))
+    {
+        return Err(tr().text("notes-documents-lists-first", None));
+    }
     if folder.trim().is_empty() || !config.storage.is_moved() {
         return Ok(());
     }
     let data = sioul_core::config::data_dir();
     let folders = Folders { notes: crate::backend::local_path(folder.trim()), records: data.join(storage::RECORDS), papers: config.papers_folder(), letters: config.letters_folder(), kept: data.join(storage::KEPT), state: sioul_core::config::state_dir() };
     storage::check_folders(&folders).map_err(said)
+}
+
+/// A phone's notes in Documents (docs/notes-folder.md, "On a phone"), for the
+/// Notes page: `offer`, its one card while the offer of a blank phone is
+/// open and the notes are not there yet; `limited`, whether the notes folder
+/// is on the shared storage while Android does not give Sioul "All files
+/// access" (`access`), which hides the notes other apps put there.
+pub(crate) fn notes_documents(access: bool) -> String {
+    let Some(phone) = sioul_core::config::Phone::here() else { return serde_json::json!({ "offer": false, "limited": false }).to_string() };
+    let notes = load_config().notes_root_path();
+    let offer = sioul_core::config::documents_offer(&sioul_core::config::state_dir()) == sioul_core::config::DocumentsOffer::Open && notes.as_deref() != Some(phone.documents_notes().as_path());
+    let limited = !access && notes.is_some_and(|n| phone.is_shared(&n));
+    serde_json::json!({ "offer": offer, "limited": limited }).to_string()
+}
+
+/// Notes ▸ ⚙ "Notes in Documents", or the Notes page's card: on, the notes
+/// to `Documents/Notes` once Android gave its access (`access`), Sioul's
+/// lists staying private; off, back to Sioul's own storage. Nothing moves.
+pub(crate) fn notes_in_documents(on: bool, access: bool) -> Result<(), String> {
+    let Some(phone) = sioul_core::config::Phone::here() else { return Err(tr().text("notes-documents-phone", None)) };
+    let (path, state) = (crate::backend::config_path(), sioul_core::config::state_dir());
+    if !on {
+        return sioul_core::config::notes_to_private(&path, &phone).map(|_| ());
+    }
+    use sioul_core::config::DocumentsRefused as Refused;
+    match sioul_core::config::notes_to_documents(&path, &state, &phone, access) {
+        Ok(_) => Ok(()),
+        Err(Refused::NoAccess) => Err(tr().text("notes-documents-no-access", None)),
+        Err(Refused::ListsInNotes) => Err(tr().text("notes-documents-lists-first", None)),
+        Err(Refused::Other(e)) => Err(e),
+    }
+}
+
+/// The Notes page's card answered no, or Android's access refused: the offer never made again.
+pub(crate) fn notes_documents_declined() -> Result<(), String> {
+    let state = sioul_core::config::state_dir();
+    if sioul_core::config::documents_offer(&state) == sioul_core::config::DocumentsOffer::Open {
+        sioul_core::config::set_documents_offer(&state, sioul_core::config::DocumentsOffer::Declined)?;
+    }
+    Ok(())
 }
 
 /// A move's fault in one sentence, naming what it is about (`storage-<code>`, `$what`).

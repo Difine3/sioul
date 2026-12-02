@@ -185,7 +185,7 @@ fn after_exchange<T>(work: impl FnOnce() -> T) -> T {
 /// carries whole, whatever name the storage goes by.
 fn notes_carried(config: &Config, here: &share::Here) -> Option<PathBuf> {
     let store = config.notes_root_path()?;
-    let carried = if cfg!(target_os = "android") { carried_on_phone(here.notes_said(&store), here.folder_path().is_some_and(|folder| same_top(&on_storage(&store), &on_storage(&folder), Path::new(STORAGE)))) } else { carried(&store, &synced_roots()) };
+    let carried = if cfg!(target_os = "android") { carried_on_phone(here.notes_said(&store), here.folder_path().is_some_and(|folder| same_top(&on_storage(&store), &on_storage(&folder), &storage()))) } else { carried(&store, &synced_roots()) };
     carried.then_some(store)
 }
 
@@ -223,13 +223,19 @@ pub(crate) fn set_notes_carried(carried: bool) -> String {
     problem
 }
 
-/// A phone's shared storage.
+/// A phone's shared storage, the first user's: the tests' and the fallback.
 const STORAGE: &str = "/storage/emulated/0";
 
+/// This phone's shared storage, this user's own (`config::Phone`: a second
+/// Android user's is `/storage/emulated/10`), else the first user's.
+fn storage() -> PathBuf {
+    sioul_core::config::Phone::here().map_or_else(|| PathBuf::from(STORAGE), |phone| phone.shared)
+}
+
 /// A path of a phone's shared storage under its one name: "/sdcard/…",
-/// "/storage/self/primary/…", "/mnt/sdcard/…" are "/storage/emulated/0/…".
+/// "/storage/self/primary/…", "/mnt/sdcard/…" are `/storage/emulated/<user>/…`.
 fn on_storage(path: &Path) -> PathBuf {
-    ["/sdcard", "/storage/self/primary", "/mnt/sdcard", "/mnt/user/0/primary"].iter().find_map(|alias| path.strip_prefix(alias).ok()).map_or_else(|| path.to_path_buf(), |rest| Path::new(STORAGE).join(rest))
+    ["/sdcard", "/storage/self/primary", "/mnt/sdcard", "/mnt/user/0/primary"].iter().find_map(|alias| path.strip_prefix(alias).ok()).map_or_else(|| path.to_path_buf(), |rest| storage().join(rest))
 }
 
 /// Two folders inside one folder at the top of `storage`.
@@ -278,7 +284,7 @@ pub(crate) fn carrier_of(folder: &Path) -> Option<String> {
 /// the same top folder of its storage as the sharing folder).
 fn folder_carried(folder: &Path, here: &share::Here) -> bool {
     if cfg!(target_os = "android") {
-        here.folder_path().is_some_and(|sharing| same_top(&on_storage(folder), &on_storage(&sharing), Path::new(STORAGE)))
+        here.folder_path().is_some_and(|sharing| same_top(&on_storage(folder), &on_storage(&sharing), &storage()))
     } else {
         carried(folder, &synced_roots())
     }

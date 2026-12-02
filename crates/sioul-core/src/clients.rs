@@ -201,9 +201,9 @@ impl Clients {
     /// The profiles of the file alone; none when it is not there.
     pub fn read_file(root: &Path) -> Result<Clients, String> {
         let path = root.join(FILE);
-        match crate::files::read_to_string(&path) {
-            Ok(text) => toml::from_str::<Manifest>(&text).map(|m| Clients { list: m.clients }).map_err(|e| format!("{}: {e}", path.display())),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Clients::default()),
+        match crate::files::read_list(&path) {
+            Ok(Some(text)) => toml::from_str::<Manifest>(&text).map(|m| Clients { list: m.clients }).map_err(|e| format!("{}: {e}", path.display())),
+            Ok(None) => Ok(Clients::default()),
             Err(e) => Err(format!("{}: {e}", path.display())),
         }
     }
@@ -230,9 +230,9 @@ pub fn file_in(root: &Path) -> PathBuf {
 pub fn save(file: &Path, profile: &Profile) -> Result<String, String> {
     crate::filelock::with_lock(file, || {
         let fail = |e: String| format!("{}: {e}", file.display());
-        let text = match crate::files::read_to_string(file) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        let text = match crate::files::read_list(file) {
+            Ok(Some(text)) => text,
+            Ok(None) => String::new(),
             Err(e) => return Err(fail(e.to_string())),
         };
         let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| fail(e.to_string()))?;
@@ -261,8 +261,7 @@ pub fn save(file: &Path, profile: &Profile) -> Result<String, String> {
             None => list.push(table),
         }
         let temporary = file.with_extension("toml.new");
-        crate::files::write(&temporary, doc.to_string()).map_err(|e| fail(e.to_string()))?;
-        crate::files::rename(&temporary, file).map_err(|e| fail(e.to_string()))?;
+        crate::files::write_whole(file, &temporary, doc.to_string()).map_err(|e| fail(e.to_string()))?;
         crate::changes::said(crate::changes::Kind::Invoices);
         Ok(profile.id)
     })
@@ -338,8 +337,7 @@ pub fn change(file: &Path, id: &str, change: &ProfileChange) -> Result<String, S
         // What it now says must read back as a profile, else nothing is written.
         toml::from_str::<Manifest>(&doc.to_string()).map_err(|e| fail(e.to_string()))?;
         let temporary = file.with_extension("toml.new");
-        crate::files::write(&temporary, doc.to_string()).map_err(|e| fail(e.to_string()))?;
-        crate::files::rename(&temporary, file).map_err(|e| fail(e.to_string()))?;
+        crate::files::write_whole(file, &temporary, doc.to_string()).map_err(|e| fail(e.to_string()))?;
         crate::changes::said(crate::changes::Kind::Invoices);
         Ok(Some(id.to_string()))
     })?;
@@ -491,8 +489,7 @@ pub fn remove(file: &Path, id: &str) -> Result<bool, String> {
         let Some(at) = list.iter().position(|t| t.get("id").and_then(Item::as_str) == Some(id)) else { return Ok(false) };
         list.remove(at);
         let temporary = file.with_extension("toml.new");
-        crate::files::write(&temporary, doc.to_string()).map_err(|e| fail(e.to_string()))?;
-        crate::files::rename(&temporary, file).map_err(|e| fail(e.to_string()))?;
+        crate::files::write_whole(file, &temporary, doc.to_string()).map_err(|e| fail(e.to_string()))?;
         crate::changes::said(crate::changes::Kind::Invoices);
         Ok(true)
     })

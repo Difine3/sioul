@@ -40,8 +40,58 @@ Item {
     readonly property string showing: page.shown.show || "folder"
     readonly property string typed: page.shown.type || "all"
     readonly property bool searching: (page.shown.query || "") !== ""
-    // The folder read and holding no note of any type, its path known: said under the list.
-    readonly property bool folderEmpty: page.notesText !== "" && !page.shown.missing && !page.searching && page.typed === "all" && page.shown.notes.length === 0 && page.shown.recent.length === 0 && (page.shown.groups || []).length === 0 && (folderNeeded.folder.path || "") !== ""
+    // A phone's notes in Documents (docs/notes-folder.md, "On a phone"): `offer`, the one
+    // card of a blank phone until answered; `limited`, the notes folder on the shared
+    // storage while Android no longer gives Sioul access to all files. Read again when
+    // the page shows and when Sioul comes back from Android's settings.
+    property var documents: ({ offer: false, limited: false })
+    // Android's switch for "All files access" opened from the card: its answer read on return.
+    property bool askingDocuments: false
+    // The card's or the switch's sentence when it could not be done.
+    property string documentsProblem: ""
+    // The folder read and holding no note of any type, its path known: said under the list
+    // (never while Android hides the notes other apps put there: `limited` says that instead).
+    readonly property bool folderEmpty: page.notesText !== "" && !page.shown.missing && !page.searching && page.typed === "all" && page.shown.notes.length === 0 && page.shown.recent.length === 0 && (page.shown.groups || []).length === 0 && (folderNeeded.folder.path || "") !== "" && !page.documents.limited
+
+    function readDocuments() {
+        page.documents = typeof page.sioul.notesDocuments === "function" ? JSON.parse(page.sioul.notesDocuments()) : ({ offer: false, limited: false })
+    }
+
+    // The card's yes: with Android's access, the notes to Documents/Notes; else Android asked first.
+    function keepInDocuments() {
+        page.documentsProblem = ""
+        if (page.sioul.filesAccess()) {
+            page.documentsProblem = page.sioul.setSetting("notes_documents", "true")
+            page.readDocuments()
+        } else {
+            page.askingDocuments = true
+            page.sioul.askFilesAccess()
+        }
+    }
+
+    // The card's no, or Android's access refused: never offered again (Notes ▸ ⚙ keeps the choice).
+    function keepInSioul() {
+        page.documentsProblem = page.sioul.setSetting("notes_documents.declined", "true")
+        page.readDocuments()
+    }
+
+    Connections {
+        target: Qt.application
+
+        function onStateChanged() {
+            if (Qt.application.state !== Qt.ApplicationActive)
+                return
+            if (page.askingDocuments) {
+                page.askingDocuments = false
+                if (page.sioul.filesAccess()) {
+                    page.documentsProblem = page.sioul.setSetting("notes_documents", "true")
+                } else {
+                    page.keepInSioul()
+                }
+            }
+            page.readDocuments()
+        }
+    }
 
     function takeShown() {
         if (page.visible)
@@ -56,7 +106,10 @@ Item {
         }
     }
     onVisibleChanged: page.takeShown()
-    Component.onCompleted: page.takeShown()
+    Component.onCompleted: {
+        page.takeShown()
+        page.readDocuments()
+    }
     property string path: ""
     property var note: null
     // The note as read: its blocks, each { html, kind, end, picture, key } (`notesview::blocks_json`),
@@ -612,6 +665,66 @@ Item {
             Layout.minimumWidth: page.window.compact ? 0 : 200
             spacing: 8
 
+            // A blank phone's one offer: its notes in Documents, readable by other apps, once
+            // Android gives Sioul access to all files. Answered once: never shown again.
+            Pane {
+                objectName: "notesDocumentsCard"
+                visible: page.documents.offer === true
+                Layout.fillWidth: true
+                padding: 12
+                background: Rectangle {
+                    radius: 8
+                    color: page.theme.surface
+                    border.color: page.theme.line
+                }
+
+                ColumnLayout {
+                    anchors.left: parent.left
+                    anchors.right: parent.right
+                    spacing: 8
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: page.sioul.text("notes-documents-title")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        font.bold: true
+                    }
+                    Label {
+                        Layout.fillWidth: true
+                        text: page.sioul.text("notes-documents-what")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: page.theme.muted
+                    }
+                    Label {
+                        objectName: "notesDocumentsProblem"
+                        visible: page.documentsProblem !== ""
+                        Layout.fillWidth: true
+                        text: page.documentsProblem
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: page.theme.warm
+                    }
+                    Flow {
+                        Layout.fillWidth: true
+                        spacing: 8
+
+                        Button {
+                            objectName: "notesDocumentsYes"
+                            text: page.sioul.text("notes-documents-yes")
+                            onClicked: page.keepInDocuments()
+                        }
+                        Button {
+                            objectName: "notesDocumentsNo"
+                            flat: true
+                            text: page.sioul.text("notes-documents-no")
+                            onClicked: page.keepInSioul()
+                        }
+                    }
+                }
+            }
+
             // The search on a line of its own: beside an open note the column is
             // narrow, and the buttons left it no width. The names answer as you
             // type; the texts after a pause (`textPause`).
@@ -866,7 +979,8 @@ Item {
                             { name: "noteNamesOnly", shown: page.searching && page.shown.namesOnly, words: page.sioul.text("note-search-names-only") },
                             { name: "noteNoneOfType", shown: !page.searching && page.typed !== "all" && !page.rows.some(r => r.type === "note"), words: page.sioul.text("note-type-none") },
                             { name: "noteReading", shown: page.notesText === "", words: page.sioul.text("note-reading") },
-                            { name: "noteFolderEmpty", shown: page.folderEmpty, words: page.sioul.textWith("note-folder-empty", "path", folderNeeded.folder.path || "") }
+                            { name: "noteFolderEmpty", shown: page.folderEmpty, words: page.sioul.textWith("note-folder-empty", "path", folderNeeded.folder.path || "") },
+                            { name: "noteFolderLimited", shown: page.documents.limited === true, words: page.sioul.textWith("note-folder-limited", "path", folderNeeded.folder.path || "") }
                         ]
 
                         delegate: Label {
@@ -882,6 +996,14 @@ Item {
                             font.pixelSize: 12
                             color: page.theme.muted
                         }
+                    }
+                    // Android's access taken back: one press to ask it again.
+                    Button {
+                        objectName: "noteFolderAllow"
+                        visible: page.documents.limited === true
+                        Layout.leftMargin: 8
+                        text: page.sioul.text("note-folder-allow")
+                        onClicked: page.sioul.askFilesAccess()
                     }
                 }
 

@@ -2759,6 +2759,11 @@ pub mod qobject {
         #[qinvokable]
         fn ask_files_access(self: Pin<&mut Sioul>);
 
+        /// A phone's notes in Documents, for the Notes page: JSON {offer, limited}
+        /// (`storage::notes_documents`); on a computer, both false.
+        #[qinvokable]
+        fn notes_documents(self: &Sioul) -> QString;
+
         /// A line of the budgets' file changed: label, amount, date; found again
         /// by its address and its row as the page showed it (JSON: day, value,
         /// label). Returns what went wrong, else "".
@@ -8013,6 +8018,10 @@ impl qobject::Sioul {
         let _ = self;
     }
 
+    fn notes_documents(&self) -> QString {
+        QString::from(&crate::storage::notes_documents(self.files_access()))
+    }
+
     fn share_now(self: Pin<&mut Self>) {
         crate::share::exchange(&self.qt_thread(), &self.shared());
     }
@@ -9688,7 +9697,15 @@ impl qobject::Sioul {
             None => None,
         };
         let parsed: Result<config::SettingValue, String> = serde_json::from_str(&value.to_string()).map_err(|e| e.to_string());
+        // A phone's notes in Documents: Android's access asked first, the switch turned on again once given.
+        let access = self.files_access();
+        if key == "notes_documents" && matches!(parsed, Ok(config::SettingValue::Bool(true))) && !access {
+            self.as_mut().ask_files_access();
+            return QString::from(&tr().text("notes-documents-no-access", None));
+        }
         let result = parsed.and_then(|v| match (key.as_str(), v) {
+            ("notes_documents", config::SettingValue::Bool(on)) => crate::storage::notes_in_documents(on, access),
+            ("notes_documents.declined", config::SettingValue::Bool(_)) => crate::storage::notes_documents_declined(),
             // The AI's key goes to the keyring, never to the configuration; an empty one is forgotten.
             ("ai_key", config::SettingValue::Text(secret)) => sioul_sync::shield_ai::save_api_key(&secret).map_err(|e| e.sentence(tr(), "Anthropic")),
             ("github_token", config::SettingValue::Text(secret)) => sioul_sync::github::save_token(&secret).map_err(|e| e.sentence(tr(), "GitHub")),
@@ -9748,7 +9765,7 @@ impl qobject::Sioul {
         // The notes folder moved: whether a sync app carries it, so whether notes and papers travel from here.
         // The notes folder chosen (Notes ⚙, or the Notes page that asked for it): what
         // reads it is shown again.
-        if key == "case_store" {
+        if key == "case_store" || key == "notes_documents" {
             crate::devices::parts_now();
             notes_folder_now(&qt, &shared);
             show(&qt, &shared);

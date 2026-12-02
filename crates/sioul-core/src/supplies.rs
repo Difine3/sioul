@@ -283,9 +283,9 @@ impl List {
     /// or is no TOML: a supply that does not read is passed over (`skipped`).
     pub fn load(root: &Path) -> Result<List, String> {
         let path = file_in(root);
-        let text = match crate::files::read_to_string(&path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(List::default()),
+        let text = match crate::files::read_list(&path) {
+            Ok(Some(text)) => text,
+            Ok(None) => return Ok(List::default()),
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
         List::of_text(&text).map_err(|e| format!("{}: {e}", path.display()))
@@ -399,9 +399,9 @@ impl Refused {
 pub fn change(root: &Path, id: &str, change: &Change) -> Result<String, Refused> {
     let file = file_in(root);
     crate::filelock::with_lock(&file, || {
-        let text = match crate::files::read_to_string(&file) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        let text = match crate::files::read_list(&file) {
+            Ok(Some(text)) => text,
+            Ok(None) => String::new(),
             Err(e) => return Err(Refused::new("supplies-unreadable", format!("{}: {e}", file.display()))),
         };
         // A list that does not read is never written over: what it holds would be lost.
@@ -479,14 +479,12 @@ fn put(table: &mut toml_edit::Table, key: &str, item: Item) {
     }
 }
 
-/// A file written beside then renamed over its place: never half a file.
+/// A file written beside then renamed over its place, put on the disk
+/// (`files::write_whole`): never half a file. Its folder must be there (the
+/// movements' one is made by `record` while the lists' folder is).
 fn write_whole(file: &Path, text: &str) -> Result<(), String> {
-    if let Some(dir) = file.parent() {
-        crate::files::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    }
     let temporary = file.with_extension("toml.new");
-    crate::files::write(&temporary, text).map_err(|e| format!("{}: {e}", temporary.display()))?;
-    crate::files::rename(&temporary, file).map_err(|e| format!("{}: {e}", file.display()))
+    crate::files::write_whole(file, &temporary, text).map_err(|e| format!("{}: {e}", file.display()))
 }
 
 // ---------------------------------------------------------------- the movements
@@ -640,10 +638,12 @@ pub fn record(root: &Path, device: &str, lines: &[Move], made: &[Made]) -> Resul
         return Ok(());
     }
     let file = moves_dir(root).join(device_file(device));
+    // The movements' folder made while the lists' folder is there; that folder missing is said, never made.
+    crate::files::create_below(root, &moves_dir(root)).map_err(|e| format!("{}: {e}", file.display()))?;
     crate::filelock::with_lock(&file, || {
-        let text = match crate::files::read_to_string(&file) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::new(),
+        let text = match crate::files::read_list_in(&file, root) {
+            Ok(Some(text)) => text,
+            Ok(None) => String::new(),
             Err(e) => return Err(format!("{}: {e}", file.display())),
         };
         let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| format!("{}: {e}", file.display()))?;

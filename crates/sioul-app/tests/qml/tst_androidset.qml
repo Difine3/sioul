@@ -108,14 +108,27 @@ Item {
         function memoUrl() {
             return ""
         }
-        function filesAccess() {
-            return true
+        // A phone's notes in Documents (`storage::notes_documents`), Android's access, and what was asked.
+        property var documents: ({ offer: false, limited: false })
+        property bool access: true
+        property int asked: 0
+        property var set: []
+        function notesDocuments() {
+            return JSON.stringify(mock.documents)
         }
-        function askFilesAccess() {}
+        function filesAccess() {
+            return mock.access
+        }
+        function askFilesAccess() {
+            mock.asked += 1
+        }
         function foldersIn(path) {
             return JSON.stringify({ path: path, parent: "", folders: [], readable: true })
         }
         function setSetting(key, value) {
+            mock.set = mock.set.concat([key + "=" + value])
+            if (key === "notes_documents" || key === "notes_documents.declined")
+                mock.documents = { offer: false, limited: false }
             return ""
         }
         function changeSetting(key, shown, value) {
@@ -200,6 +213,10 @@ Item {
             room.width = 412
             mock.notesFolder = JSON.stringify({ state: "ready", path: "/storage/emulated/0/Documents" })
             mock.notes = ""
+            mock.documents = { offer: false, limited: false }
+            mock.access = true
+            mock.asked = 0
+            mock.set = []
         }
         // The page let go once what it put off to later has run.
         function unload() {
@@ -255,6 +272,47 @@ Item {
             verify(shows("noteSearch") && shows("notesSettings"))
             tryVerify(() => shows("noteFolderEmpty"), 2000)
             compare(named(page, "noteFolderEmpty").text, "note-folder-empty /storage/emulated/0/Documents")
+        }
+
+        // A blank phone's one offer (docs/notes-folder.md, "On a phone"): its card on the
+        // page; "Keep them in Sioul" answers it for good; "Keep them in Documents" with
+        // Android's access moves the notes there, without it asks Android first.
+        function test_the_documents_offer_is_one_card_answered_once() {
+            mock.documents = { offer: true, limited: false }
+            made(mock.listed([mock.plan]))
+            verify(shows("notesDocumentsCard") && shows("notesDocumentsYes") && shows("notesDocumentsNo"), "the card and its two answers")
+            mouseClick(named(page, "notesDocumentsNo"))
+            compare(mock.set, ["notes_documents.declined=true"])
+            tryVerify(() => !shows("notesDocumentsCard"), 2000, "never shown again")
+            unload()
+            mock.documents = { offer: true, limited: false }
+            mock.set = []
+            made(mock.listed([mock.plan]))
+            mouseClick(named(page, "notesDocumentsYes"))
+            compare(mock.set, ["notes_documents=true"], "with the access: the notes to Documents")
+            tryVerify(() => !shows("notesDocumentsCard"))
+            unload()
+            mock.documents = { offer: true, limited: false }
+            mock.access = false
+            mock.set = []
+            made(mock.listed([mock.plan]))
+            mouseClick(named(page, "notesDocumentsYes"))
+            compare(mock.asked, 1, "without it: Android asked first")
+            compare(mock.set, [], "nothing changed before Android answers")
+            verify(page.askingDocuments)
+        }
+
+        // Android's access taken back while the notes are on the shared storage: said
+        // calmly with what is still listed, with one press to ask again; never "no note".
+        function test_access_taken_back_is_said_never_an_empty_folder() {
+            mock.documents = { offer: false, limited: true }
+            mock.access = false
+            made(mock.listed([]))
+            tryVerify(() => shows("noteFolderLimited"), 2000)
+            verify(!shows("noteFolderEmpty"), "never \"holds no note\"")
+            verify(shows("noteFolderAllow"))
+            mouseClick(named(page, "noteFolderAllow"))
+            compare(mock.asked, 1)
         }
 
         // No folder set, or one that does not read: asked for in the page's place, the ⚙ in the bar.

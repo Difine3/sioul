@@ -50,11 +50,14 @@ pub fn folder() -> PathBuf {
 }
 
 /// Where the window writes an invoice's PDF: the folder of the settings,
-/// else `~/Documents/<default_folder>` ("Invoices", "Factures"); the file
-/// named by its number and its client, with nothing a system refuses in a
-/// name (a prefix such as "F/2026-" makes no folder).
+/// else `<default_folder>` ("Invoices", "Factures") in the documents folder
+/// as the system names it (`storage::documents`: on Windows, where OneDrive
+/// may have moved it; on a phone `Documents` in Sioul's own storage, as before);
+/// the file named by its number and its client, with nothing a system
+/// refuses in a name (a prefix such as "F/2026-" makes no folder).
 pub fn pdf_path(invoice: &Invoice, folder_setting: &str, default_folder: &str) -> PathBuf {
-    let folder = if folder_setting.trim().is_empty() { crate::config::expand_home(&format!("~/Documents/{default_folder}")) } else { crate::config::expand_home(folder_setting.trim()) };
+    let documents = if cfg!(target_os = "android") { crate::config::expand_home("~").join("Documents") } else { crate::storage::documents(None) };
+    let folder = if folder_setting.trim().is_empty() { documents.join(default_folder) } else { crate::config::expand_home(folder_setting.trim()) };
     // An invoice that reveals care is named by its number alone (docs/clients.md, "Billing").
     let client: String = if invoice.health { String::new() } else { invoice.client.first_line().chars().filter(|c| c.is_alphanumeric() || *c == ' ' || *c == '-').collect() };
     let number: String = invoice.number.chars().map(|c| if c.is_alphanumeric() || matches!(c, ' ' | '-' | '_' | '.') { c } else { '-' }).collect();
@@ -447,6 +450,19 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    /// Where a copy goes with no folder chosen: the invoices' folder in the
+    /// documents folder as the system names it (`storage::documents`), never
+    /// a path made of "~/Documents" as text (on Windows OneDrive may have
+    /// moved Documents); a folder chosen: there.
+    #[test]
+    fn an_invoice_s_copy_goes_into_the_system_s_documents_folder() {
+        let invoice = Invoice { number: "2026-001".into(), currency: "EUR".into(), ..Invoice::default() };
+        let path = pdf_path(&invoice, "", "Invoices");
+        assert_eq!(path.parent(), Some(crate::storage::documents(None).join("Invoices").as_path()), "{}", path.display());
+        let chosen = std::env::temp_dir().join("chosen");
+        assert_eq!(pdf_path(&invoice, &chosen.display().to_string(), "Invoices").parent(), Some(chosen.as_path()));
     }
 
     /// A record that no longer reads still holds its number, and is never

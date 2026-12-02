@@ -636,7 +636,11 @@ fn issuing_is_all_or_nothing() {
     let draft = save_draft(&place.invoices(), &from_time(&entries, &project(), fresh("en"), &[], &s, day("2026-10-05")).unwrap()).unwrap();
     let time = place.time();
     let tr = en();
-    let broken = place.root.join("notes").join("missing").join("budget.toml");
+    // A folder of the path is a file: the budget cannot be written there (a missing folder is made since 2 December 2026).
+    let not_a_folder = place.root.join("notes").join("not-a-folder");
+    std::fs::create_dir_all(not_a_folder.parent().unwrap()).unwrap();
+    std::fs::write(&not_a_folder, "a file").unwrap();
+    let broken = not_a_folder.join("budget.toml");
     let failed = issue(&place.invoices(), &draft.draft, &s, day("2026-10-05"), &here(), &Steps { time: Some(&time), ledger: Some((&broken, "work")), clients: None }, &tr);
     assert!(failed.is_err());
     assert!(all_in(&place.invoices()).is_empty(), "no record");

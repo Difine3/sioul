@@ -335,9 +335,11 @@ pub fn new_id(title: &str, taken: &[String]) -> String {
 /// project would go.
 fn read_doc(file: &Path, missing_empty: bool) -> Result<DocumentMut, String> {
     let fail = |e: String| format!("{}: {e}", file.display());
-    let text = match crate::files::read_to_string(file) {
-        Ok(text) => text,
-        Err(e) if missing_empty && e.kind() == std::io::ErrorKind::NotFound => String::new(),
+    // Not there while its folder is: nothing yet; its folder missing, or empty beside an earlier copy: said (`files::read_list`).
+    let text = match crate::files::read_list(file) {
+        Ok(Some(text)) => text,
+        Ok(None) if missing_empty => String::new(),
+        Ok(None) => return Err(fail("no projects' list yet".into())),
         Err(e) => return Err(fail(e.to_string())),
     };
     text.parse().map_err(|e: toml_edit::TomlError| fail(e.to_string()))
@@ -347,8 +349,7 @@ fn read_doc(file: &Path, missing_empty: bool) -> Result<DocumentMut, String> {
 fn write_doc(file: &Path, doc: &DocumentMut) -> Result<(), String> {
     let fail = |e: std::io::Error| format!("{}: {e}", file.display());
     let temporary = file.with_extension("toml.new");
-    crate::files::write(&temporary, doc.to_string()).map_err(fail)?;
-    crate::files::rename(&temporary, file).map_err(fail)?;
+    crate::files::write_whole(file, &temporary, doc.to_string()).map_err(fail)?;
     crate::changes::said(crate::changes::Kind::Projects);
     Ok(())
 }
@@ -673,10 +674,20 @@ pub struct Routing<'a> {
 
 impl ProjectStore {
     /// Reads the projects' file at the root of a notes folder
-    /// (`file_in`: `sioul-projects.toml`, or `sioul-cases.toml`).
+    /// (`file_in`: `sioul-projects.toml`, or `sioul-cases.toml`). No file
+    /// yet in a folder that is there (a blank profile): no projects, never an
+    /// error; the first project made writes it (`save_project`). The folder
+    /// itself missing (a drive not plugged in) is said, never "no projects"
+    /// (`files::read_list`), and never made by a write; a file there that
+    /// does not read, or empty beside an earlier copy, stays an error, so
+    /// that nothing is written over it.
     pub fn load(root: &Path) -> Result<ProjectStore, String> {
         let path = file_in(root);
-        let text = crate::files::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+        let text = match crate::files::read_list(&path) {
+            Ok(Some(text)) => text,
+            Ok(None) => String::new(),
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        };
         let projects = read_projects(&text).map_err(|e| format!("{}: {e}", path.display()))?;
         let mut store = ProjectStore { root: root.to_path_buf(), notes: root.to_path_buf(), projects, ties: Default::default() };
         store.retire_converted(&crate::wiring::store::Rules::load(&crate::wiring::store::path()).unwrap_or_default());
@@ -1398,7 +1409,8 @@ mod tests {
     fn a_new_folder_gets_the_new_names() {
         let dir = scratch("new-file");
         assert_eq!(file_in(&dir), dir.join(FILE));
-        assert!(ProjectStore::load(&dir).is_err());
+        // No file yet: no project, never an error (a report on 0.0.1: "file not found").
+        assert!(ProjectStore::load(&dir).unwrap().projects.is_empty());
         save_project(&file_in(&dir), "", &ProjectEdit { title: "Garden".into(), ..ProjectEdit::default() }).unwrap();
         let text = std::fs::read_to_string(dir.join(FILE)).unwrap();
         assert!(text.contains("[[project]]") && !text.contains("case"), "{text}");
@@ -1413,6 +1425,45 @@ mod tests {
         set_ai(&dir.join(FILE), "b", true).unwrap();
         assert!(ProjectStore::load(&dir).unwrap().get("b").unwrap().ai);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A blank profile, on Windows and on a phone (a report on 0.0.1): the
+    /// notes folder there and empty. The window's "New project" reads the
+    /// list first (`ProjectStore::load`), then writes the first project:
+    /// neither says "file not found". A notes folder that is set and missing
+    /// (a drive not plugged in) is said as one, and "New project" never makes
+    /// it. A file there that does not read, or empty beside an earlier copy
+    /// (a write cut short by the system), stays an error, and is never
+    /// written over.
+    #[test]
+    fn a_first_project_on_a_blank_profile_is_made() {
+        let base = scratch("blank-projects");
+        let root = base.join("empty");
+        std::fs::create_dir_all(&root).unwrap();
+        let store = ProjectStore::load(&root).unwrap();
+        assert!(store.projects.is_empty());
+        let id = save_project(&store.file(), "", &ProjectEdit { title: "Taxes".into(), ..ProjectEdit::default() }).unwrap();
+        assert_eq!(ProjectStore::load(&root).unwrap().get(&id).map(|p| p.title.as_str()), Some("Taxes"));
+        assert!(!root.join("sioul-projects.toml.new").exists(), "nothing half written left");
+        // Set and missing: said, and never made.
+        let unplugged = base.join("unplugged").join("Notes");
+        let said = ProjectStore::load(&unplugged).unwrap_err();
+        assert!(said.contains("not reachable"), "{said}");
+        assert!(save_project(&file_in(&unplugged), "", &ProjectEdit { title: "Lost".into(), ..ProjectEdit::default() }).is_err());
+        assert!(!unplugged.exists() && !base.join("unplugged").exists(), "a chosen folder is never made by a write");
+        // A folder by the list's name: an error.
+        let broken = base.join("broken");
+        std::fs::create_dir_all(broken.join(FILE)).unwrap();
+        assert!(ProjectStore::load(&broken).is_err(), "a list that does not read is an error");
+        // Empty beside an earlier copy: an error, and the copy kept; empty alone: no project.
+        let cut = base.join("cut");
+        std::fs::create_dir_all(&cut).unwrap();
+        std::fs::write(cut.join(FILE), "").unwrap();
+        assert!(ProjectStore::load(&cut).unwrap().projects.is_empty(), "empty, nothing beside: no project");
+        std::fs::write(cut.join("sioul-projects.toml.new"), "[[project]]\nid = \"taxes\"\ntitle = \"Taxes\"\n").unwrap();
+        assert!(ProjectStore::load(&cut).unwrap_err().contains("earlier copy"));
+        assert!(save_project(&cut.join(FILE), "", &ProjectEdit { title: "New".into(), ..ProjectEdit::default() }).is_err(), "never written over");
+        std::fs::remove_dir_all(&base).unwrap();
     }
 
     #[test]

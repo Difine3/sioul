@@ -441,6 +441,8 @@ impl Letters {
 
     /// `try_change`, where this device keeps them (`Config::places`).
     pub fn try_change_at<R>(places: &crate::storage::Places, change: impl FnOnce(&mut Letters) -> Result<R, String>) -> Result<R, String> {
+        // The letters' folder made while the lists' folder is there, so that the lock is taken from the first change.
+        crate::files::create_below(&places.records, &Letters::folder(&places.records)).map_err(|e| e.to_string())?;
         crate::filelock::with_lock(&Letters::folder(&places.records).join(MANIFEST), || {
             let mut letters = Letters::load_at(places)?;
             let out = change(&mut letters)?;
@@ -504,9 +506,9 @@ impl Letters {
         let root = places.records.as_path();
         let docs = places.letters.clone();
         let path = Letters::folder(root).join(MANIFEST);
-        let text = match crate::files::read_to_string(&path) {
-            Ok(text) => text,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Letters { root: root.to_path_buf(), docs, list: Vec::new() }),
+        let text = match crate::files::read_list_in(&path, root) {
+            Ok(Some(text)) => text,
+            Ok(None) => return Ok(Letters { root: root.to_path_buf(), docs, list: Vec::new() }),
             Err(e) => return Err(format!("{}: {e}", path.display())),
         };
         let table: toml::Table = text.parse().map_err(|e: toml::de::Error| format!("{}: {e}", path.display()))?;
@@ -572,7 +574,7 @@ impl Letters {
 
     pub fn save_text(&self, id: &str, text: &str) -> Result<(), String> {
         let folder = Letters::folder(&self.root);
-        crate::files::create_dir_all(&folder).and_then(|()| crate::files::write(folder.join(format!("{id}.txt")), text)).map_err(|e| e.to_string())
+        crate::files::create_below(&self.root, &folder).and_then(|()| crate::files::write(folder.join(format!("{id}.txt")), text)).map_err(|e| e.to_string())
     }
 
     /// Its scan moved out of the inbox into the letters' folder's `<year>/`,
@@ -606,7 +608,7 @@ impl Letters {
 
     fn write(&self) -> Result<(), String> {
         let folder = Letters::folder(&self.root);
-        crate::files::create_dir_all(&folder).map_err(|e| e.to_string())?;
+        crate::files::create_below(&self.root, &folder).map_err(|e| e.to_string())?;
         let mut doc = toml_edit::DocumentMut::new();
         doc.decor_mut().set_prefix("# Paper letters, read from their scans (docs/porch.md). Their texts are beside: <id>.txt.\n\n");
         let date = |d: Date| toml_edit::value(toml_edit::Datetime { date: Some(toml_edit::Date { year: d.year() as u16, month: d.month() as u8, day: d.day() as u8 }), time: None, offset: None });
@@ -645,7 +647,7 @@ impl Letters {
         doc.insert("letter", toml_edit::Item::ArrayOfTables(list));
         let path = folder.join(MANIFEST);
         let temporary = folder.join(format!("{MANIFEST}.new"));
-        crate::files::write(&temporary, doc.to_string()).and_then(|()| crate::files::rename(&temporary, &path)).map_err(|e| format!("{}: {e}", path.display()))
+        crate::files::write_whole(&path, &temporary, doc.to_string()).map_err(|e| format!("{}: {e}", path.display()))
     }
 }
 

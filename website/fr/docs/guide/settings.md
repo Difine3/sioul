@@ -167,7 +167,7 @@ Ce qu’impriment vos factures et comment comptent vos livres, comme votre pays 
 
 Sous ce bloc, deux de plus :
 
-- **Les factures vont dans** : le dossier où va une copie du fichier de chaque facture quand elle est émise ou imprimée à nouveau, `Documents/Factures` dans votre dossier personnel s’il est vide ; le fichier lui-même est gardé à côté de la facture, et voyage avec elle ;
+- **Les factures vont dans** : le dossier où va une copie du fichier de chaque facture quand elle est émise ou imprimée à nouveau, `Factures` dans votre dossier Documents s’il est vide ; le fichier lui-même est gardé à côté de la facture, et voyage avec elle ;
 - **Une heure coûte** : le tarif quand un projet ne fixe pas le sien.
 
 Depuis novembre 2026, une facture est vérifiée avant d’être émise d’après ce que demandent les règles de votre pays : un SIREN qui manque, l’adresse d’un client professionnel (un client sans fiche est facturé comme une entreprise), le pays d’un client quand son adresse le laisse inconnu ou, pour des réglages faits avant, votre forme juridique, la retient, avec une phrase qui dit quoi ajouter. De même pour une ligne qui facture de la TVA alors que votre régime de TVA le jour de l’émission est la franchise, ou aucun, puisqu’une TVA portée sur une facture est due ; une ligne « TVA à un taux » sans son taux ; et un jour de régime de TVA qui ne se lit pas. L’éditeur les montre avant que vous appuyiez sur **Émettre** ([L’éditeur](time.md#the-editor)).

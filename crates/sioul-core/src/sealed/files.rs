@@ -741,6 +741,113 @@ fn dir_exists(store: &Store, folder: &LogicalPath) -> bool {
     store.folders(folder).is_ok_and(|below| below.iter().any(|f| store.list(f).is_ok_and(|files| !files.is_empty())))
 }
 
+/// The folder that holds `path` made, with its parents (`create_dir_all`),
+/// when it is one of Sioul's own (inside its four folders: the records'
+/// folder once the lists moved, a list's subfolder there). A folder the
+/// person chose is never made by a write: one missing (a drive not plugged
+/// in, a network folder not mounted) must stay "not reachable", never be made
+/// again on the wrong disk (docs/notes-folder.md, "A blank profile").
+pub fn create_parent<P: AsRef<Path>>(path: P) -> io::Result<()> {
+    match path.as_ref().parent().filter(|parent| !parent.as_os_str().is_empty()) {
+        Some(parent) if inside_sioul(parent) => create_dir_all(parent),
+        _ => Ok(()),
+    }
+}
+
+/// A list written whole, as Sioul writes its own files, so that neither a
+/// crash of Sioul nor one of the system leaves it half written or empty: in a
+/// store, one sealed write (whole or nothing); else the bytes written to
+/// `temporary` in the same folder and put on the disk (`sync_all`), renamed
+/// over the list, then the folder's entry put on the disk too where the
+/// system allows it (Unix). Its folder is made first only when it is one of
+/// Sioul's own (`create_parent`); a folder the person chose that is missing
+/// is said as one ("not reachable"), never made.
+pub fn write_whole<C: AsRef<[u8]>>(path: &Path, temporary: &Path, contents: C) -> io::Result<()> {
+    create_parent(path)?;
+    if let Some(parent) = path.parent().filter(|p| !p.as_os_str().is_empty())
+        && !is_sealed(path)
+        && !parent.exists()
+    {
+        return Err(unreachable(parent));
+    }
+    match (route(path), route(temporary)) {
+        (Route::Plain(target), Route::Plain(beside)) => plain_write(&[&beside, &target], || {
+            use std::io::Write as _;
+            let mut options = std::fs::OpenOptions::new();
+            options.write(true).create(true).truncate(true);
+            // Sioul's lists are the person's alone, wherever they lie (budgets and bank lines in a notes folder on a shared computer).
+            #[cfg(unix)]
+            std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+            let mut file = options.open(&beside)?;
+            file.write_all(contents.as_ref())?;
+            file.sync_all()?;
+            drop(file);
+            std::fs::rename(&beside, &target)?;
+            #[cfg(unix)]
+            if let Some(folder) = target.parent() {
+                // The rename's entry on the disk too; a folder that cannot be opened so is left to the system.
+                let _ = std::fs::File::open(folder).and_then(|f| f.sync_all());
+            }
+            Ok(())
+        }),
+        // Sealed (or one side so): the store writes whole or not at all.
+        _ => write(path, contents),
+    }
+}
+
+/// `folder`, below the lists' own folder `root` (the letters' `letters/`, the
+/// supplies' movements), made when missing while `root` is there (or is one
+/// of Sioul's own); `root` missing is said (`unreachable`), never made.
+pub fn create_below(root: &Path, folder: &Path) -> io::Result<()> {
+    if inside_sioul(root) || is_sealed(root) || root.exists() {
+        create_dir_all(folder)
+    } else {
+        Err(unreachable(root))
+    }
+}
+
+/// "The folder … is not reachable": a folder the person chose that is not
+/// there now (a drive not plugged in, a network folder not mounted, a folder
+/// moved), said as the kind `NotADirectory` so that no reader takes it for
+/// "nothing yet".
+pub fn unreachable(folder: &Path) -> io::Error {
+    io::Error::new(io::ErrorKind::NotADirectory, format!("The folder {} is not reachable", folder.display()))
+}
+
+/// One of Sioul's lists as text, as its readers want it: `None` when it is
+/// not there yet and its folder is ("nothing yet", a blank profile); an
+/// error when its folder is missing (`unreachable`) unless that folder is one
+/// of Sioul's own, which the first write makes; an error, never an empty
+/// list, when it is there and empty while an earlier copy lies beside it (a
+/// write cut short by the system: `<name>.new`, `<name>.toml.new`,
+/// `<name>.before-rename`), so that nothing is written over what can still
+/// be found. An empty file with nothing beside it is an empty list.
+pub fn read_list(path: &Path) -> io::Result<Option<String>> {
+    read_list_in(path, path.parent().unwrap_or(Path::new("")))
+}
+
+/// `read_list` for a list in a folder below the lists' own (`root`: the
+/// letters' list in `letters/`, a device's supplies movements): that folder
+/// missing is "nothing yet" while `root` is there; `root` missing is said.
+pub fn read_list_in(path: &Path, root: &Path) -> io::Result<Option<String>> {
+    match read_to_string(path) {
+        Ok(text) if text.is_empty() => {
+            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let beside = [format!("{name}.new"), path.with_extension("toml.new").file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(), format!("{name}.before-rename"), "sioul-cases.toml.before-rename".to_string()];
+            match beside.iter().filter(|b| !b.is_empty() && **b != name).map(|b| path.with_file_name(b)).find(|b| metadata(b).is_ok_and(|m| m.is_file() && m.len() > 0)) {
+                Some(copy) => Err(io::Error::new(io::ErrorKind::InvalidData, format!("{} is empty, and an earlier copy is beside it, {}: nothing is written over it", path.display(), copy.display()))),
+                None => Ok(Some(text)),
+            }
+        }
+        Ok(text) => Ok(Some(text)),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => match Some(root).filter(|r| !r.as_os_str().is_empty()) {
+            Some(folder) if !is_sealed(path) && !inside_sioul(folder) && !folder.exists() => Err(unreachable(folder)),
+            _ => Ok(None),
+        },
+        Err(e) => Err(e),
+    }
+}
+
 /// The folder and its parents, as `std::fs::create_dir_all`: in a store, remembered by this process until a file lives there.
 pub fn create_dir_all<P: AsRef<Path>>(path: P) -> io::Result<()> {
     again(path.as_ref(), |routed| match routed {

@@ -542,6 +542,13 @@ pub fn run() -> i32 {
     unsafe { cxx_qt_init_crate_sioul_app() };
     // Mail, keys, drafts and caches are kept in folders that are yours alone.
     sioul_core::config::make_private_dirs();
+    // A phone's notes folder written down once, at its first start: its own storage,
+    // never derived again; a blank phone's lists kept private (docs/notes-folder.md, "On a phone").
+    if let Some(phone) = sioul_core::config::Phone::here()
+        && let Err(e) = sioul_core::config::settle_phone_notes(&backend::config_path(), &sioul_core::config::state_dir(), &phone)
+    {
+        eprintln!("Sioul: the notes folder could not be written down: {e}");
+    }
     // What Sioul keeps on this device, sealed (docs/store.md), opened before
     // any other file is read: at once when the keyring gives its key; else,
     // and for the move of a profile's plain files, by the screen shown before

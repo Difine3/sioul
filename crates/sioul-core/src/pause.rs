@@ -510,10 +510,11 @@ pub fn help(line: &str) -> Help {
     match words.iter().position(|w| is_link(w)) {
         Some(at) => {
             let link = words[at];
-            let open = if let Some(rest) = link.strip_prefix("~/") {
-                format!("file://{}", crate::config::expand_home(&format!("~/{rest}")).display())
+            // A path as an address the system opens (`notes::file_url`: "file:///C:/…" on Windows, never "file://C:\…").
+            let open = if link.starts_with("~/") {
+                crate::notes::file_url(&crate::config::expand_home(link))
             } else if link.starts_with('/') {
-                format!("file://{link}")
+                crate::notes::file_url(std::path::Path::new(link))
             } else {
                 link.to_string()
             };

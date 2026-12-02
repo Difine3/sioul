@@ -1477,6 +1477,8 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         let (vault_dir, state) = (dir.join("vault"), dir.join("state"));
         std::fs::create_dir_all(&vault_dir).unwrap();
+        // Sioul's state folder is there (made at start); a lock's folder outside Sioul's own is never made.
+        std::fs::create_dir_all(&state).unwrap();
         std::fs::write(vault_dir.join("plan.md"), "# Plan\n").unwrap();
         let kept = dir.join("links.toml");
         let loaded = Loaded { vault: Some(Vault::open(&vault_dir)), ..Loaded::default() };

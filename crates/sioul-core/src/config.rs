@@ -1934,10 +1934,18 @@ impl Config {
         history_days(self.history_weeks)
     }
 
-    /// The notes folder, with `~` expanded. On Android, unset: a folder
-    /// of the app's own storage, which no other app, nor any sync, reads.
+    /// The notes folder, with `~` expanded. On a phone, unset: Sioul's own
+    /// folder in its private storage (`Phone::private_notes`), as every
+    /// version has had it; written down at the first start (`settle_phone_notes`).
     pub fn notes_root_path(&self) -> Option<PathBuf> {
-        self.notes_root.as_deref().map(expand_home).or_else(|| cfg!(target_os = "android").then(|| expand_home("~/Notes")))
+        self.notes_root_path_on(Phone::here().as_ref())
+    }
+
+    /// `notes_root_path` on a given system: `phone` for a phone's folders,
+    /// none for a computer (the tests run a phone's choices on a computer).
+    pub fn notes_root_path_on(&self, phone: Option<&Phone>) -> Option<PathBuf> {
+        // Blank is none, as everywhere the setting is read (`notes_folder`).
+        self.notes_root.as_deref().filter(|root| !root.trim().is_empty()).map(expand_home).or_else(|| phone.map(Phone::private_notes))
     }
 
     /// Where Sioul's stores read and write on this device (docs/notes-folder.md,
@@ -1947,15 +1955,20 @@ impl Config {
     /// letters in their own folders (`storage::Places::apart`); none while
     /// the state of the move is lost (`storage::Storage::lost`).
     pub fn places(&self) -> Option<crate::storage::Places> {
+        self.places_on(Phone::here().as_ref())
+    }
+
+    /// `places` on a given system (`notes_root_path_on`).
+    pub fn places_on(&self, phone: Option<&Phone>) -> Option<crate::storage::Places> {
         // Where the lists are is not known now (`Storage::lost`): none read nor written anywhere.
         if self.storage.lost.is_some() {
             return None;
         }
         if self.storage.is_moved() {
-            let notes = self.notes_root_path();
-            return Some(crate::storage::Places::apart(&data_dir().join(crate::storage::RECORDS), notes.as_deref(), &self.papers_folder(), &self.letters_folder()));
+            let notes = self.notes_root_path_on(phone);
+            return Some(crate::storage::Places::apart(&data_dir().join(crate::storage::RECORDS), notes.as_deref(), &self.papers_folder_on(phone), &self.letters_folder_on(phone)));
         }
-        self.notes_root_path().map(|root| crate::storage::Places::under(&root))
+        self.notes_root_path_on(phone).map(|root| crate::storage::Places::under(&root))
     }
 
     /// Where Sioul's own lists are: the notes folder until they moved, then
@@ -1966,12 +1979,22 @@ impl Config {
 
     /// The papers' folder once the lists moved: `papers.folder`, else `Papers` in the documents folder.
     pub fn papers_folder(&self) -> PathBuf {
-        self.papers.folder.as_deref().filter(|f| !f.trim().is_empty()).map_or_else(|| crate::storage::default_papers(self.notes_root_path().as_deref()), expand_home)
+        self.papers_folder_on(Phone::here().as_ref())
+    }
+
+    /// `papers_folder` on a given system.
+    pub fn papers_folder_on(&self, phone: Option<&Phone>) -> PathBuf {
+        self.papers.folder.as_deref().filter(|f| !f.trim().is_empty()).map_or_else(|| crate::storage::documents_on(self.notes_root_path_on(phone).as_deref(), phone).join("Papers"), expand_home)
     }
 
     /// The letters' folder once the lists moved: `letters.folder`, else `Letters` in the documents folder.
     pub fn letters_folder(&self) -> PathBuf {
-        self.letters.folder.as_deref().filter(|f| !f.trim().is_empty()).map_or_else(|| crate::storage::default_letters(self.notes_root_path().as_deref()), expand_home)
+        self.letters_folder_on(Phone::here().as_ref())
+    }
+
+    /// `letters_folder` on a given system.
+    pub fn letters_folder_on(&self, phone: Option<&Phone>) -> PathBuf {
+        self.letters.folder.as_deref().filter(|f| !f.trim().is_empty()).map_or_else(|| crate::storage::documents_on(self.notes_root_path_on(phone).as_deref(), phone).join("Letters"), expand_home)
     }
 
     /// Where scans arrive: `letters.inbox`, else `inbox` in the letters' folder of now.
@@ -2000,16 +2023,24 @@ impl Config {
 
     /// The notes folder as this device finds it (docs/notes-folder.md): one
     /// that reads, one set that does not read (a drive not plugged in, a
-    /// folder moved), or none set (on Android, its `~/Notes` counts as set
-    /// once it reads). The Notes page asks for it when it is not ready,
-    /// rather than show nothing.
+    /// folder moved), or none set (on a phone, its private `Notes` counts as
+    /// set). The Notes page asks for it when it is not ready, rather than
+    /// show nothing.
     pub fn notes_folder(&self) -> NotesFolder {
+        self.notes_folder_on(Phone::here().as_ref())
+    }
+
+    /// `notes_folder` on a given system. Only Sioul's own default folders
+    /// (`Phone::is_own_default`) are made here when missing; a folder the
+    /// person chose that is missing is said, never made.
+    pub fn notes_folder_on(&self, phone: Option<&Phone>) -> NotesFolder {
         let reads = |path: &Path| crate::files::read_dir(path).is_ok();
+        let own = |path: &Path| phone.is_some_and(|phone| phone.is_own_default(path)) && crate::files::create_dir_all(path).is_ok() && reads(path);
         match self.notes_root.as_deref().filter(|root| !root.trim().is_empty()) {
-            Some(root) if reads(&expand_home(root)) => NotesFolder::Ready(root.to_string()),
+            Some(root) if reads(&expand_home(root)) || own(&expand_home(root)) => NotesFolder::Ready(root.to_string()),
             Some(root) => NotesFolder::Unreadable(root.to_string()),
-            None => match self.notes_root_path() {
-                Some(path) if reads(&path) => NotesFolder::Ready(path.display().to_string()),
+            None => match self.notes_root_path_on(phone) {
+                Some(path) if reads(&path) || own(&path) => NotesFolder::Ready(path.display().to_string()),
                 _ => NotesFolder::Unset,
             },
         }
@@ -3555,6 +3586,192 @@ fn private_dir(dir: &Path) -> std::io::Result<()> {
     }
 }
 
+/// A phone's own folders, as Android gives them to Sioul (docs/notes-folder.md,
+/// "On a phone"): its private storage (`home`, the app's `files/`, which no
+/// other app reads), and the shared storage its `Documents` folder is on.
+/// Said apart from the system so that a computer's tests run a phone's choices.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Phone {
+    pub home: PathBuf,
+    pub shared: PathBuf,
+}
+
+impl Phone {
+    /// This system's folders when it is a phone; none on a computer.
+    pub fn here() -> Option<Phone> {
+        cfg!(target_os = "android").then(|| Phone { home: expand_home("~"), shared: phone_shared_storage() })
+    }
+
+    /// Sioul's own notes folder, in its private storage: `files/Notes`.
+    pub fn private_notes(&self) -> PathBuf {
+        self.home.join("Notes")
+    }
+
+    /// The shared `Documents` folder, which other apps read.
+    pub fn documents(&self) -> PathBuf {
+        self.shared.join("Documents")
+    }
+
+    /// `Documents/Notes`: the notes there once Android gives Sioul "All files
+    /// access" and the person says yes (`notes_to_documents`).
+    pub fn documents_notes(&self) -> PathBuf {
+        self.documents().join("Notes")
+    }
+
+    /// Whether a folder is on the phone's shared storage, by any of its names.
+    pub fn is_shared(&self, folder: &Path) -> bool {
+        folder.starts_with(&self.shared) || folder.starts_with("/storage") || folder.starts_with("/sdcard")
+    }
+
+    /// Sioul's own default notes folders, the only ones Sioul makes when
+    /// missing: the private `Notes`, and `Documents/Notes`.
+    pub fn is_own_default(&self, folder: &Path) -> bool {
+        folder == self.private_notes() || folder == self.documents_notes()
+    }
+}
+
+/// What a phone's Notes page offers once (docs/notes-folder.md, "On a
+/// phone"): on a blank phone, to keep the notes in `Documents/Notes`; open
+/// until answered, then declined (never asked again) or taken. A phone that
+/// was not blank is never offered it there: Notes ▸ ⚙ holds the choice.
+/// This device's own, in its state folder (`DOCUMENTS_OFFER`), never shared.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum DocumentsOffer {
+    #[default]
+    None,
+    Open,
+    Declined,
+    Taken,
+}
+
+/// The offer's file, in the state folder.
+pub const DOCUMENTS_OFFER: &str = "notes-documents.toml";
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct OfferFile {
+    #[serde(default)]
+    offer: DocumentsOffer,
+}
+
+/// The offer as `state` keeps it; none when never written or unreadable.
+pub fn documents_offer(state: &Path) -> DocumentsOffer {
+    crate::files::read_to_string(state.join(DOCUMENTS_OFFER)).ok().and_then(|t| toml::from_str::<OfferFile>(&t).ok()).map(|f| f.offer).unwrap_or_default()
+}
+
+/// The offer written, in `state`.
+pub fn set_documents_offer(state: &Path, offer: DocumentsOffer) -> Result<(), String> {
+    let path = state.join(DOCUMENTS_OFFER);
+    let text = toml::to_string(&OfferFile { offer }).map_err(|e| e.to_string())?;
+    crate::files::create_dir_all(state).map_err(|e| format!("{}: {e}", state.display()))?;
+    crate::filelock::replace(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// What the first start found on a phone (`settle_phone_notes`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Settled {
+    /// A notes folder was written down already: nothing changed.
+    AlreadySet,
+    /// An install from before (a configuration, the private `Notes`, or the
+    /// lists' move already there): its private `Notes` written down, nothing moved.
+    Existing,
+    /// A blank phone: its private `Notes` written down and made, its lists
+    /// kept in its records' folder from the start, and the offer of
+    /// `Documents/Notes` opened on the Notes page.
+    Blank,
+}
+
+/// A phone's notes folder written down once, the first time it is resolved,
+/// never derived again at each read (docs/notes-folder.md, "On a phone"):
+/// Sioul's private `Notes`, by its whole path, on a blank phone as on an
+/// install from before. A blank phone also keeps its lists out of any notes
+/// folder from the start: they are in the data folder's `records/` (private,
+/// sealed with the rest when the store seals the phone), its state saying
+/// the lists' move made with nothing to move (`storage::Storage`), so that a
+/// notes folder moved later to `Documents` never takes the money and client
+/// lists with it. Called at the window's start on a phone.
+pub fn settle_phone_notes(config_path: &Path, state: &Path, phone: &Phone) -> Result<Settled, String> {
+    let config = if config_path.present() { Config::load(config_path)? } else { Config::default() };
+    if config.notes_root.as_deref().is_some_and(|root| !root.trim().is_empty()) {
+        return Ok(Settled::AlreadySet);
+    }
+    let private = phone.private_notes();
+    let existing = config_path.present() || private.present_dir() || state.join(crate::storage::STATE_FILE).present() || state.join(crate::storage::JOURNAL).present();
+    crate::files::create_dir_all(&private).map_err(|e| format!("{}: {e}", private.display()))?;
+    if !existing {
+        let now = jiff::Timestamp::now().as_second();
+        crate::storage::Storage { moved: now, cleaned: now, ..crate::storage::Storage::default() }.write(state)?;
+        set_documents_offer(state, DocumentsOffer::Open)?;
+    }
+    set_value(config_path, "case_store", &SettingValue::Text(private.display().to_string()))?;
+    Ok(if existing { Settled::Existing } else { Settled::Blank })
+}
+
+/// Why the notes could not go to `Documents/Notes` (`notes_to_documents`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum DocumentsRefused {
+    /// Android does not give Sioul "All files access": without it, notes
+    /// other apps put there would be hidden from Sioul.
+    NoAccess,
+    /// Sioul's lists are still in the notes folder: they stay in Sioul's
+    /// private storage, so the lists' move comes first.
+    ListsInNotes,
+    Other(String),
+}
+
+/// The notes folder set to `Documents/Notes` on the phone's shared storage,
+/// with Android's "All files access" given (`access`), Sioul's lists out of
+/// the notes folder (moved), and the papers' and letters' folders written
+/// down first so that they do not follow: on a blank phone that holds no
+/// paper nor letter yet, `Documents/Papers` and `Documents/Letters`;
+/// elsewhere where they are now. Nothing is copied or moved. Returns the
+/// folder.
+pub fn notes_to_documents(config_path: &Path, state: &Path, phone: &Phone, access: bool) -> Result<PathBuf, DocumentsRefused> {
+    if !access {
+        return Err(DocumentsRefused::NoAccess);
+    }
+    let other = DocumentsRefused::Other;
+    let config = if config_path.present() { Config::load(config_path).map_err(other)? } else { Config::default() };
+    if !config.storage.is_moved() {
+        return Err(DocumentsRefused::ListsInNotes);
+    }
+    let blank = documents_offer(state) == DocumentsOffer::Open
+        && config.places_on(Some(phone)).is_some_and(|places| {
+            crate::papers::Wallet::load_at(&places).is_ok_and(|w| w.papers.is_empty()) && crate::letters::Letters::load_at(&places).is_ok_and(|l| l.list.is_empty())
+        });
+    let text = |path: &Path| SettingValue::Text(path.display().to_string());
+    for (key, set, now, documents) in [("papers.folder", &config.papers.folder, config.papers_folder_on(Some(phone)), phone.documents().join("Papers")), ("letters.folder", &config.letters.folder, config.letters_folder_on(Some(phone)), phone.documents().join("Letters"))] {
+        if set.as_deref().is_none_or(|f| f.trim().is_empty()) {
+            set_value(config_path, key, &text(if blank { &documents } else { &now })).map_err(other)?;
+        }
+    }
+    let notes = phone.documents_notes();
+    crate::files::create_dir_all(&notes).map_err(|e| other(format!("{}: {e}", notes.display())))?;
+    set_value(config_path, "case_store", &text(&notes)).map_err(other)?;
+    if documents_offer(state) == DocumentsOffer::Open {
+        set_documents_offer(state, DocumentsOffer::Taken).map_err(other)?;
+    }
+    Ok(notes)
+}
+
+/// The notes folder set back to Sioul's private `Notes` (Notes ▸ ⚙): nothing
+/// copied or moved; the papers' and letters' folders stay as written.
+pub fn notes_to_private(config_path: &Path, phone: &Phone) -> Result<PathBuf, String> {
+    let private = phone.private_notes();
+    crate::files::create_dir_all(&private).map_err(|e| format!("{}: {e}", private.display()))?;
+    set_value(config_path, "case_store", &SettingValue::Text(private.display().to_string()))?;
+    Ok(private)
+}
+
+/// The phone's shared storage, the one its Documents folder is on: what
+/// Android names `EXTERNAL_STORAGE` (`/sdcard`, this user's own), else the
+/// first user's.
+pub fn phone_shared_storage() -> PathBuf {
+    // `/sdcard` is a link: the name the phone's folder chooser gives (`/storage/emulated/<user>`), one name for one folder.
+    let named = std::env::var_os("EXTERNAL_STORAGE").filter(|v| !v.is_empty()).map_or_else(|| PathBuf::from("/storage/emulated/0"), PathBuf::from);
+    crate::files::canonicalize(&named).unwrap_or(named)
+}
+
 /// Where the desktop puts downloads: `XDG_DOWNLOAD_DIR` on Linux, the system's elsewhere.
 pub fn downloads_dir() -> PathBuf {
     #[cfg(any(windows, target_os = "macos"))]
@@ -3584,11 +3801,21 @@ pub enum NotesFolder {
 }
 
 /// Expands a leading `~` to the home folder (`USERPROFILE` on Windows):
-/// "~/Notes", and "~\Notes" as Windows writes it.
+/// "~/Notes", and "~\Notes" as Windows writes it. On Windows each `/` is
+/// read as the system's `\`: a folder chosen in Qt's dialog comes as
+/// "C:/Users/…/Notes", and a file joined to it would read
+/// "C:/Users/…/Notes\sioul-projects.toml", one path in two styles, in every
+/// message that names it.
 pub fn expand_home(path: &str) -> PathBuf {
     // Windows' own first there: a Unix shell's HOME may read "/c/Users/…".
     let (first, second) = if cfg!(windows) { ("USERPROFILE", "HOME") } else { ("HOME", "USERPROFILE") };
     let home = std::env::var_os(first).or_else(|| std::env::var_os(second)).map(PathBuf::from);
+    expand_home_on(path, home, cfg!(windows))
+}
+
+/// `expand_home` for one system (`windows`) and one home, said apart for the tests.
+fn expand_home_on(path: &str, home: Option<PathBuf>, windows: bool) -> PathBuf {
+    let path = if windows { path.replace('/', "\\") } else { path.to_string() };
     match (path.strip_prefix('~'), home) {
         // A rest starting with a separator would replace the home when joined.
         (Some(rest), Some(home)) => home.join(rest.trim_start_matches(['/', '\\'])),
@@ -3602,6 +3829,21 @@ mod tests {
 
     /// The notes folder: none set, set and read, set and not read (a drive not
     /// plugged in); the window reads its state as JSON.
+    /// A folder as Qt's dialog gives it on Windows ("C:/Users/…"), and one
+    /// from the home: one style of path, the system's, whatever file is joined
+    /// to it (a report on 0.0.1 read "…/Documents/Notes\\sioul-projects.toml").
+    /// Elsewhere a `\\` is a name's character, and stays.
+    #[test]
+    fn a_folder_on_windows_reads_with_its_own_separators() {
+        let home = Some(PathBuf::from("C:\\Users\\name"));
+        let windows = |text: &str| expand_home_on(text, home.clone(), true).display().to_string();
+        assert_eq!(windows("C:/Users/name/Documents/Notes"), "C:\\Users\\name\\Documents\\Notes");
+        assert_eq!(windows("//server/share/Notes"), "\\\\server\\share\\Notes");
+        assert!(windows("~/Documents/Notes").ends_with("Documents\\Notes"), "{}", windows("~/Documents/Notes"));
+        assert_eq!(expand_home_on("/home/name/a\\b", None, false), PathBuf::from("/home/name/a\\b"));
+        assert_eq!(expand_home_on("~/Notes", Some(PathBuf::from("/home/name")), false), PathBuf::from("/home/name/Notes"));
+    }
+
     #[test]
     fn the_notes_folder_is_ready_unset_or_unreadable() {
         let dir = std::env::temp_dir().join(format!("sioul-notes-folder-{}", std::process::id()));

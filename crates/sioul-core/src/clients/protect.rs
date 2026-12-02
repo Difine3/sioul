@@ -318,8 +318,11 @@ mod tests {
         let card = std::env::temp_dir().join(format!("sioul-clients-wait-{}.vcf", std::process::id()));
         assert_eq!(crate::clients::extension::after_set_in(&Opening::Wait, &config, "booking", &set, &[("m".into(), card)]), 0, "nothing made while it waits");
         let root = std::env::temp_dir().join(format!("sioul-clients-wait-{}", std::process::id()));
+        // The lists' folder there: a missing one is said, never "no client" (`files::read_list`).
+        std::fs::create_dir_all(&root).unwrap();
         assert!(crate::clients::Clients::load_in(&root, &Opening::Wait).is_err(), "wait, never no client");
         assert!(crate::clients::Clients::load_in(&root, &Opening::NoStore).is_ok_and(|c| c.list.is_empty()));
+        let _ = std::fs::remove_dir_all(&root);
     }
 
     /// At issue, an invoice for a client whose file holds a health mark is
