@@ -44,7 +44,10 @@ fn given() -> &'static Path {
     GIVEN.get_or_init(|| {
         // Never the person's own folders: the runner's, marked as made for tests.
         config::stand_ins_only();
-        PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").expect("stand-ins checked"))
+        let given = PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").expect("stand-ins checked"));
+        // A runner may write `/` after a Windows folder (`…_temp/xdg/config`): one style
+        // from the start, as Windows' own folders are.
+        if cfg!(windows) { PathBuf::from(given.to_string_lossy().replace('/', "\\")) } else { given }
     })
 }
 
