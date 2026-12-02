@@ -21,6 +21,9 @@ import java.util.concurrent.atomic.AtomicBoolean;
  *   the service's process, as marked; not watched: always);
  * - Texts.grew: whether a message was received since the watch last looked
  *   (an inbox's newest id grown), which brings a step soon;
+ * - StepService.kept: the card's new channel (0.1.x made it minimal, never
+ *   on the lock screen) made at low from the old one's minimal, off kept
+ *   off, raised kept raised;
  * - Texts.newestBy: an inbox's newest id asked with the limit in the sort
  *   (Android's own providers pass no QUERY_ARG_LIMIT on), the plain sort
  *   from a provider that refuses it, -1 when neither is taken.
@@ -55,6 +58,11 @@ public final class StepsCheck
         expect("two minutes after a step: now", StepService.unlockedDelay(true, false, 100_000, 100_000 + two), 0L);
         expect("no step yet: now", StepService.unlockedDelay(true, false, 0, 5_000), 0L);
         expect("a clock before the last step: now", StepService.unlockedDelay(true, false, 100_000, 50_000), 0L);
+        // The card's channel moved (review of the branch android): minimal becomes low, the person's own choice stays.
+        expect("minimal becomes low", StepService.kept(android.app.NotificationManager.IMPORTANCE_MIN), android.app.NotificationManager.IMPORTANCE_LOW);
+        expect("low stays low", StepService.kept(android.app.NotificationManager.IMPORTANCE_LOW), android.app.NotificationManager.IMPORTANCE_LOW);
+        expect("turned off stays off", StepService.kept(android.app.NotificationManager.IMPORTANCE_NONE), android.app.NotificationManager.IMPORTANCE_NONE);
+        expect("raised stays raised", StepService.kept(android.app.NotificationManager.IMPORTANCE_DEFAULT), android.app.NotificationManager.IMPORTANCE_DEFAULT);
         // None waiting: the step comes `delay` on.
         expect("a folder's, alone", later(null, "folder", 3_000, 100_000), "folder@103000");
         expect("a message's, alone", later(null, "messages", 20_000, 100_000), "messages@120000");

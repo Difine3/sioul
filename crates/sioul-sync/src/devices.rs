@@ -281,6 +281,29 @@ pub struct Entry {
     /// Sioul reads the entry as before, the field unknown to it passed over.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub circle: u32,
+    /// Whether its Sioul rings an alarm of yours on one device only
+    /// (`crate::ringer`, docs/android.md, "One device rings"): `RINGER` (1)
+    /// from a build that does, 0 from an older one, which rings every waking
+    /// on every phone; a device that says 0 is never the one chosen, and
+    /// rings anyway. An older Sioul reads the entry as before, the field
+    /// unknown to it passed over.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub ringer: u32,
+    /// The days Sioul was opened on it, its window on the screen, as dates
+    /// of its own calendar ("2026-12-02"), the last `ringer::DAYS_KEPT` at
+    /// most, oldest first: the device you use most rings your alarms
+    /// (`crate::ringer::chosen`). Written once a day at most, at the day's
+    /// first opening. Sealed with the rest; an older Sioul passes over it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub days: Vec<String>,
+    /// The alarms of yours it rings because it is the one chosen to ring them
+    /// (`crate::ringer`): their times, Unix seconds, the coming ones only,
+    /// in order. Another device shows an alarm silently only once the
+    /// device it chose says here that it rings it; until then both ring
+    /// (never lost before never doubled). Sealed with the rest; an older
+    /// Sioul passes over it.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub rings: Vec<i64>,
     /// Its last start: Sioul opened; on a phone, Sioul back on the screen, or
     /// one of its reminders handled while it was not.
     #[serde(default)]
@@ -432,6 +455,9 @@ pub const CALLS_LINES: u32 = 1;
 
 /// What a device's entry says once its Sioul knows the circle Your people (`Entry::circle`).
 pub const CIRCLE: u32 = 1;
+
+/// What a device's entry says once its Sioul rings an alarm on one device only (`Entry::ringer`).
+pub const RINGER: u32 = 1;
 
 fn is_zero_i64(n: &i64) -> bool {
     *n == 0

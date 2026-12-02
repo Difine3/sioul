@@ -89,6 +89,7 @@ extern "C" void sioul_steps_in_service();
 extern "C" char *sioul_dnd_apply();
 extern "C" char *sioul_dnd_heard(const char *json);
 extern "C" char *sioul_dnd_toggle();
+extern "C" char *sioul_dnd_through(const char *json);
 // Other apps' notifications (crates/sioul-app/src/appnotes.rs): one decided,
 // and what is held worked out again; JSON, given back to sioul_string_free.
 extern "C" char *sioul_appnotes_decide(const char *json);
@@ -1215,6 +1216,13 @@ extern "C" JNIEXPORT jstring JNICALL Java_com_aurelienpierre_sioul_DndReceiver_n
 extern "C" JNIEXPORT jstring JNICALL Java_com_aurelienpierre_sioul_DndReceiver_nativeToggle(JNIEnv *env, jclass)
 {
     return answered(env, sioul_dnd_toggle());
+}
+
+// "Let everything through" pressed on the persistent notification (StepService's
+// buttons, DndReceiver.java): {on, minutes}; in Sioul's own process, window or not.
+extern "C" JNIEXPORT jstring JNICALL Java_com_aurelienpierre_sioul_DndReceiver_nativeThrough(JNIEnv *env, jclass, jstring json)
+{
+    return answered(env, sioul_dnd_through(utf8(env, json).constData()));
 }
 
 // Other apps' notifications (crates/sioul-app/src/appnotes.rs, AppNotes.java):

@@ -75,6 +75,12 @@ pub const RELEASE_FOLLOWED_MS: i64 = 3600 * 1000;
 /// What a device's Reachable press is asked as among the release stamps
 /// (`Switch::release_stamps`): its id and this, apart from its own release.
 pub const REACHABLE_RELEASE: &str = "#reachable";
+/// The key of a "Let everything through" press's release, beside the device's id.
+pub const THROUGH_RELEASE: &str = "#through";
+/// A "Let everything through" stopped: its end, long past (`Device::through_until`).
+pub const THROUGH_STOPPED: i64 = 1;
+/// "Let everything through" for a while: a quarter of an hour (asked for on 2 December 2026).
+pub const THROUGH_MINUTES: i64 = 15;
 /// The devices gone from the sharing as this device last found them, beside
 /// the sharing's memory (`share/`): ids only, never shared (`gone_devices`).
 pub const GONE_FILE: &str = "gone-devices.json";
@@ -290,6 +296,16 @@ pub struct Device {
     /// under that As usual (review of part 3, F8). An older press has none.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub held_off: i64,
+    /// "Let everything through", pressed on this device (docs/do-not-disturb.md,
+    /// "Let everything through"): the press's stamp (milliseconds, hybrid
+    /// clock); 0 never. Apart from `pressed`: it lays over the state, which
+    /// comes back as it was once it ends. An older Sioul keeps it (`other`
+    /// before, these fields now) and reads nothing of it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub through: i64,
+    /// Its end (milliseconds): 0, until you stop it; `THROUGH_STOPPED`, stopped.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub through_until: i64,
     /// Read so here only, never written: a device gone from the sharing
     /// (`Switch::counted`), whose last press ends what came before it and
     /// holds nothing.
@@ -439,6 +455,10 @@ impl Switch {
         if let Some(p) = self.latest().filter(|p| p.state == State::Reachable && !p.gone) {
             out.push((format!("{}{REACHABLE_RELEASE}", p.from), p.at));
         }
+        // "Let everything through": what was held before it comes at once, once, apart from the rest.
+        if let Some(t) = self.lets_through() {
+            out.push((format!("{}{THROUGH_RELEASE}", t.from), t.at));
+        }
         out.sort();
         out
     }
@@ -454,7 +474,9 @@ impl Switch {
         let (presses, releases) = (now_ms.saturating_add(CLOCK_AHEAD_MS), now_ms.saturating_add(RELEASE_FOLLOWED_MS));
         let pressed = self.device.values().map(|d| d.pressed).filter(|stamp| *stamp <= presses);
         let released = self.device.values().map(|d| d.release).filter(|stamp| *stamp <= releases);
-        let known = pressed.chain(released).max().unwrap_or(0);
+        // "Let everything through" too: a press made after it is stamped after it, whatever the clocks.
+        let through = self.device.values().map(|d| d.through).filter(|stamp| *stamp <= presses);
+        let known = pressed.chain(released).chain(through).max().unwrap_or(0);
         now_ms.max(known.saturating_add(1))
     }
 
@@ -464,6 +486,31 @@ impl Switch {
         let stamp = self.next_stamp(now_ms);
         let own = self.device.entry(here.to_string()).or_default();
         own.release = stamp;
+        own.at = own.at.max(stamp);
+        stamp
+    }
+
+    /// "Let everything through" as the latest of its presses says, any
+    /// device's but one gone from the sharing: none when never pressed or
+    /// stopped. Whether it still lasts is `Lets::lasts`.
+    pub fn lets_through(&self) -> Option<Lets> {
+        let (from, d) = self.device.iter().filter(|(_, d)| d.through > 0 && !d.gone).max_by_key(|(id, d)| (d.through, (*id).clone()))?;
+        (d.through_until != THROUGH_STOPPED).then(|| Lets { at: d.through, until: (d.through_until > 0).then_some(d.through_until), from: from.clone() })
+    }
+
+    /// "Let everything through" pressed here at `now_ms`: for `minutes`
+    /// (none: until you stop it), or stopped (`on` false). Its stamp after
+    /// every press known (a hybrid clock), so that the latest press wins on
+    /// every device. Returns it.
+    pub fn press_through(&mut self, here: &str, on: bool, minutes: Option<i64>, now_ms: i64) -> i64 {
+        let stamp = self.next_stamp(now_ms).max(self.device.values().map(|d| d.through).filter(|t| *t <= now_ms.saturating_add(CLOCK_AHEAD_MS)).max().unwrap_or(0).saturating_add(1));
+        let own = self.device.entry(here.to_string()).or_default();
+        own.through = stamp;
+        own.through_until = match (on, minutes) {
+            (false, _) => THROUGH_STOPPED,
+            (true, Some(minutes)) => now_ms.saturating_add(minutes.max(1).saturating_mul(60_000)),
+            (true, None) => 0,
+        };
         own.at = own.at.max(stamp);
         stamp
     }
@@ -560,6 +607,23 @@ fn write_whole(path: &Path, text: &str) -> Result<(), String> {
     })
 }
 
+/// "Let everything through" (docs/do-not-disturb.md): pressed at `at`
+/// (milliseconds, the pressing device's hybrid clock), until `until`
+/// (milliseconds; none, until you stop it), on the device `from`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Lets {
+    pub at: i64,
+    pub until: Option<i64>,
+    pub from: String,
+}
+
+impl Lets {
+    /// Whether it still lasts at `now_ms` (this device's clock).
+    pub fn lasts(&self, now_ms: i64) -> bool {
+        self.until.is_none_or(|until| now_ms < until)
+    }
+}
+
 // ---------------------------------------------------------------- the reasons
 
 /// What each reason's source says now (Unix seconds).
@@ -584,6 +648,18 @@ pub struct Sources {
     /// The nights as Health keeps them around now, from winding down to
     /// waking (Unix seconds), naps aside: Reachable's latest end (`reachable_end`).
     pub nights: Vec<(i64, i64)>,
+    /// "Let everything through", as the switch says it (`Switch::lets_through`;
+    /// `with_switch`): while it lasts, nothing holds and everything comes.
+    pub through: Option<Lets>,
+}
+
+impl Sources {
+    /// The same, with what the switch says of "Let everything through".
+    #[must_use]
+    pub fn with_switch(mut self, switch: &Switch) -> Sources {
+        self.through = switch.lets_through();
+        self
+    }
 }
 
 /// What the reasons' sources say at `now`, from the pauses' overrides and
@@ -603,7 +679,7 @@ pub fn sources_for(overrides: &crate::quiet::Overrides, blocks: &crate::quiet::B
     let sleep = blocks.at(stamp, &["sleep", "nap"]).map(|k| (k.start, k.end));
     let busy = if settings.focus { crate::busy::holding(stamp) } else { None };
     let nights = blocks.kept.iter().filter(|k| k.kind == "sleep").map(|k| (k.start, k.end)).collect();
-    Sources { paused: overrides.paused_from(), free, sleep, busy, pause_pressed: overrides.paused_since, pause_saw: overrides.pause_saw, nights }
+    Sources { paused: overrides.paused_from(), free, sleep, busy, pause_pressed: overrides.paused_since, pause_saw: overrides.pause_saw, nights, through: None }
 }
 
 /// The same from the files alone, Health's blocks without the day's events:
@@ -652,6 +728,9 @@ impl Switch {
         for d in self.device.values_mut() {
             if d.pressed > bound {
                 d.pressed = 0;
+            }
+            if d.through > bound {
+                d.through = 0;
             }
             let mut calls = crate::calls::part_of(d);
             if calls.pressed > bound {
@@ -710,6 +789,10 @@ pub struct Reach {
     pub from: String,
     /// "Until you turn it off", ending at the latest at `until`.
     pub open: bool,
+    /// "Let everything through" (`Sources::through`): every notification
+    /// comes at once, the automatons' too, Sioul's own quiet off; `until`
+    /// none while it lasts until you stop it.
+    pub all: bool,
 }
 
 impl Now {
@@ -805,12 +888,21 @@ pub fn pressed_off(press: Option<&Press>, since: i64) -> bool {
 /// after a reason began holds that reason off until it ends; the pause first,
 /// then Free time (never with the pause), sleep, busy, the switch.
 pub fn now(settings: &DndSettings, sources: &Sources, press: Option<&Press>, now: i64) -> Now {
+    // "Let everything through", while it lasts, lays over everything: nothing holds, every
+    // notification comes, as under Reachable and more; what held comes back once it ends.
+    // A press of the switch made after it (but a change of the system's own do-not-disturb
+    // heard here) or a pause pressed after it ends it: the newer wish wins.
+    let ended = |t: &Lets| press.is_some_and(|p| p.at > t.at && p.via != VIA_SYSTEM) || sources.pause_pressed.is_some_and(|at| at.saturating_mul(1000) > t.at);
+    if let Some(t) = sources.through.as_ref().filter(|t| t.lasts(now.saturating_mul(1000)) && !ended(t)) {
+        let until = t.until.map(|u| (u + 999) / 1000);
+        return Now { holds: Vec::new(), reachable: Some(Reach { since: t.at / 1000, until, from: t.from.clone(), open: until.is_none(), all: true }) };
+    }
     // Reachable, while it lasts, never past its latest end (F2): never during a pause, and
     // ended by a pause pressed after it, or that knew of it whatever its clock (L2).
     let reachable = press.filter(|p| p.state == State::Reachable && !p.gone).and_then(|p| {
         let end = reachable_end(p.at / 1000, (p.until > 0).then_some(p.until / 1000), &sources.nights);
         let paused_after = sources.pause_pressed.is_some_and(|at| at.saturating_mul(1000) >= p.at) || sources.pause_saw.is_some_and(|saw| saw >= p.at);
-        (now < end && sources.paused.is_none() && !paused_after).then(|| Reach { since: p.at / 1000, until: Some(end), from: p.from.clone(), open: p.open })
+        (now < end && sources.paused.is_none() && !paused_after).then(|| Reach { since: p.at / 1000, until: Some(end), from: p.from.clone(), open: p.open, all: false })
     });
     let pressed_off_after = |since: i64| pressed_off(press, since);
     let mut holds = Vec::new();
@@ -1429,6 +1521,69 @@ mod tests {
         assert!(!now(&settings, &Sources { paused: Some(500), ..Sources::default() }, Some(&usual), 2_000).on());
         // The phone's own do-not-disturb heard on while Reachable: a press of Do not disturb; off: no press.
         assert_eq!((heard(false, true), heard(false, false)), (Some(true), None));
+    }
+
+    /// "Let everything through" (asked for on 2 December 2026): for a quarter
+    /// of an hour, ending by itself, or until stopped; it lays over every
+    /// reason and the switch's own press, which come back as they were; the
+    /// latest press of any device wins; what the phone held comes at once,
+    /// once; an older table keeps its fields.
+    #[test]
+    fn letting_everything_through_lays_over_and_ends_by_itself_or_when_stopped() {
+        let settings = DndSettings { sleep: true, focus: true, pauses: true, ..DndSettings::default() };
+        let dnd = Press { at: 500_000, on: true, until: 0, from: "desk".into(), via: String::new(), state: State::Dnd, open: false, held_off: 0, gone: false };
+        let mut s = switch(&[("desk", Device { pressed: 500_000, on: true, mode: "dnd".into(), ..Device::default() })]);
+        // Pressed on the phone at 1 000 s for a quarter of an hour.
+        let stamp = s.press_through("phone", true, Some(THROUGH_MINUTES), 1_000_000);
+        assert!(stamp > 500_000);
+        let lets = s.lets_through().unwrap();
+        assert_eq!((lets.until, lets.from.as_str()), (Some(1_000_000 + 15 * 60_000), "phone"));
+        let sources = Sources { sleep: Some((900, 9_000)), paused: Some(800), ..Sources::default() }.with_switch(&s);
+        let during = now(&settings, &sources, Some(&dnd), 1_100);
+        assert!(!during.on() && during.holds.is_empty(), "nothing holds: {during:?}");
+        let reach = during.reachable.as_ref().unwrap();
+        assert!(reach.all && reach.until == Some(1_900) && !reach.open, "{reach:?}");
+        // A quarter of an hour on: the pause, sleep and the switch's own press hold again, as they were.
+        let after = now(&settings, &sources, Some(&dnd), 1_900);
+        assert!(after.reachable.is_none() && after.has(Why::Paused) && after.has(Why::Sleep) && after.has(Why::Manual), "{after:?}");
+        // What the phone held before it comes at once, once: its own release key.
+        assert!(s.release_stamps().contains(&(format!("phone{THROUGH_RELEASE}"), stamp)));
+        // Until stopped: it lasts, a day on too; stopped from the computer, a later press: over.
+        s.press_through("phone", true, None, 2_000_000);
+        let open = now(&settings, &Sources::default().with_switch(&s), Some(&dnd), 2_000 + 86_400);
+        assert!(open.reachable.as_ref().is_some_and(|r| r.all && r.until.is_none() && r.open) && !open.on());
+        s.press_through("desk", false, None, 2_500_000);
+        assert_eq!(s.lets_through(), None);
+        assert!(now(&settings, &Sources::default().with_switch(&s), Some(&dnd), 2_600).has(Why::Manual));
+        assert!(!s.release_stamps().iter().any(|(key, _)| key.ends_with(THROUGH_RELEASE)));
+        // A press another device made later wins over a stop it did not see.
+        s.press_through("phone", true, Some(15), 2_600_000);
+        assert_eq!(s.lets_through().map(|l| l.from), Some("phone".to_string()));
+        // A press of the switch made after it ends it (the tile's Do not disturb, As usual, Reachable),
+        // stamped after it even from a clock behind; the system's own change heard does not.
+        let lets = s.lets_through().unwrap();
+        let sources = Sources::default().with_switch(&s);
+        assert!(s.next_stamp(2_590_000) > lets.at, "a press made after it is stamped after it");
+        let later = Press { at: s.next_stamp(2_590_000), from: "desk".into(), ..dnd.clone() };
+        assert!(now(&settings, &sources, Some(&later), 2_610).has(Why::Manual), "Do not disturb pressed after it holds");
+        let usual = Press { on: false, state: State::Usual, ..later.clone() };
+        assert!(!now(&settings, &sources, Some(&usual), 2_610).reachable.is_some_and(|r| r.all), "As usual pressed after it ends it");
+        let heard = Press { via: VIA_SYSTEM.into(), ..later.clone() };
+        assert!(now(&settings, &sources, Some(&heard), 2_610).reachable.is_some_and(|r| r.all), "the system's own change heard does not end it");
+        assert!(now(&settings, &sources, Some(&dnd), 2_610).reachable.is_some_and(|r| r.all), "a press before it does not end it");
+        // A pause pressed after it ends it; one going on when it was pressed does not.
+        let paused_after = Sources { paused: Some(2_605), pause_pressed: Some(2_605), ..sources.clone() };
+        assert!(now(&settings, &paused_after, Some(&dnd), 2_610).has(Why::Paused));
+        let paused_before = Sources { paused: Some(2_500), pause_pressed: Some(2_500), ..sources.clone() };
+        assert!(now(&settings, &paused_before, Some(&dnd), 2_610).reachable.is_some_and(|r| r.all));
+        // A device gone from the sharing lets nothing through.
+        let counted = s.counted("desk", &|id| id != "phone");
+        assert_eq!(counted.lets_through(), None);
+        // An older Sioul (0.1.0 keeps what it does not know beside its table) writes it back unchanged.
+        let text = toml::to_string(&s).unwrap();
+        assert!(text.contains("through = ") && text.contains("through_until = "), "{text}");
+        let back: Switch = toml::from_str(&text).unwrap();
+        assert_eq!(back.lets_through(), s.lets_through());
     }
 
     /// Reachable's lengths (decision 8): half an hour to two hours; until

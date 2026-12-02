@@ -584,8 +584,42 @@ pub(crate) fn note() -> serde_json::Value {
         (true, true) => calls["line"].as_str().unwrap_or_default().to_string(),
         (true, false) => tr().text("steps-note-calls-screened", None),
     };
+    // "Let everything through", said first while it lasts (docs/do-not-disturb.md).
+    let through = through_words(crate::everywhere::reachable().filter(|r| r.all), &sioul_core::zone::now(), tr());
+    let text = match through["line"].as_str().filter(|l| !l.is_empty()) {
+        Some(line) if text.is_empty() => line.to_string(),
+        Some(line) => format!("{line}\n{text}"),
+        None => text,
+    };
     let at = jiff::Timestamp::now().as_millisecond();
-    serde_json::json!({ "at": at, "title": tr().text("dnd-steps-note", None), "text": text, "calls": calls })
+    serde_json::json!({ "at": at, "title": tr().text("dnd-steps-note", None), "text": text, "calls": calls, "through": through })
+}
+
+/// The persistent notification's words for "Let everything through"
+/// (StepService's buttons): {on, line, quarter, open, stop, minutes, public}:
+/// while off, its two buttons, for a quarter of an hour and until you stop
+/// it; while on, what lets through until when, and Stop; `public`, the
+/// words shown on the lock screen, where the buttons are too.
+pub(crate) fn through_words(reach: Option<sioul_core::everywhere::Reach>, now: &jiff::Zoned, tr: &sioul_core::i18n::Translator) -> serde_json::Value {
+    let mut minutes = sioul_core::i18n::args();
+    minutes.set("minutes", sioul_core::everywhere::THROUGH_MINUTES);
+    let line = reach.as_ref().map(|r| match r.until.and_then(|u| jiff::Timestamp::from_second(u).ok()) {
+        Some(until) => {
+            let mut args = sioul_core::i18n::args();
+            args.set("until", until.to_zoned(now.time_zone().clone()).strftime("%H:%M").to_string());
+            tr.text("through-line", Some(&args))
+        }
+        None => tr.text("through-line-open", None),
+    });
+    serde_json::json!({
+        "on": reach.is_some(),
+        "line": line.unwrap_or_default(),
+        "quarter": tr.text("through-quarter", Some(&minutes)),
+        "open": tr.text("through-open", None),
+        "stop": tr.text("through-stop-short", None),
+        "minutes": sioul_core::everywhere::THROUGH_MINUTES,
+        "public": tr.text("through-public", None),
+    })
 }
 
 /// The notification's words told to the background service at once
@@ -824,6 +858,7 @@ fn step(reason: &str) -> serde_json::Value {
         "text": note["text"],
         "channel": words["channel"],
         "calls": calls,
+        "through": note["through"],
         "stop": false,
         // Java asks a step at the unlock only while the faster fetch is on (`StepService.unlockedStep`).
         "code_fetch": config.dnd.code_fetch,
@@ -902,6 +937,30 @@ pub extern "C" fn sioul_dnd_toggle() -> *mut std::ffi::c_char {
     crate::alarms::handed(answer)
 }
 
+/// "Let everything through" pressed on the phone's persistent notification
+/// (StepService's buttons, through DndReceiver, in Sioul's own process):
+/// {on, minutes, at} (minutes 0: until you stop it; `at`, when the receiver
+/// heard it, Unix milliseconds, now when unsaid). Answers the notification's
+/// words now.
+///
+/// # Safety
+/// `json` is null or a zero-terminated text valid for the call.
+// SAFETY: no other symbol of the program has this name.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn sioul_dnd_through(json: *const std::ffi::c_char) -> *mut std::ffi::c_char {
+    // SAFETY: `json` is not null here, and a C string valid for the call, as this function's contract says.
+    let json = if json.is_null() { String::new() } else { unsafe { std::ffi::CStr::from_ptr(json) }.to_string_lossy().to_string() };
+    let answer = std::panic::catch_unwind(|| {
+        let asked: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
+        let minutes = asked["minutes"].as_i64().filter(|m| *m > 0);
+        let pressed = asked["at"].as_i64().filter(|at| *at > 0).unwrap_or_else(|| jiff::Timestamp::now().as_millisecond());
+        crate::everywhere::through_pressed(asked["on"].as_bool().unwrap_or(false), minutes, pressed);
+        note().to_string()
+    })
+    .unwrap_or_default();
+    crate::alarms::handed(answer)
+}
+
 /// A background step's exchange, said when it failed. One that brought a
 /// medicine's change, a mark or a take back from another device has handed
 /// Android the doses' alarms anew already, as every exchange that wrote the
@@ -933,6 +992,36 @@ pub(crate) fn send_now() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The persistent notification's "Let everything through" (asked for on
+    /// 2 December 2026): off, its two buttons; on, what lets through until
+    /// when and Stop; on the lock screen, Sioul's name alone; in the
+    /// language of the person.
+    #[test]
+    fn the_persistent_notification_offers_to_let_everything_through() {
+        let now: jiff::Zoned = "2026-12-02T14:17[Europe/Paris]".parse().unwrap();
+        for lang in ["en", "fr"] {
+            let tr = sioul_core::i18n::Translator::new(lang);
+            let off = through_words(None, &now, &tr);
+            assert_eq!(off["on"], false);
+            assert_eq!(off["line"], "");
+            assert_eq!(off["quarter"], tr.text("through-quarter", None));
+            assert_eq!(off["open"], tr.text("through-open", None));
+            assert_eq!(off["minutes"], 15);
+            assert_eq!(off["public"], "Sioul", "nothing of yours on the lock screen");
+            let until = now.timestamp().as_second() + 15 * 60;
+            let reach = sioul_core::everywhere::Reach { since: now.timestamp().as_second(), until: Some(until), from: "phone".into(), open: false, all: true };
+            let on = through_words(Some(reach.clone()), &now, &tr);
+            let mut args = sioul_core::i18n::args();
+            args.set("until", "14:32");
+            assert_eq!(on["on"], true);
+            assert_eq!(on["line"], tr.text("through-line", Some(&args)));
+            assert!(on["line"].as_str().unwrap().contains("14:32"));
+            assert_eq!(on["stop"], tr.text("through-stop-short", None));
+            let open = through_words(Some(sioul_core::everywhere::Reach { until: None, open: true, ..reach }), &now, &tr);
+            assert_eq!(open["line"], tr.text("through-line-open", None));
+        }
+    }
 
     #[test]
     fn the_rhythm_follows_the_other_devices_and_the_night() {

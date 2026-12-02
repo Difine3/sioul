@@ -16,6 +16,12 @@
 //! rings: the setting travels with the night, and the page says when the
 //! phone will ring. "Try the alarm" rings it ten seconds on, the same way,
 //! handed apart (`trial`): nothing written, the next waking left as it is.
+//!
+//! With Sioul on more than one phone or tablet, one rings each waking and
+//! the others show it silently (`sioul_sync::ringer`, docs/android.md, "One
+//! device rings"): Java is handed the wakings that ring here (`rings`) apart
+//! from those another device rings (`quiet`), and this device's entry says
+//! which it rings as the one chosen (`devices::claim_rings`).
 
 use crate::backend::{say, tr};
 use jiff::Zoned;
@@ -26,6 +32,7 @@ use sioul_core::i18n::Translator;
 use sioul_core::needs::{Days, Needs, WAKINGS_AHEAD_DAYS};
 use std::ffi::{CString, c_char};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(target_os = "android")]
 // SAFETY: declared as android/main.cpp defines them: extern "C", the same types.
@@ -77,8 +84,13 @@ fn words(tr: &Translator) -> serde_json::Value {
         "stop": tr.text("wake-stop", None),
         "later": tr.text("wake-later", Some(&later)),
         "again": tr.text("wake-again", Some(&again)),
+        "quiet_channel": tr.text("wake-quiet-channel", None),
     })
 }
+
+/// Who rings an alarm at a time (Unix seconds) of a day: none, this device;
+/// else the name of the device that rings it while this one shows it silently.
+pub(crate) type Ringer<'a> = &'a dyn Fn(i64, Date) -> Option<String>;
 
 /// What Java is handed: `rings`, the coming alarms (Unix milliseconds, eight
 /// days ahead), the nights' and the naps'; `looks`, when to ask again (each
@@ -87,9 +99,33 @@ fn words(tr: &Translator) -> serde_json::Value {
 /// repeated by Java should Sioul not answer (no nap in it); `zone`, the one
 /// the times were made in; `words`.
 pub(crate) fn coming(needs: &Needs, days: &Days, now: &Zoned, tr: &Translator) -> serde_json::Value {
+    coming_with(needs, days, now, tr, &|_, _| None)
+}
+
+/// `coming`, each waking rung here or shown silently as `ringer` says:
+/// `rings` holds those that ring here, `quiet` those another device rings,
+/// each {at (Unix milliseconds), text} ("Your alarm at 07:00 rings on …"),
+/// which Java shows at its time without a sound. Looks are asked for both:
+/// the choice is made again before each. Never a waking left out of both.
+pub(crate) fn coming_with(needs: &Needs, days: &Days, now: &Zoned, tr: &Translator, ringer: Ringer) -> serde_json::Value {
     let stamp = now.timestamp().as_second();
     let alarms = needs.wakings(now, days, WAKINGS_AHEAD_DAYS);
-    let rings: Vec<i64> = alarms.iter().map(|a| a.at * 1000).collect();
+    let zone = now.time_zone().clone();
+    let mut rings: Vec<i64> = Vec::new();
+    let mut quiet: Vec<serde_json::Value> = Vec::new();
+    for alarm in &alarms {
+        let Ok(at) = jiff::Timestamp::from_second(alarm.at) else { continue };
+        let local = at.to_zoned(zone.clone());
+        match ringer(alarm.at, local.date()) {
+            Some(device) => {
+                let mut args = sioul_core::i18n::args();
+                args.set("time", local.strftime("%H:%M").to_string());
+                args.set("device", device);
+                quiet.push(serde_json::json!({ "at": alarm.at * 1000, "text": tr.text("wake-quiet-text", Some(&args)) }));
+            }
+            None => rings.push(alarm.at * 1000),
+        }
+    }
     let mut looks: Vec<i64> = alarms.iter().flat_map(|a| [a.night_start, a.at - LOOK_BEFORE_MINUTES * 60]).filter(|at| *at > stamp).map(|at| at * 1000).collect();
     looks.sort_unstable();
     looks.dedup();
@@ -97,6 +133,7 @@ pub(crate) fn coming(needs: &Needs, days: &Days, now: &Zoned, tr: &Translator) -
     let week: Vec<&str> = needs.sleep.alarm.iter().map(|on| if *on { usual } else { "" }).collect();
     serde_json::json!({
         "rings": rings,
+        "quiet": quiet,
         "looks": looks,
         "week": week,
         "zone": now.time_zone().iana_name().unwrap_or_default(),
@@ -140,12 +177,81 @@ pub(crate) fn written(outcome: &sioul_sync::share::Outcome) -> bool {
 /// of the window, when the night, a day's change or the mornings ticked are
 /// saved here, after every exchange that brought them from another device
 /// (`written`), and as Sioul is put away. Nothing on a desktop: it never rings.
+/// Asked on the window's thread (a night dragged on the Health page, the
+/// minute's work there), it is made on a thread of its own, one at a time,
+/// once more with what changed when asked again meanwhile: Health and the
+/// devices' entries are read, and this device's entry written, never on the
+/// window's thread (docs/store.md, "Threads"). Asked elsewhere (an exchange,
+/// a receiver holding its broadcast), it is made at once, as before, under
+/// the same lock.
 pub(crate) fn schedule() {
     if !cfg!(target_os = "android") {
         return;
     }
+    if sioul_core::sealed::on_window_thread() {
+        schedule_off_window(schedule_now);
+    } else {
+        schedule_now();
+    }
+}
+
+/// One making of the wakings at a time, wherever it was asked.
+static MAKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+/// Asked from the window's thread since the worker last began a making.
+static AGAIN: AtomicBool = AtomicBool::new(false);
+/// The worker making them for the window's thread runs.
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// `make` on a thread of its own, coalesced: asked again while it runs, it runs once more after.
+fn schedule_off_window(make: fn()) {
+    AGAIN.store(true, Ordering::SeqCst);
+    if RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    std::thread::spawn(move || {
+        loop {
+            while AGAIN.swap(false, Ordering::SeqCst) {
+                // A panic on bad data leaves the next makings free to run.
+                let _ = std::panic::catch_unwind(make);
+            }
+            RUNNING.store(false, Ordering::SeqCst);
+            // Asked between the two lines above: once more, unless another thread took it.
+            if !AGAIN.load(Ordering::SeqCst) || RUNNING.swap(true, Ordering::SeqCst) {
+                break;
+            }
+        }
+    });
+}
+
+/// The wakings made and handed now, on the calling thread.
+fn schedule_now() {
+    let _making = MAKING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     let Some(needs) = read_needs(&Health::default_path()) else { return };
-    hand(coming(&needs, &crate::health::days(), &Zoned::now(), tr()).to_string());
+    hand(decided(&needs, &crate::health::days(), &Zoned::now()).to_string());
+}
+
+/// The wakings as this device hands them, each rung here or shown silently
+/// as the devices' entries say now (`sioul_sync::ringer`), and what this
+/// device rings as the one chosen said in its entry (`devices::claim_rings`).
+/// Sharing off: every waking rings here, as before.
+fn decided(needs: &Needs, days: &Days, now: &Zoned) -> serde_json::Value {
+    let Some((id, entries)) = crate::devices::entries() else { return coming(needs, days, now, tr()) };
+    let mut me = crate::devices::here().own;
+    me.id = id;
+    let stamp = now.timestamp().as_second();
+    let zone = now.time_zone().clone();
+    let alarms: Vec<(i64, Date)> = needs
+        .wakings(now, days, WAKINGS_AHEAD_DAYS)
+        .iter()
+        .filter_map(|a| jiff::Timestamp::from_second(a.at).ok().map(|at| (a.at, at.to_zoned(zone.clone()).date())))
+        .collect();
+    crate::devices::claim_rings(sioul_sync::ringer::claims(&me, &entries, &alarms, stamp));
+    let config = crate::backend::load_config();
+    let ringer = |at: i64, on: Date| match sioul_sync::ringer::verdict(&me, &entries, at, on, stamp) {
+        sioul_sync::ringer::Verdict::Ring => None,
+        sioul_sync::ringer::Verdict::Quiet { id, name } => Some(sioul_core::device_said::name_of(&config, &id).map_or(name, str::to_string)),
+    };
+    coming_with(needs, days, now, tr(), &ringer)
 }
 
 /// Java's question (`WakeAlarms.nativeNext`): at a ring; before one and as
@@ -159,7 +265,7 @@ fn next(zone: &str, fetch: bool) -> String {
     let _ = crate::share::exchange_here(fetch);
     let zone = TimeZone::get(zone).unwrap_or_else(|_| TimeZone::system());
     let Some(needs) = read_needs(&Health::default_path()) else { return unknown() };
-    let json = coming(&needs, &crate::health::days(), &Zoned::now().with_time_zone(zone), tr()).to_string();
+    let json = decided(&needs, &crate::health::days(), &Zoned::now().with_time_zone(zone)).to_string();
     if let Ok(mut given) = GIVEN.lock() {
         *given = json.clone();
     }
@@ -350,6 +456,68 @@ mod tests {
         days.change(jiff::civil::date(2026, 10, 6), "sleep", |b| b.no_alarm = true);
         let rings: Vec<i64> = serde_json::from_value(coming(&needs, &days, &now, &english)["rings"].clone()).unwrap();
         assert_eq!(rings[..3], [at("2026-10-05T07:00[Europe/Paris]"), at("2026-10-06T08:30[Europe/Paris]"), at("2026-10-08T07:00[Europe/Paris]")]);
+    }
+
+    /// Review of the branch android, M1: asked on the window's thread, the
+    /// wakings are made on another thread, never on the window's (the store
+    /// read there): asked three times while one making runs, it runs once
+    /// more, not three times.
+    #[test]
+    fn the_wakings_are_never_made_on_the_window_s_thread() {
+        static ON_WINDOW: AtomicBool = AtomicBool::new(false);
+        static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+        static GO: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        fn make() {
+            let _go = GO.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            ON_WINDOW.fetch_or(sioul_core::sealed::on_window_thread(), Ordering::SeqCst);
+            MADE.fetch_add(1, Ordering::SeqCst);
+        }
+        sioul_core::sealed::mark_window_thread();
+        {
+            let _hold = GO.lock().unwrap();
+            schedule_off_window(make);
+            // Let the worker start its first making and wait on the hold.
+            let started = std::time::Instant::now();
+            while AGAIN.load(Ordering::SeqCst) && started.elapsed() < std::time::Duration::from_secs(30) {
+                std::thread::yield_now();
+            }
+            schedule_off_window(make);
+            schedule_off_window(make);
+        }
+        sioul_core::sealed::unmark_window_thread();
+        let started = std::time::Instant::now();
+        while (RUNNING.load(Ordering::SeqCst) || MADE.load(Ordering::SeqCst) < 2) && started.elapsed() < std::time::Duration::from_secs(30) {
+            std::thread::yield_now();
+        }
+        assert!(!ON_WINDOW.load(Ordering::SeqCst), "made on the window's thread");
+        assert_eq!(MADE.load(Ordering::SeqCst), 2, "the first making, then once more for the two asked meanwhile");
+    }
+
+    /// A waking another device rings (`sioul_sync::ringer`) goes to Java
+    /// apart, as one to show silently with its words, never also as one to
+    /// ring; its looks stay, for the choice is made again before each.
+    #[test]
+    fn a_waking_another_device_rings_is_handed_to_show_silently() {
+        let now: Zoned = "2026-10-04T22:30[Europe/Paris]".parse().unwrap();
+        let needs = ticked([true, true, true, true, true, false, false]);
+        let monday = at("2026-10-05T07:00[Europe/Paris]") / 1000;
+        let ringer = |when: i64, on: Date| (when == monday).then(|| {
+            assert_eq!(on, jiff::civil::date(2026, 10, 5), "the day the waking rings, where the phone is");
+            "Tablet".to_string()
+        });
+        for (lang, said) in [("en", "Your alarm at 07:00 rings on Tablet."), ("fr", "Votre réveil de 07:00 sonne sur Tablet.")] {
+            let handed = coming_with(&needs, &Days::default(), &now, &Translator::new(lang), &ringer);
+            let rings: Vec<i64> = serde_json::from_value(handed["rings"].clone()).unwrap();
+            assert_eq!(rings.len(), 5, "Monday's rings on the other device: {handed}");
+            assert!(!rings.contains(&(monday * 1000)));
+            assert_eq!(handed["quiet"], serde_json::json!([{ "at": monday * 1000, "text": said }]));
+            let looks: Vec<i64> = serde_json::from_value(handed["looks"].clone()).unwrap();
+            assert_eq!(looks[0], at("2026-10-05T06:50[Europe/Paris]"), "asked again before it all the same");
+            assert_eq!(handed["week"], serde_json::json!(["07:00", "07:00", "07:00", "07:00", "07:00", "", ""]), "the usual week, should Sioul not answer: rung, never lost");
+        }
+        // Nobody else rings: every waking rings here, nothing to show silently.
+        let alone = coming(&needs, &Days::default(), &now, &Translator::new("en"));
+        assert_eq!(alone["quiet"], serde_json::json!([]));
     }
 
     /// A nap's alarm goes to Java with the nights', in order, through the

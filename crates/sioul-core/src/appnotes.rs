@@ -980,6 +980,11 @@ pub struct Ask<'a> {
     /// Reachable until then (Unix seconds; part 3 of "What reaches you"):
     /// while it lasts, everyone not blocked comes at once (`attention::Now::reachable`).
     pub reachable: Option<i64>,
+    /// "Let everything through" until then (Unix seconds; `i64::MAX` until
+    /// you stop it; docs/do-not-disturb.md, "Let everything through"): while
+    /// it lasts, every notification comes at once, the automatons' too, but
+    /// what you hold for good (a blocked sender, a conversation set to never).
+    pub through: Option<i64>,
     /// Android silences this notification now (its ranking does not match
     /// the interruption filter: Sioul's mode or yours): a text whose cell says
     /// ◑ comes then, without a sound, and waits otherwise (`attention::Now::silenced`).
@@ -998,7 +1003,12 @@ impl Ask<'_> {
 
     /// Reachable holds now (`reachable`).
     fn reachable_now(&self) -> bool {
-        self.reachable.is_some_and(|until| self.stamp() < until)
+        self.reachable.is_some_and(|until| self.stamp() < until) || self.through_now()
+    }
+
+    /// "Let everything through" holds now (`through`).
+    pub fn through_now(&self) -> bool {
+        self.through.is_some_and(|until| self.stamp() < until)
     }
 
     /// Do-not-disturb's switch or a focus session holding at `at`.
@@ -1442,7 +1452,12 @@ fn conversation_gathered(ask: &Ask) -> Decision {
 /// holds them. The blocked never, whatever their conversation says (blocked
 /// beats Always through, docs/attention.md, Q3).
 pub fn decide(kind: &Kind, who: Option<Who>, listed: bool, choices: &Choices, ask: &Ask) -> Decision {
-    match route(kind, who, listed, choices, ask.attention.has_sources(ask.sources)) {
+    let route = route(kind, who, listed, choices, ask.attention.has_sources(ask.sources));
+    // "Let everything through": at once, but what you hold for good.
+    if ask.through_now() && !matches!(route, Route::Through(_) | Route::ForGood) {
+        return Decision::through(Why::Allowed);
+    }
+    match route {
         Route::Through(why) => Decision::through(why),
         Route::AtOnce => at_once(ask),
         Route::Gathered(Gathering::Conversation) => conversation_gathered(ask),
@@ -1976,6 +1991,10 @@ pub fn again(held: &Held, choices: &Choices, ask: &Ask) -> Decision {
     if who == Some(Who::Blocked) {
         return Decision::held(held.until.max(ask.stamp() + 60), Why::Never);
     }
+    // "Let everything through": at once, but a conversation you set to never.
+    if ask.through_now() && !(!held.conversation.is_empty() && matches!(choices.through(&held.conversation), Through::Never)) {
+        return Decision::through(Why::Allowed);
+    }
     let talk = Talk { via: Channel::read(&held.via).unwrap_or(Channel::Messages), sender: Sender::Unknown, conversation: None, to: String::new(), to_unsaid: false, sms: false };
     // Kept without a who: Sioul could not tell who wrote, judged as a contact (A1); a missed call as before.
     let known = who.unwrap_or_else(|| unidentified_as(talk.via));
@@ -2391,7 +2410,7 @@ mod tests {
     fn ask<'a>(now: &'a Zoned, clock: &'a TestClock, area: Option<Area>, gate: Option<Gate>) -> Ask<'a> {
         static GATHERED: std::sync::OnceLock<Vec<String>> = std::sync::OnceLock::new();
         let gathered = GATHERED.get_or_init(|| vec!["09:00".into(), "13:00".into(), "18:00".into()]);
-        Ask { reachable: None, silenced: false, now, clock, attention: usual(), gathered, area, gate, slot_at: &never_slot, nothing: false, also: &[], sources: &[], circle: false }
+        Ask { reachable: None, through: None, silenced: false, now, clock, attention: usual(), gathered, area, gate, slot_at: &never_slot, nothing: false, also: &[], sources: &[], circle: false }
     }
 
     fn posted(json: &str) -> Posted {
@@ -3008,7 +3027,7 @@ mod tests {
         let late = vec!["06:30".to_string(), "13:00".into(), "22:30".into()];
         let ask_late = |now: &'static str| {
             let now = Box::leak(Box::new(at(now)));
-            Ask { reachable: None, silenced: false, now, clock: &clock, attention: usual(), gathered: &late, area: None, gate: None, slot_at: &never_slot, nothing: false, also: &[], sources: &[], circle: false }
+            Ask { reachable: None, through: None, silenced: false, now, clock: &clock, attention: usual(), gathered: &late, area: None, gate: None, slot_at: &never_slot, nothing: false, also: &[], sources: &[], circle: false }
         };
         assert_eq!(until_of(decide(&shop, None, false, &choices, &ask_late("2026-10-06T20:00[Europe/Paris]"))), "2026-10-07T13:00:00", "22:30 and 06:30 are asleep");
         // A pause: nothing gathered until it ends; asked again six hours on, brought back when it ends (`again`).
@@ -3028,7 +3047,7 @@ mod tests {
         let slot = |z: &Zoned| z.date() == at("2026-10-06T00:00[Europe/Paris]").date() && z.hour() == 13;
         let now = at("2026-10-06T10:00[Europe/Paris]");
         let usual = vec!["09:00".to_string(), "13:00".into(), "18:00".into()];
-        let with_slot = Ask { reachable: None, silenced: false, now: &now, clock: &clock, attention: self::usual(), gathered: &usual, area: None, gate: None, slot_at: &slot, nothing: false, also: &[], sources: &[], circle: false };
+        let with_slot = Ask { reachable: None, through: None, silenced: false, now: &now, clock: &clock, attention: self::usual(), gathered: &usual, area: None, gate: None, slot_at: &slot, nothing: false, also: &[], sources: &[], circle: false };
         assert_eq!(until_of(decide(&shop, None, false, &choices, &with_slot)), "2026-10-06T18:00:00");
         // No time that reads: three a day.
         assert_eq!(times_of(&["later".into()]).len(), 3);
@@ -3115,7 +3134,7 @@ mod tests {
         let mut rows = usual().clone();
         rows.set_source("app.com.discord", C::Leisure, Level::Later).unwrap();
         rows.set_source(&server_rows[0], C::Work, Level::Later).unwrap();
-        let own = Ask { reachable: None, silenced: false, now: &evening, clock: &clock, attention: &rows, gathered: &gathered, area: None, gate: None, slot_at: &never_slot, nothing: false, also: &[], sources: &dm_rows, circle: false };
+        let own = Ask { reachable: None, through: None, silenced: false, now: &evening, clock: &clock, attention: &rows, gathered: &gathered, area: None, gate: None, slot_at: &never_slot, nothing: false, also: &[], sources: &dm_rows, circle: false };
         assert_eq!(said(DISCORD_DM, Some(Who::Safe), &choices, &own), Some(Cause { own: Some(Own::App), columns: vec![C::Leisure], ..Cause::default() }));
         let own = Ask { now: &morning, sources: &server_rows, ..own };
         assert_eq!(said(DISCORD_SERVER, Some(Who::Stranger), &choices, &own), Some(Cause { own: Some(Own::Conversation), columns: vec![C::Work], ..Cause::default() }));
@@ -3128,12 +3147,12 @@ mod tests {
         // Free time's "Nothing at all": your safe people wait, and it says so.
         let free = TestClock { overrides: Overrides { free_since: Some(at("2026-10-06T15:00[Europe/Paris]").timestamp().as_second()), ..Overrides::default() } };
         let afternoon = at("2026-10-06T16:00[Europe/Paris]");
-        let nothing = Ask { reachable: None, silenced: false, now: &afternoon, clock: &free, attention: usual(), gathered: &gathered, area: None, gate: None, slot_at: &never_slot, nothing: true, also: &[], sources: &[], circle: false };
+        let nothing = Ask { reachable: None, through: None, silenced: false, now: &afternoon, clock: &free, attention: usual(), gathered: &gathered, area: None, gate: None, slot_at: &never_slot, nothing: true, also: &[], sources: &[], circle: false };
         assert_eq!(said(SMS_CONTACT, Some(Who::Safe), &choices, &nothing), Some(Cause { columns: vec![C::Free], nothing: true, ..Cause::default() }));
         // A slot of time for you at nine: an automaton waits it out.
         let in_slot = |z: &Zoned| z.hour() == 9;
         let nine = at("2026-10-06T09:20[Europe/Paris]");
-        let slotted = Ask { reachable: None, silenced: false, now: &nine, clock: &clock, attention: usual(), gathered: &gathered, area: None, gate: None, slot_at: &in_slot, nothing: false, also: &[], sources: &[], circle: false };
+        let slotted = Ask { reachable: None, through: None, silenced: false, now: &nine, clock: &clock, attention: usual(), gathered: &gathered, area: None, gate: None, slot_at: &in_slot, nothing: false, also: &[], sources: &[], circle: false };
         assert_eq!(said(SHOP, None, &choices, &slotted), Some(Cause { gathered: Some(Gathering::Automaton), columns: vec![C::Slot], ..Cause::default() }));
         // Whatever holds, something says why: every fixture, hour, sender, area, layer; an app at once
         // for work, which the matrix lets come in the night, held there by what it is for.
@@ -3164,7 +3183,7 @@ mod tests {
                         let slot_at = move |z: &Zoned| slot && z.hour() == 9;
                         for area in [None, Some(Area::WORK), Some(Area::LEISURE)] {
                             for who in [None, Some(Who::Safe), Some(Who::Neutral), Some(Who::Restricted), Some(Who::Stranger), Some(Who::Blocked)] {
-                                let ask = Ask { now: &now, clock: &quick, attention: matrix, gathered: &gathered, area, gate: dnd.then_some(Gate { until: None }), slot_at: &slot_at, nothing: false, also: &[], sources: &[], reachable: None, silenced: false, circle: false };
+                                let ask = Ask { now: &now, clock: &quick, attention: matrix, gathered: &gathered, area, gate: dnd.then_some(Gate { until: None }), slot_at: &slot_at, nothing: false, also: &[], sources: &[], reachable: None, through: None, silenced: false, circle: false };
                                 if decide(&kind, who, false, choices, &ask).until.is_none() {
                                     continue;
                                 }
@@ -3188,7 +3207,7 @@ mod tests {
         let shop = classify(&posted(SHOP), &choices);
         let gathered = vec!["09:00".to_string(), "13:00".into(), "18:00".into()];
         let decided = |kind: &Kind, who: Option<Who>, listed: bool, matrix: &Attention, now: &Zoned, clock: &TestClock, gate: Option<Gate>| {
-            decide(kind, who, listed, &choices, &Ask { reachable: None, silenced: false, now, clock, attention: matrix, gathered: &gathered, area: None, gate, slot_at: &never_slot, nothing: false, also: &[], sources: &[], circle: false })
+            decide(kind, who, listed, &choices, &Ask { reachable: None, through: None, silenced: false, now, clock, attention: matrix, gathered: &gathered, area: None, gate, slot_at: &never_slot, nothing: false, also: &[], sources: &[], circle: false })
         };
         let mut matrix = usual().clone();
         // Always through under do-not-disturb: at once whatever their row (Q2), as usual; their row's times with ☆.
@@ -3215,10 +3234,10 @@ mod tests {
         assert_eq!(until_of(decided(&shop, None, false, &matrix, &morning, &clock, None)), "2026-10-06T18:00:00");
         // Time for you everywhere (Q12): the listener reads the slots, which hold automatons as the window's did.
         let in_slot = |z: &Zoned| z.hour() == 9;
-        let slotted = Ask { reachable: None, silenced: false, now: &morning, clock: &clock, attention: usual(), gathered: &gathered, area: None, gate: None, slot_at: &in_slot, nothing: false, also: &[], sources: &[], circle: false };
+        let slotted = Ask { reachable: None, through: None, silenced: false, now: &morning, clock: &clock, attention: usual(), gathered: &gathered, area: None, gate: None, slot_at: &in_slot, nothing: false, also: &[], sources: &[], circle: false };
         assert_eq!(until_of(decide(&shop, None, false, &choices, &slotted)), "2026-10-06T13:00:00");
         // "Nothing at all" in Free time: the safe wait too, Always through comes.
-        let nothing = Ask { reachable: None, silenced: false, now: &afternoon, clock: &free, attention: usual(), gathered: &gathered, area: None, gate: None, slot_at: &never_slot, nothing: true, also: &[], sources: &[], circle: false };
+        let nothing = Ask { reachable: None, through: None, silenced: false, now: &afternoon, clock: &free, attention: usual(), gathered: &gathered, area: None, gate: None, slot_at: &never_slot, nothing: true, also: &[], sources: &[], circle: false };
         assert_eq!(decide(&sms, Some(Who::Safe), false, &choices, &nothing).why, Why::Waiting);
         assert_eq!(decide(&sms, Some(Who::Safe), true, &choices, &nothing).why, Why::Allowed);
         // A mail app's notification takes the Mail rows (Q5): a safe sender's at night waits for waking (before: let through).
@@ -3518,6 +3537,46 @@ mod tests {
         assert!(decide(&sms, Some(Who::Neutral), false, &choices, &over).until.is_some(), "at night, after Reachable, a contact's text waits");
     }
 
+    /// "Let everything through" (docs/do-not-disturb.md): while it lasts, a
+    /// held app's notification comes at once, a bank's confirmation app's
+    /// automatic one among them, at every hour, under do-not-disturb, and
+    /// what was held comes at a review; a blocked sender and a conversation
+    /// set to never stay held; once over, as usual again.
+    #[test]
+    fn letting_everything_through_brings_a_held_app_at_once() {
+        let clock = TestClock::new();
+        let mut choices = Choices::default();
+        choices.app.insert("com.bank.example".into(), AppChoice { kind: AppKind::Automaton, ..AppChoice::default() });
+        let bank = posted(r#"{"key":"0|com.bank.example|3|null|10777","package":"com.bank.example","app":"Bank","channel":"auth","title":"Confirm an operation","text":"Open the app to confirm."}"#);
+        let bank = classify(&bank, &choices);
+        assert!(matches!(bank, Kind::Automaton { .. }), "held today, gathered with the automatons: {bank:?}");
+        let sms = classify(&posted(SMS_CONTACT), &choices);
+        for hour in ["03:00", "10:00", "20:00", "23:30"] {
+            let now = at(&format!("2026-10-06T{hour}[Europe/Paris]"));
+            let until = now.timestamp().as_second() + 15 * 60;
+            let usual = ask(&now, &clock, None, Some(Gate { until: None }));
+            assert!(decide(&bank, None, false, &choices, &usual).until.is_some(), "held as usual at {hour}");
+            let through = Ask { through: Some(until), reachable: Some(until), ..ask(&now, &clock, None, Some(Gate { until: None })) };
+            assert_eq!(decide(&bank, None, false, &choices, &through), Decision::through(Why::Allowed), "{hour}");
+            assert_eq!(decide(&sms, Some(Who::Stranger), false, &choices, &through), Decision::through(Why::Allowed), "{hour}");
+            assert_eq!(decide(&sms, Some(Who::Blocked), false, &choices, &through).why, Why::Never, "the blocked stay blocked at {hour}");
+            let held = Held { app: "com.bank.example".into(), label: "Bank".into(), kind: "automaton".into(), via: "messages".into(), who: String::new(), circle: false, admitted: false, group: false, conversation: String::new(), site: String::new(), area: None, since: now.timestamp().as_second() - 600, until: until + 3600, first: 0, again: 0, persons: Vec::new() };
+            assert_eq!(again(&held, &choices, &through), Decision::through(Why::Allowed), "held before, it comes at a review at {hour}");
+            // Until stopped: the same, a day on.
+            let open = Ask { through: Some(i64::MAX), reachable: Some(i64::MAX), ..ask(&now, &clock, None, None) };
+            assert_eq!(decide(&bank, None, false, &choices, &open), Decision::through(Why::Allowed));
+            // Over: held again.
+            let over = Ask { through: Some(now.timestamp().as_second() - 1), ..ask(&now, &clock, None, Some(Gate { until: None })) };
+            assert!(decide(&bank, None, false, &choices, &over).until.is_some(), "over at {hour}");
+        }
+        let mut never = choices.clone();
+        never.conversation.insert("conv-9".into(), TalkChoice { through: Through::Never, ..TalkChoice::default() });
+        let now = at("2026-10-06T10:00[Europe/Paris]");
+        let through = Ask { through: Some(now.timestamp().as_second() + 900), ..ask(&now, &clock, None, None) };
+        let held = Held { app: "org.example.chat".into(), label: "Chat".into(), kind: "people".into(), via: "messages".into(), who: "neutral".into(), circle: false, admitted: false, group: false, conversation: "conv-9".into(), site: String::new(), area: None, since: 0, until: i64::MAX / 2, first: 0, again: 0, persons: Vec::new() };
+        assert!(again(&held, &never, &through).until.is_some(), "a conversation set to never stays held");
+    }
+
     /// Decision 13 in the listener: a contact's text during a focus session
     /// (do-not-disturb's layer) comes when Android silences it (Sioul's mode
     /// or yours: its ranking said so), without a sound, and waits for the
@@ -3624,7 +3683,7 @@ mod tests {
     #[test]
     fn an_app_s_own_row_decides_when() {
         fn with<'a>(now: &'a Zoned, clock: &'a TestClock, attention: &'a Attention, gathered: &'a [String], sources: &'a [String], gate: Option<Gate>) -> Ask<'a> {
-            Ask { reachable: None, silenced: false, now, clock, attention, gathered, area: None, gate, slot_at: &never_slot, nothing: false, also: &[], sources, circle: false }
+            Ask { reachable: None, through: None, silenced: false, now, clock, attention, gathered, area: None, gate, slot_at: &never_slot, nothing: false, also: &[], sources, circle: false }
         }
         let clock = TestClock::new();
         let choices = Choices::default();
@@ -3742,6 +3801,33 @@ mod tests {
     /// link let go; one you gave its sound back by hand is left, and
     /// forgotten once nothing wants it. Without the link, nothing changes:
     /// Sioul may touch no other app's channel then.
+    /// Your own alarms are free (docs/android.md, "Your clock's alarms"):
+    /// the clock app's alarm is never held, even with the app said to be an
+    /// automaton, gathered, and its channel never made silent, even named by
+    /// hand: an alarm's channel is vital once it carried one.
+    #[test]
+    fn a_clock_app_s_alarm_is_never_held_and_its_channel_never_made_silent() {
+        let clock = TestClock::new();
+        let now = at("2026-10-06T23:30[Europe/Paris]");
+        let stamp = now.timestamp().as_second();
+        let mut chosen = Choices { silence: true, ..Choices::default() };
+        chosen.app.insert("com.android.deskclock".into(), AppChoice { kind: AppKind::Automaton, silent: vec!["Firing".into(), "Upcoming".into()], ..AppChoice::default() });
+        let mut ledger = Ledger::default();
+        for json in [
+            r#"{"key":"0|com.android.deskclock|1|null|10164","package":"com.android.deskclock","app":"Clock","channel":"Firing","category":"alarm","full_screen":true,"ongoing":true,"title":"Alarm","alerted":true}"#,
+            r#"{"key":"0|com.android.deskclock|2|null|10164","package":"com.android.deskclock","app":"Clock","channel":"Upcoming","category":"alarm","title":"Upcoming alarm","text":"Thu 07:00","alerted":true}"#,
+        ] {
+            let p = posted(json);
+            let kind = classify(&p, &chosen);
+            assert_eq!(kind, Kind::Untouched, "{json}");
+            let decision = decide(&kind, None, false, &chosen, &ask(&now, &clock, None, Some(Gate { until: None })));
+            assert!(decision.until.is_none(), "comes at once, at night, under do-not-disturb: {json}");
+            ledger.note(&p, &kind, None, false, false, None, &decision, stamp);
+        }
+        let plan = channels_plan(&ledger, &chosen, &Silenced::default(), true);
+        assert!(plan.silence.iter().all(|(package, _)| package != "com.android.deskclock"), "{:?}", plan.silence);
+    }
+
     #[test]
     fn which_channels_sioul_makes_silent_and_gives_back() {
         let clock = TestClock::new();
@@ -4024,7 +4110,7 @@ mod tests {
         let kind = classify(&posted(DISCORD_DM), &choices);
         let gathered = vec!["09:00".to_string(), "13:00".to_string(), "18:00".to_string()];
         let before = decide(&kind, Some(Who::Neutral), false, &choices, &ask(&evening, &plain, Some(Area::WORK), None));
-        let on_phone = Ask { reachable: None, silenced: false, now: &evening, clock: &phone, attention: usual(), gathered: &gathered, area: Some(Area::WORK), gate: None, slot_at: &never_slot, nothing: false, also: &[], sources: &[], circle: false };
+        let on_phone = Ask { reachable: None, through: None, silenced: false, now: &evening, clock: &phone, attention: usual(), gathered: &gathered, area: Some(Area::WORK), gate: None, slot_at: &never_slot, nothing: false, also: &[], sources: &[], circle: false };
         let after = decide(&kind, Some(Who::Neutral), false, &choices, &on_phone);
         assert!(before.until.is_some(), "by the hours, it waits for work");
         assert_eq!((after.until, until_of(after.clone())), (before.until, until_of(before)), "the same wait on the phone");

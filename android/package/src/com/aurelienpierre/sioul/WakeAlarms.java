@@ -50,6 +50,18 @@ final class WakeAlarms
     static final String LOOK = "com.aurelienpierre.sioul.action.WAKE_LOOK";
     static final String STOP = "com.aurelienpierre.sioul.action.WAKE_STOP";
     static final String LATER = "com.aurelienpierre.sioul.action.WAKE_LATER";
+    /**
+     * A waking another of your devices rings (wake.rs, `quiet`; docs/android.md,
+     * "One device rings"): shown here at its time, without a sound.
+     */
+    static final String QUIET = "com.aurelienpierre.sioul.action.WAKE_QUIET";
+    /** On a quiet waking's intent: what it says ("Your alarm at 07:00 rings on …"). */
+    static final String TEXT = "text";
+    /** The channel of a waking shown silently: low importance, no sound. */
+    static final String QUIET_CHANNEL = "waking-quiet";
+    /** A quiet waking's notification, and how long it stays. */
+    static final int QUIET_NOTE = 0x571C;
+    private static final long QUIET_SHOWN_MS = 30 * 60 * 1000L;
     /** "Try the alarm": rung as a waking, by its own action (told apart in `dumpsys alarm`). */
     static final String TRY = "com.aurelienpierre.sioul.action.WAKE_TRY";
     /** A ring's time (Unix milliseconds), on its intent. */
@@ -81,6 +93,8 @@ final class WakeAlarms
     private static final int TRY_CODE = 0x5718;
     static final int TRY_STOP_CODE = 0x5719;
     static final int TRY_LATER_CODE = 0x571A;
+    // A waking another device rings: its silent showing here.
+    private static final int QUIET_CODE = 0x571B;
 
     private static final String KEPT = "sioul-waking";
     private static final String LIST = "list";
@@ -143,7 +157,12 @@ final class WakeAlarms
         ZoneId here = ZoneId.systemDefault();
         ZoneId made = zone(list.optString("zone"));
         long ring = first(list.optJSONArray("rings"), made, here, now + DUE_MS);
-        boolean usual = ring == 0;
+        // A waking another device rings, shown here silently at its time (never rung here).
+        JSONArray quietList = list.optJSONArray("quiet");
+        int quietAt = firstQuiet(quietList, made, here, now);
+        long quiet = quietAt < 0 ? 0 : rezoned(quietList.optJSONObject(quietAt).optLong("at"), made, here);
+        // The usual week only once the list ran out: a waking shown silently here is no waking missing.
+        boolean usual = ring == 0 && quiet == 0;
         if (usual)
             ring = usual(list.optJSONArray("week"), here, now + DUE_MS);
         long look = first(list.optJSONArray("looks"), made, here, now);
@@ -164,13 +183,17 @@ final class WakeAlarms
                 alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, look, look(context));
             else
                 alarms.cancel(look(context));
+            if (quiet > 0)
+                alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, quiet, quiet(context, quiet, quietList.optJSONObject(quietAt).optString(TEXT)));
+            else
+                alarms.cancel(quiet(context, 0, ""));
         } catch (SecurityException e) {
             // "Alarms & reminders" taken back meanwhile.
             Log.w(DoseAlarms.TAG, "Waking: Android refused the alarm (" + why + "). " + e);
             return;
         }
         kept(context).edit().putLong(ARMED, ring).apply();
-        Log.i(DoseAlarms.TAG, "Waking: " + (ring > 0 ? "next at " + Instant.ofEpochMilli(ring) + (usual ? " (the usual week)" : "") : "none") + ", " + why + ".");
+        Log.i(DoseAlarms.TAG, "Waking: " + (ring > 0 ? "next at " + Instant.ofEpochMilli(ring) + (usual ? " (the usual week)" : "") : "none") + (quiet > 0 ? ", shown silently at " + Instant.ofEpochMilli(quiet) + " (another device rings it)" : "") + ", " + why + ".");
     }
 
     /**
@@ -317,6 +340,58 @@ final class WakeAlarms
     {
         Intent ring = new Intent(context, WakeReceiver.class).setAction(TRY).putExtra(AT, at).putExtra(TRIAL, true).putExtra(LAST, last);
         return PendingIntent.getBroadcast(context, TRY_CODE, ring, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** The index of the first of the quiet wakings ({at, text}) after `after`, here; -1 when none. */
+    static int firstQuiet(JSONArray quiet, ZoneId made, ZoneId here, long after)
+    {
+        int first = -1;
+        long firstAt = 0;
+        for (int i = 0; quiet != null && i < quiet.length(); i++) {
+            JSONObject one = quiet.optJSONObject(i);
+            long at = one == null ? 0 : rezoned(one.optLong("at"), made, here);
+            if (at > after && (first < 0 || at < firstAt)) {
+                first = i;
+                firstAt = at;
+            }
+        }
+        return first;
+    }
+
+    /** A quiet waking's moment: to WakeReceiver, which shows it without a sound. */
+    private static PendingIntent quiet(Context context, long at, String text)
+    {
+        Intent shown = new Intent(context, WakeReceiver.class).setAction(QUIET).putExtra(AT, at).putExtra(TEXT, text);
+        return PendingIntent.getBroadcast(context, QUIET_CODE, shown, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /**
+     * A waking another device rings, shown here at its time: a notification
+     * of low importance, without a sound, gone half an hour later or at a tap.
+     */
+    static void showQuiet(Context context, String text)
+    {
+        NotificationManager notifications = context.getSystemService(NotificationManager.class);
+        NotificationChannel channel = Channels.quiet(QUIET_CHANNEL, word(context, "quiet_channel"), NotificationManager.IMPORTANCE_LOW);
+        channel.setSound(null, null);
+        channel.enableVibration(false);
+        notifications.createNotificationChannel(channel);
+        Notification.Builder note = new Notification.Builder(context, QUIET_CHANNEL)
+            .setSmallIcon(R.drawable.sioul_notification)
+            .setContentTitle(word(context, "title"))
+            .setContentText(text)
+            .setCategory(Notification.CATEGORY_STATUS)
+            // A group of its own, one child at most: never bundled with the ring's.
+            .setGroup(WakeRinger.GROUP + ".quiet")
+            .setOnlyAlertOnce(true)
+            .setAutoCancel(true)
+            .setTimeoutAfter(QUIET_SHOWN_MS)
+            .setContentIntent(show(context));
+        try {
+            notifications.notify(QUIET_NOTE, note.build());
+        } catch (RuntimeException e) {
+            Log.w(DoseAlarms.TAG, "Waking: not shown silently: " + e);
+        }
     }
 
     /** The first of `times` after `after`, moved to the same time on the clock here; 0 when none. */
@@ -499,6 +574,7 @@ final class WakeAlarms
         { "stop", "Stop", "Arrêter" },
         { "later", "10 min later", "10 min plus tard" },
         { "again", "Rings again at {time}", "Sonne de nouveau à {time}" },
+        { "quiet_channel", "Waking on another device", "Réveil sur un autre appareil" },
     };
 
     /**

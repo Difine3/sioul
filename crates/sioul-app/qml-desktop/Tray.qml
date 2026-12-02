@@ -5,7 +5,8 @@
 // or hides it, Sioul going on behind it (reminders, medicines, mail at its
 // hours, the sharing); its menu shows or hides the window, closes the work
 // day or the whole day on its sheet in the window (docs/reviews.md), sets
-// Reachable for an hour, As usual or Do not disturb for an hour, or quits. On macOS it is in the menu bar. On Windows the end of work's notice
+// Reachable for an hour, As usual or Do not disturb for an hour, lets
+// everything through for a quarter of an hour or until stopped, or quits. On macOS it is in the menu bar. On Windows the end of work's notice
 // and the night's come as its messages, and a click on one opens what it
 // offers (main.qml's `onTrayNotice`). Without
 // a tray (`available` false: GNOME without its extension, a bare window
@@ -50,7 +51,7 @@ Platform.SystemTrayIcon {
 
             visible: dnd.paused !== true
             checkable: true
-            checked: dnd.on !== true && dnd.state === "reachable"
+            checked: dnd.on !== true && dnd.state === "reachable" && !dnd.through
             text: tray.sioul.text("reach-for-60")
             onTriggered: tray.sioul.reachChoose("reachable", "60")
         }
@@ -76,6 +77,33 @@ Platform.SystemTrayIcon {
             checked: dnd.on === true
             text: tray.sioul.text("reach-menu-dnd")
             onTriggered: tray.sioul.dndToggle(true, 60)
+        }
+        Platform.MenuSeparator {}
+        // "Let everything through" (docs/do-not-disturb.md): a quarter of an hour, or until
+        // you stop it, on every device; while on, Stop.
+        Platform.MenuItem {
+            objectName: "trayThroughQuarter"
+            readonly property var dnd: tray.window.moment && tray.window.moment.dnd ? tray.window.moment.dnd : ({})
+
+            visible: !dnd.through
+            text: tray.sioul.text("through-quarter")
+            onTriggered: tray.sioul.letEverythingThrough(true, 15)
+        }
+        Platform.MenuItem {
+            objectName: "trayThroughOpen"
+            readonly property var dnd: tray.window.moment && tray.window.moment.dnd ? tray.window.moment.dnd : ({})
+
+            visible: !dnd.through
+            text: tray.sioul.text("through-open")
+            onTriggered: tray.sioul.letEverythingThrough(true, 0)
+        }
+        Platform.MenuItem {
+            objectName: "trayThroughStop"
+            readonly property var dnd: tray.window.moment && tray.window.moment.dnd ? tray.window.moment.dnd : ({})
+
+            visible: !!dnd.through
+            text: tray.sioul.text("through-stop")
+            onTriggered: tray.sioul.letEverythingThrough(false, 0)
         }
         Platform.MenuSeparator {}
         // At any hour, as the places' two buttons: each on its sheet, the window brought back.

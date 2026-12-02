@@ -184,6 +184,8 @@ fn write(change: impl FnOnce(&mut Entry)) -> bool {
         entry.calls_lines = sioul_sync::devices::CALLS_LINES;
         // It knows the circle Your people: the card of a phone that does not shows no row of theirs (M8).
         entry.circle = sioul_sync::devices::CIRCLE;
+        // It rings an alarm of yours on one device only, and says which it rings (`sioul_sync::ringer`).
+        entry.ringer = sioul_sync::devices::RINGER;
         entry.doses = doses;
         if notifications.is_some() {
             entry.notifications = notifications;
@@ -292,7 +294,7 @@ pub(crate) fn here() -> Here {
 pub(crate) fn window_opened() {
     let mut open = sessions();
     open.window = true;
-    raise();
+    raise_opened();
     // With no sharing set up, a leg may be a step's time: said for `sioul mcp` (part 7).
     let _ = crate::share::legs_offered();
 }
@@ -300,7 +302,19 @@ pub(crate) fn window_opened() {
 /// Up, said; a session found up already owes an export. A computer says
 /// too whether someone is at it (`active_here`).
 fn raise() {
+    raise_with(false);
+}
+
+/// Up as Sioul's window comes on the screen: the day said among the days
+/// of use too (`Entry::days`), which choose the device that rings your
+/// alarms (`sioul_sync::ringer`).
+fn raise_opened() {
+    raise_with(true);
+}
+
+fn raise_with(opened: bool) {
     let active = active_here();
+    let today = sioul_core::zone::now().date();
     // Not written into the folder: no opening of this process said there yet.
     if !write(|entry| {
         if entry.working {
@@ -308,8 +322,22 @@ fn raise() {
         }
         entry.start(now());
         entry.active = active;
+        if opened {
+            entry.days = sioul_sync::ringer::with_day(&entry.days, today);
+        }
     }) {
         PUBLISHED.store(0, Ordering::SeqCst);
+    }
+}
+
+/// The alarms this device rings as the one chosen (`sioul_sync::ringer::claims`),
+/// said in its entry when they changed, for your other devices to show them
+/// silently: nothing written while sharing is off or they are the same.
+pub(crate) fn claim_rings(rings: Vec<i64>) {
+    let Some((_, Some(_))) = crate::share::vault() else { return };
+    let said = sioul_sync::devices::own(&sioul_sync::devices::own_path(&sioul_core::config::state_dir()));
+    if said.rings != rings {
+        let _ = write(|entry| entry.rings = rings);
     }
 }
 

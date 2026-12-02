@@ -124,7 +124,7 @@ impl Look {
         let overrides = Overrides::load(&Overrides::default_path());
         let switch = switch_here(&here_id());
         let blocks = blocks(&now);
-        let state = rules::now(&config.dnd, &sources(&overrides, &blocks, &now), switch.latest().as_ref(), now.timestamp().as_second());
+        let state = rules::now(&config.dnd, &sources(&overrides, &blocks, &now).with_switch(&switch), switch.latest().as_ref(), now.timestamp().as_second());
         let mode = sioul_core::quiet::mode(&config.week_hours(), &sioul_core::vacations::DaysOff::of(&config), &overrides, &blocks, &now);
         Look { config, overrides, switch, state, mode, now }
     }
@@ -409,7 +409,10 @@ fn apply_once() {
     let on = look.state.on();
     crate::dnd::tell_system(on);
     let was = crate::dnd::on_here(on);
-    let acted = was && !on && crate::dnd::system_off(look.config.pause.gnome);
+    // Never while everything is let through: the system's own do-not-disturb, yours, could not be
+    // turned back on at its end; it stays on, said (`still_on`).
+    let through = look.state.reachable.as_ref().is_some_and(|r| r.all);
+    let acted = was && !on && !through && crate::dnd::system_off(look.config.pause.gnome);
     let still = if on || acted { None } else { crate::dnd::still_on() };
     write_own(|own| {
         // Sioul runs here (again): it follows.
@@ -698,6 +701,63 @@ pub(crate) fn release_here(now_ms: i64) -> Result<(), String> {
     .map(|_| ())
 }
 
+/// "Let everything through" pressed on this device (docs/do-not-disturb.md,
+/// "Let everything through"): for `minutes` (none: until you stop it), or
+/// stopped (`on` false), in this device's own table of the switch, which
+/// travels like a press. Laid over the state, which comes back as it was
+/// once it ends: nothing of the switch's own press is touched. What the
+/// phone held before it comes at once (`rules::Switch::release_stamps`).
+/// `pressed`: when the press was heard (Unix milliseconds), taken where it
+/// was (the window's thread, the receiver's), since each press is written on
+/// a thread of its own: a press older than the last one written here is
+/// passed over, so that two presses in a row end in the second's state.
+pub(crate) fn through_here(on: bool, minutes: Option<i64>, pressed: i64) -> Result<(), String> {
+    // One press written at a time in this process, held across the write: the newest stays.
+    let mut last = THROUGH_LAST.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    if !through_newer(*last, pressed) {
+        return Ok(());
+    }
+    crate::devices::pressed();
+    let here = here_id();
+    let now = pressed;
+    rules::change_own(&Switch::default_path(), &here, |switch| {
+        switch.press_through(&here, on, minutes, now);
+        let own = switch.device.entry(here.clone()).or_default();
+        own.kind = crate::devices::kind().to_string();
+        own.name = if own.kind == "phone" { String::new() } else { crate::devices::name() };
+        true
+    })?;
+    *last = pressed;
+    if let Ok(mut kept) = REACHABLE_KEPT.lock() {
+        *kept = None;
+    }
+    Ok(())
+}
+
+/// The latest "Let everything through" press written in this process (its
+/// time heard, Unix milliseconds; `through_here`).
+static THROUGH_LAST: Mutex<i64> = Mutex::new(0);
+
+/// Whether a press heard at `pressed` is to be written after the last one
+/// written, heard at `last`: not when it is older.
+fn through_newer(last: i64, pressed: i64) -> bool {
+    pressed >= last
+}
+
+/// "Let everything through" pressed outside the window (the phone's
+/// persistent notification, through DndReceiver, in Sioul's own process):
+/// pressed, applied, said in the notification and sent at once. `pressed`,
+/// when the receiver heard it (Unix milliseconds).
+pub(crate) fn through_pressed(on: bool, minutes: Option<i64>, pressed: i64) {
+    if let Err(e) = through_here(on, minutes, pressed) {
+        eprintln!("sioul: do-not-disturb: {e}");
+        return;
+    }
+    apply();
+    told();
+}
+
+
 /// A press here, saying where it came from (`rules::VIA_SYSTEM`: this
 /// device's own do-not-disturb, heard as it changed; "": the switch).
 fn press_via(on: bool, until: Option<i64>, via: &str) -> Result<(), String> {
@@ -861,7 +921,18 @@ fn moment_of(look: &Look) -> serde_json::Value {
             (true, false) => say("reach-line-open", &[("until", until.clone())]),
             (false, false) => say("reach-line", &[("until", until.clone())]),
         };
-        serde_json::json!({ "until": until, "until_at": r.until.unwrap_or(0), "open": r.open, "line": line, "from": name_of(&look.switch, &r.from) })
+        // "Let everything through" lays over the state: said as such.
+        let line = match (r.all, until.is_empty()) {
+            (false, _) => line,
+            (true, true) => tr().text("through-line-open", None),
+            (true, false) => say("through-line", &[("until", until.clone())]),
+        };
+        serde_json::json!({ "until": until, "until_at": r.until.unwrap_or(0), "open": r.open, "line": line, "from": name_of(&look.switch, &r.from), "all": r.all })
+    });
+    let through = state.reachable.as_ref().filter(|r| r.all).map(|r| {
+        let until = r.until.map(|u| when(u, now)).unwrap_or_default();
+        let line = if until.is_empty() { tr().text("through-line-open", None) } else { say("through-line", &[("until", until.clone())]) };
+        serde_json::json!({ "until": until, "until_at": r.until.unwrap_or(0), "line": line })
     });
     let capped: Vec<bool> = [30, 60, 120].iter().map(|minutes| night_end > 0 && stamp + minutes * 60 > night_end).collect();
     let base = serde_json::json!({
@@ -870,6 +941,8 @@ fn moment_of(look: &Look) -> serde_json::Value {
         "end_at": end.unwrap_or(0),
         "state": if state.reachable.is_some() { "reachable" } else if state.on() { "dnd" } else { "usual" },
         "reachable": reach.unwrap_or(serde_json::Value::Null),
+        // "Let everything through", while it lasts: its end and its line (the Porch, the tray's menu).
+        "through": through.unwrap_or(serde_json::Value::Null),
         // The pause itself, whatever do-not-disturb's settings say of pauses (F6).
         "paused": look.mode.paused(),
         // Each of the three minute lengths that meets Reachable's latest end, said so (F2).
@@ -1374,6 +1447,27 @@ mod tests {
         press_state(rules::State::Reachable, Some(ms / 1000 + 3600), false).unwrap();
         let switch = Switch::load(&Switch::default_path());
         assert_eq!(switch.device[&here_id()].held_off, 0);
+        files_cleared();
+    }
+
+    /// Review of the branch android, S2: each "Let everything through" press
+    /// is written on a thread of its own; of two presses in a row the second
+    /// stays, whichever thread writes first.
+    #[test]
+    fn a_press_older_than_the_last_one_written_is_passed_over() {
+        // Writes Sioul's files where it reads them: never the person's own.
+        sioul_core::config::stand_ins_only();
+        let _files = FILES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        files_cleared();
+        let ms = jiff::Timestamp::now().as_millisecond();
+        // "Until I stop it", then Stop: the Stop's thread writes first.
+        through_here(false, None, ms + 2).unwrap();
+        through_here(true, None, ms + 1).unwrap();
+        assert_eq!(Switch::load(&Switch::default_path()).lets_through(), None, "the Stop, pressed second, stays");
+        // A newer press is written, its end counted from when it was pressed.
+        through_here(true, Some(15), ms + 3).unwrap();
+        assert_eq!(Switch::load(&Switch::default_path()).lets_through().map(|l| l.until), Some(Some(ms + 3 + 15 * 60_000)));
+        assert!(through_newer(5, 5) && through_newer(5, 6) && !through_newer(6, 5));
         files_cleared();
     }
 

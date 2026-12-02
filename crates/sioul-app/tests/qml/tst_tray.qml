@@ -52,6 +52,9 @@ TestCase {
         function reachChoose(state, length) {
             words.pressed = words.pressed.concat([state + " " + length])
         }
+        function letEverythingThrough(on, minutes) {
+            words.pressed = words.pressed.concat(["through " + on + " " + minutes])
+        }
         function dndToggle(on, minutes) {
             words.pressed = words.pressed.concat(["dnd " + on + " " + minutes])
         }
@@ -86,10 +89,27 @@ TestCase {
     }
 
     function test_the_menu_stays_short() {
-        // The window, the three states, the two closings, Quit: seven entries, three separators.
+        // The window, the three states, letting everything through, the two closings, Quit: ten entries
+        // (two of the three "let everything through" shown at a time), four separators.
         const entries = tray.menu.items.filter(item => !item.separator)
-        compare(entries.map(item => item.text), ["tray-hide", "reach-for-60", "reach-usual", "reach-menu-dnd", "review-close-work", "review-close-night", "tray-quit"])
-        compare(tray.menu.items.length, 10)
+        compare(entries.map(item => item.text), ["tray-hide", "reach-for-60", "reach-usual", "reach-menu-dnd", "through-quarter", "through-open", "through-stop", "review-close-work", "review-close-night", "tray-quit"])
+        compare(tray.menu.items.length, 14)
+    }
+
+    // "Let everything through" (docs/do-not-disturb.md): a quarter of an hour or until stopped while off;
+    // Stop alone while on, and Reachable not ticked for it.
+    function test_the_menu_lets_everything_through() {
+        words.pressed = []
+        verify(root.entry("trayThroughQuarter").visible && root.entry("trayThroughOpen").visible && !root.entry("trayThroughStop").visible)
+        root.entry("trayThroughQuarter").triggered()
+        root.entry("trayThroughOpen").triggered()
+        compare(words.pressed, ["through true 15", "through true 0"])
+        shownWindow.moment = { dnd: { on: false, state: "reachable", paused: false, through: { line: "until 14:32", until: "14:32", until_at: 1 } } }
+        verify(!root.entry("trayThroughQuarter").visible && !root.entry("trayThroughOpen").visible && root.entry("trayThroughStop").visible)
+        verify(!root.entry("trayReachable").checked, "letting everything through is not Reachable ticked")
+        root.entry("trayThroughStop").triggered()
+        compare(words.pressed[words.pressed.length - 1], "through false 0")
+        shownWindow.moment = { dnd: { on: false, state: "usual", paused: false } }
     }
 
     // The three states (part 5 of "What reaches you"): the one now ticked, each pressed; no Reachable in a pause.

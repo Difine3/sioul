@@ -2605,8 +2605,9 @@ impl Slots {
 pub fn dnd_from_files(config: &Config, now: i64) -> bool {
     use crate::everywhere;
     let zoned = jiff::Timestamp::from_second(now).map_or_else(|_| crate::zone::now(), |t| t.to_zoned(crate::zone::current()));
-    let sources = everywhere::sources_from_files_for(&zoned, &config.dnd);
-    everywhere::now(&config.dnd, &sources, everywhere::read_switch("").latest().as_ref(), now).gates()
+    let switch = everywhere::read_switch("");
+    let sources = everywhere::sources_from_files_for(&zoned, &config.dnd).with_switch(&switch);
+    everywhere::now(&config.dnd, &sources, switch.latest().as_ref(), now).gates()
 }
 
 // ---------------------------------------------------------------- words

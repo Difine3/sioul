@@ -3060,6 +3060,12 @@ pub mod qobject {
         #[qinvokable]
         fn let_phone_through(self: Pin<&mut Sioul>);
 
+        /// "Let everything through" (docs/do-not-disturb.md): for `minutes`
+        /// (0: until you stop it), or stopped (`on` false); on every device,
+        /// the tray's menu and the Porch alike (`everywhere::through_pressed`).
+        #[qinvokable]
+        fn let_everything_through(self: Pin<&mut Sioul>, on: bool, minutes: i32);
+
         /// Settings ▸ Do not disturb, its own part, as JSON (`everywhere::setup`).
         #[qinvokable]
         fn dnd_setup(self: &Sioul) -> QString;
@@ -9204,6 +9210,26 @@ impl qobject::Sioul {
 
     fn let_phone_through(self: Pin<&mut Self>) {
         crate::everywhere::let_through(self);
+    }
+
+    fn let_everything_through(self: Pin<&mut Self>, on: bool, minutes: i32) {
+        // Written, applied here at once (Sioul's own quiet off), the status line again and your
+        // other devices told, all off the window's thread: the switch's table may be sealed
+        // (docs/store.md, "Threads").
+        // Its time taken here, in the order of the presses: a later press is never undone by an earlier
+        // one whose thread came second (`everywhere::through_here`).
+        let pressed = jiff::Timestamp::now().as_millisecond();
+        let (qt, shared) = (self.qt_thread(), self.shared());
+        std::thread::spawn(move || {
+            if let Err(e) = crate::everywhere::through_here(on, (minutes > 0).then_some(i64::from(minutes)), pressed) {
+                let _ = qt.queue(move |mut sioul| sioul.as_mut().set_status(QString::from(&e)));
+                return;
+            }
+            crate::everywhere::apply();
+            let mode = mode_json();
+            let _ = qt.queue(move |mut sioul| sioul.as_mut().set_mode(QString::from(&mode)));
+            crate::share::exchange(&qt, &shared);
+        });
     }
 
     fn dnd_setup(&self) -> QString {

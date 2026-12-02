@@ -166,6 +166,13 @@ fn reachable_until() -> Option<i64> {
     crate::everywhere::reachable().map(|r| r.until.unwrap_or(i64::MAX))
 }
 
+/// "Let everything through"'s end, for the listener's question (`Ask::through`,
+/// Unix seconds; `i64::MAX` until you stop it): while it lasts, everything
+/// comes at once, a pause's hold included (docs/do-not-disturb.md).
+fn through_until() -> Option<i64> {
+    crate::everywhere::reachable().filter(|r| r.all).map(|r| r.until.unwrap_or(i64::MAX))
+}
+
 /// The why of a text gathered because its number is one ARCEP keeps for
 /// machines (`appnotes::why_text`, "appnotes-why-machine").
 const MACHINE: &str = "machine";
@@ -310,13 +317,14 @@ fn decide_at(json: &str, now: &Zoned) -> String {
     };
     let sources = sioul_core::attention::source_rows_with(&posted.package, &conversation, &persons);
     let reachable = reachable_until();
+    let through = through_until();
     // Android silences it now (Sioul's mode or yours): a text whose cell says ◑ comes, without a sound (decision 13).
     let silenced = posted.intercepted;
-    let ask = Ask { now: &now, clock: &live, attention: &attention, gathered: &gathered, area, gate: gate.map(|g| Gate { until: g.until }), slot_at: &slot, nothing, also: &also, sources: &sources, reachable, silenced, circle };
+    let ask = Ask { now: &now, clock: &live, attention: &attention, gathered: &gathered, area, gate: gate.map(|g| Gate { until: g.until }), slot_at: &slot, nothing, also: &also, sources: &sources, reachable, through, silenced, circle };
     let hash = appnotes::key_hash(&posted.key);
     // A conversation you answered from a computer in the last twenty minutes, or a number
     // texted from one, by the SMS app: at once, but in a pause (`replies`).
-    let paused = live.clock.mode(&now).paused();
+    let paused = live.clock.mode(&now).paused() && through.is_none();
     let answered = !paused
         && match &kind {
             Kind::People(talk) => {
@@ -820,8 +828,10 @@ fn review_at(json: &str, now: &Zoned) -> String {
     let also = slots.edges();
     let nothing = sioul_core::pause::nothing_now(&sioul_core::quiet::Overrides::load(&sioul_core::quiet::Overrides::default_path()), &config.free_time);
     // A conversation answered from a computer in the last twenty minutes: what Sioul holds of it comes now, but in a pause (`replies`).
-    let paused = live.clock.mode(&now).paused();
     let reachable = reachable_until();
+    let through = through_until();
+    // "Let everything through" lifts a pause's hold too: what was held comes now.
+    let paused = live.clock.mode(&now).paused() && through.is_none();
     // A release asked since the last one applied (Reachable pressed on any device, or "Let what your phone
     // holds through" on a computer): what was held before it comes now, once (part 3).
     // Never during a pause: the stamps wait for its end, then apply once (F5).
@@ -840,7 +850,7 @@ fn review_at(json: &str, now: &Zoned) -> String {
             let hash = appnotes::key_hash(key);
             let Some(held) = ledger.held.get(&hash).cloned() else { continue };
             let sources = sioul_core::attention::source_rows_with(&held.app, &held.conversation, &held.persons);
-            let ask = Ask { now: &now, clock: &live, attention: &attention, gathered: &gathered, area: held.area, gate: gate.map(|g| Gate { until: g.until }), slot_at: &slot, nothing, also: &also, sources: &sources, reachable, silenced, circle: held.circle };
+            let ask = Ask { now: &now, clock: &live, attention: &attention, gathered: &gathered, area: held.area, gate: gate.map(|g| Gate { until: g.until }), slot_at: &slot, nothing, also: &also, sources: &sources, reachable, through, silenced, circle: held.circle };
             // Its gathering come, a little late (the quiet window moved off one of Sioul's own reminders):
             // with it, never until the next.
             let mut decided = appnotes::again(&held, &choices, &ask).on_time(&held, stamp, appnotes::gathers_held_now(&held, &ask));
@@ -2221,7 +2231,7 @@ mod tests {
         let gathered = vec!["09:00".to_string(), "12:00".into(), "15:00".into(), "18:00".into()];
         let never = |_: &Zoned| false;
         let sources = sioul_core::attention::source_rows(&posted.package, "");
-        let ask = Ask { now: &now, clock: &Work, attention: &attention, gathered: &gathered, area: None, gate: Some(Gate { until: focus.until }), slot_at: &never, nothing: false, also: &[], sources: &sources, reachable: None, silenced: false, circle: false };
+        let ask = Ask { now: &now, clock: &Work, attention: &attention, gathered: &gathered, area: None, gate: Some(Gate { until: focus.until }), slot_at: &never, nothing: false, also: &[], sources: &sources, reachable: None, through: None, silenced: false, circle: false };
         let decision = appnotes::decide(&kind, Some(Who::Neutral), false, &choices, &ask);
         assert_eq!(decision.until, focus.until, "held until the session's end");
         let cause = appnotes::cause(&posted.package, &kind, Some(Who::Neutral), false, &choices, &ask);

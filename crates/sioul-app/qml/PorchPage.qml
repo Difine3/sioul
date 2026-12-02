@@ -580,6 +580,57 @@ Item {
                     onClicked: page.sioul.openAnyway()
                 }
 
+                // "Let everything through" (docs/do-not-disturb.md): a quarter of an hour, or until
+                // you stop it; while on, what lets through until when, and Stop. On every device:
+                // a bank's confirmation app held on the phone comes at once.
+                Flow {
+                    id: throughRow
+
+                    readonly property var through: page.window.moment && page.window.moment.dnd ? page.window.moment.dnd.through : null
+
+                    objectName: "porch-through"
+                    Layout.fillWidth: true
+                    spacing: 6
+
+                    Label {
+                        visible: throughRow.through !== null && throughRow.through !== undefined
+                        width: Math.min(implicitWidth, throughRow.width)
+                        text: visible ? throughRow.through.line : ""
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                    }
+                    Button {
+                        objectName: "porch-through-stop"
+                        visible: throughRow.through !== null && throughRow.through !== undefined
+                        flat: true
+                        width: Math.min(implicitWidth, throughRow.width)
+                        text: page.sioul.text("through-stop")
+                        onClicked: page.sioul.letEverythingThrough(false, 0)
+                    }
+                    Button {
+                        objectName: "porch-through-quarter"
+                        visible: throughRow.through === null || throughRow.through === undefined
+                        flat: true
+                        width: Math.min(implicitWidth, throughRow.width)
+                        text: page.sioul.text("through-quarter")
+                        ToolTip.visible: hovered
+                        ToolTip.text: page.sioul.text("through-help")
+                        ToolTip.delay: 400
+                        onClicked: page.sioul.letEverythingThrough(true, 15)
+                    }
+                    Button {
+                        objectName: "porch-through-open"
+                        visible: throughRow.through === null || throughRow.through === undefined
+                        flat: true
+                        width: Math.min(implicitWidth, throughRow.width)
+                        text: page.sioul.text("through-open")
+                        ToolTip.visible: hovered
+                        ToolTip.text: page.sioul.text("through-help")
+                        ToolTip.delay: 400
+                        onClicked: page.sioul.letEverythingThrough(true, 0)
+                    }
+                }
+
                 // On a phone: other apps' notifications held until their time, and those back (docs/android.md).
                 Label {
                     visible: page.view.open && (page.view.apps_line || "") !== ""

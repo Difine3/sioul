@@ -6,6 +6,7 @@ package com.aurelienpierre.sioul;
 import android.app.ActivityManager;
 import android.app.AlarmManager;
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
@@ -89,7 +90,16 @@ public final class StepService extends Service
     static final String LATER = "com.aurelienpierre.sioul.action.LATER";
     /** How long a step asked by `SOON` waits: the messages that follow go with it. */
     private static final long SOON_MS = 20_000;
-    private static final String CHANNEL = "steps";
+    /**
+     * The card's channel, "Devices in step". A new id since 2 December 2026:
+     * Sioul 0.1.x made "steps" at minimal importance, which Android never
+     * shows on the lock screen, where "Let everything through" must be, and
+     * an application may never raise a channel's importance once made; so
+     * the old channel is deleted (`moved`) and this one made at low.
+     */
+    private static final String CHANNEL = "steps-card";
+    /** The card's channel until 0.1.x, minimal: deleted once its card is on {@link #CHANNEL}. */
+    static final String OLD_CHANNEL = "steps";
     private static final int NOTE = 0x5137;
     /** Its notification's group: its own, so that it absorbs nothing. */
     static final String GROUP = "sioul.steps";
@@ -122,6 +132,12 @@ public final class StepService extends Service
      * empty while this phone does not screen calls.
      */
     private String calls = "";
+    /**
+     * "Let everything through", as Rust words it ({on, line, quarter, open,
+     * stop, minutes, public}; crates/sioul-app/src/steps.rs, `through_words`):
+     * its buttons, on the lock screen too; empty before Rust gave any.
+     */
+    private String through = "";
     /** A step asked while one runs: the phone stays awake for it. */
     private volatile boolean posted;
     /** When the last step began (elapsed ms; 0, none yet): the unlock's step comes two minutes after it at the soonest. */
@@ -586,42 +602,137 @@ public final class StepService extends Service
     }
 
     /**
-     * One quiet notification: the lowest importance, no sound, no badge,
-     * hidden on the lock screen; fixed words, in a group of its own; the
-     * calls' line and buttons only while this phone screens calls.
+     * One quiet notification: low importance, no sound, no badge; fixed
+     * words, in a group of its own; the calls' line and buttons only while
+     * this phone screens calls. "Let everything through" first: its two
+     * buttons, or what it lets through until when and Stop
+     * (docs/android.md, "Let everything through"). On the lock screen, its
+     * public version alone: Sioul's name, that line, and the same buttons,
+     * which need no unlock (nothing of yours is shown there).
      */
     private Notification note()
     {
         NotificationManager notifications = getSystemService(NotificationManager.class);
-        notifications.createNotificationChannel(Channels.quiet(CHANNEL, channelName.isEmpty() ? word(0) : channelName, NotificationManager.IMPORTANCE_MIN));
-        Notification.Builder note = new Notification.Builder(this, CHANNEL)
-            .setSmallIcon(R.drawable.sioul_notification)
-            .setColor(getColor(R.color.sioul_green))
+        // Low, not minimal: a minimal notification is never shown on the lock screen, where its buttons must be.
+        notifications.createNotificationChannel(Channels.quiet(CHANNEL, channelName.isEmpty() ? word(0) : channelName, moved(notifications)));
+        Notification.Builder note = base(this)
             .setContentTitle(title.isEmpty() ? word(1) : title)
-            .setCategory(Notification.CATEGORY_SERVICE)
-            .setVisibility(Notification.VISIBILITY_SECRET)
-            .setOngoing(true)
-            .setOnlyAlertOnce(true)
-            .setShowWhen(false)
-            .setGroup(GROUP)
+            .setVisibility(Notification.VISIBILITY_PRIVATE)
             .setContentIntent(open(this));
-        // While this phone screens calls (Rust says it then only): "Calls are screened.", or "Every call rings until 15:30.".
-        JSONObject words = callsWords();
         if (!line.isEmpty()) {
             note.setContentText(line);
             note.setStyle(new Notification.BigTextStyle().bigText(line));
         }
+        // "Let everything through": a quarter of an hour, or until you stop it; once on, Stop.
+        JSONObject letting = throughWords();
+        int buttons = 0;
+        Notification.Builder shown = base(this).setVisibility(Notification.VISIBILITY_PUBLIC);
+        if (letting != null) {
+            shown.setContentTitle(letting.optString("public", word(1)));
+            if (letting.optBoolean("on")) {
+                shown.setContentText(letting.optString("line", ""));
+                Notification.Action stop = throughAction(this, 0x5143, letting.optString("stop", ""), false, 0);
+                note.addAction(stop);
+                shown.addAction(stop);
+                buttons = 1;
+            } else {
+                Notification.Action quarter = throughAction(this, 0x5144, letting.optString("quarter", ""), true, letting.optInt("minutes", 15));
+                Notification.Action open = throughAction(this, 0x5145, letting.optString("open", ""), true, 0);
+                note.addAction(quarter).addAction(open);
+                shown.addAction(quarter).addAction(open);
+                buttons = 2;
+            }
+        }
+        note.setPublicVersion(shown.build());
+        // While this phone screens calls (Rust says it then only): "Calls are screened.", or "Every call rings until 15:30.".
         // "Let every call through" while this phone screens calls: for an hour or until
-        // turned off; once on, "Screen calls again" (docs/android.md, "Calls").
+        // turned off; once on, "Screen calls again" (docs/android.md, "Calls"). Android
+        // shows three buttons at most: beside both of "Let everything through", the hour alone.
+        JSONObject words = callsWords();
         if (words != null && words.optBoolean("screening")) {
             if (words.optBoolean("through")) {
                 note.addAction(action(this, 0x5142, words.optString("again", ""), false, 0));
             } else {
                 note.addAction(action(this, 0x5140, words.optString("hour", ""), true, 60));
-                note.addAction(action(this, 0x5141, words.optString("off", ""), true, 0));
+                if (buttons < 2)
+                    note.addAction(action(this, 0x5141, words.optString("off", ""), true, 0));
             }
         }
         return note.build();
+    }
+
+    /**
+     * The importance the card's channel is made with: low; when the old
+     * channel of 0.1.x is still there, it is deleted (its card is posted on
+     * the new one from now on; Android refuses while the running service's
+     * card is still on it, so then at the next card), and an importance the person chose there
+     * is kept if it was not minimal: turned off stays off, raised stays
+     * raised. Android keeps what the person set on every other channel.
+     * Once made, the new channel keeps its own: Android ignores the
+     * importance asked again.
+     */
+    static int moved(NotificationManager notifications)
+    {
+        int importance = NotificationManager.IMPORTANCE_LOW;
+        NotificationChannel old = notifications.getNotificationChannel(OLD_CHANNEL);
+        if (old == null)
+            return importance;
+        importance = kept(old.getImportance());
+        try {
+            notifications.deleteNotificationChannel(OLD_CHANNEL);
+            Log.i(TAG, "Steps: the card moved to its own channel, at low importance, from the minimal one of an older Sioul.");
+        } catch (SecurityException e) {
+            // Android refuses while the running service's card is still on it: deleted at the next card,
+            // once the card is on the new channel.
+            Log.i(TAG, "Steps: the old channel is deleted at the next card.");
+        }
+        return importance;
+    }
+
+    /** The new channel's importance from the old one's: minimal becomes low; off, or above low, stays. */
+    static int kept(int old)
+    {
+        return old == NotificationManager.IMPORTANCE_NONE || old > NotificationManager.IMPORTANCE_LOW ? old : NotificationManager.IMPORTANCE_LOW;
+    }
+
+    /** What the card and its public version on the lock screen share. */
+    private static Notification.Builder base(Context context)
+    {
+        return new Notification.Builder(context, CHANNEL)
+            .setSmallIcon(R.drawable.sioul_notification)
+            .setColor(context.getColor(R.color.sioul_green))
+            .setCategory(Notification.CATEGORY_SERVICE)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setShowWhen(false)
+            .setGroup(GROUP);
+    }
+
+    private JSONObject throughWords()
+    {
+        if (through.isEmpty())
+            return null;
+        try {
+            return new JSONObject(through);
+        } catch (JSONException e) {
+            return null;
+        }
+    }
+
+    /**
+     * One of the card's "Let everything through" buttons: on for `minutes`
+     * (0: until you stop it), or stopped. To DndReceiver, in Sioul's own
+     * process, where do-not-disturb is applied: from the lock screen too,
+     * without unlocking (a broadcast, never an activity).
+     */
+    private static Notification.Action throughAction(Context context, int code, String title, boolean on, int minutes)
+    {
+        Intent press = new Intent(context, DndReceiver.class).setAction(DndReceiver.THROUGH).putExtra("on", on).putExtra("minutes", minutes);
+        PendingIntent pending = PendingIntent.getBroadcast(context, code, press, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        Notification.Action.Builder action = new Notification.Action.Builder(null, title, pending);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S)
+            action.setAuthenticationRequired(false);
+        return action.build();
     }
 
     private JSONObject callsWords()
@@ -703,11 +814,14 @@ public final class StepService extends Service
         String channel = answer.optString("channel", channelName);
         JSONObject callsSaid = answer.optJSONObject("calls");
         String callsNow = callsSaid == null ? calls : callsSaid.toString();
-        if (!said.equals(line) || !words.equals(title) || !channel.equals(channelName) || !callsNow.equals(calls)) {
+        JSONObject throughSaid = answer.optJSONObject("through");
+        String throughNow = throughSaid == null ? through : throughSaid.toString();
+        if (!said.equals(line) || !words.equals(title) || !channel.equals(channelName) || !callsNow.equals(calls) || !throughNow.equals(through)) {
             line = said;
             title = words;
             channelName = channel;
             calls = callsNow;
+            through = throughNow;
             refresh();
             // When, for the time each change takes to show (adb logcat -s sioul); nothing of what it says.
             Log.i(TAG, "Steps: the notification says the state now.");

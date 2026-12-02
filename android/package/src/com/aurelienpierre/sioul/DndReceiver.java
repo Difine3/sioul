@@ -35,7 +35,8 @@ import android.util.Log;
  * comes first is decided, the other finds nothing new. Each decision is
  * logged, without anything of the person's. The state found at a restart or
  * an update is noted, so that the next change counts from it. Also Sioul's
- * switch pressed on its quick-settings tile (DndTile).
+ * switch pressed on its quick-settings tile (DndTile), and "Let everything
+ * through" pressed on the persistent notification (THROUGH).
  */
 public final class DndReceiver extends BroadcastReceiver
 {
@@ -48,6 +49,14 @@ public final class DndReceiver extends BroadcastReceiver
      * decided here as Android's own broadcast is, whichever comes first.
      */
     static final String HEARD = "com.aurelienpierre.sioul.action.DND_HEARD";
+    /**
+     * "Let everything through", pressed on the persistent notification
+     * (StepService's buttons), on the lock screen too: extras `on` and
+     * `minutes` (0: until you stop it). Sent by Sioul alone (not exported).
+     * Its time is taken as it is heard, so that of two presses in a row the
+     * second stays, whichever thread writes first.
+     */
+    static final String THROUGH = "com.aurelienpierre.sioul.action.DND_THROUGH";
     private static final int CODE = 0x5138;
     /** A look again waits this long at most, the broadcast held open meanwhile. */
     private static final long WAIT_MS = 5_000;
@@ -67,6 +76,9 @@ public final class DndReceiver extends BroadcastReceiver
 
     /** Sioul's switch pressed on its tile: on, or off, as it is not now (Rust). */
     static native String nativeToggle();
+
+    /** "Let everything through" pressed: {on, minutes}; the persistent notification's words now (Rust). */
+    static native String nativeThrough(String json);
 
     @Override
     public void onReceive(Context context, Intent intent)
@@ -97,6 +109,19 @@ public final class DndReceiver extends BroadcastReceiver
                 nativeToggle();
             });
             return;
+        case THROUGH: {
+            final boolean on = intent.getBooleanExtra("on", false);
+            final int minutes = Math.max(0, intent.getIntExtra("minutes", 0));
+            // Its time heard, here, in the order of the presses: each is applied on a thread of its own.
+            final long at = System.currentTimeMillis();
+            Log.i(DoseAlarms.TAG, "Let everything through: " + (on ? (minutes > 0 ? "for " + minutes + " min." : "until stopped.") : "stopped."));
+            later(goAsync(), "let through", () -> {
+                DoseAlarms.load(app);
+                // Applied here, the card's words told to the service (Rust's `steps::tell_note`), then sent.
+                nativeThrough("{\"on\":" + on + ",\"minutes\":" + minutes + ",\"at\":" + at + "}");
+            });
+            return;
+        }
         case NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED:
         case NotificationManager.ACTION_AUTOMATIC_ZEN_RULE_STATUS_CHANGED:
             heard(app, intent, goAsync());

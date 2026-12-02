@@ -583,8 +583,9 @@ pub fn now(s: &Session, _args: &Args) -> Result<Answer, String> {
     let until = mode.until.as_ref().map(|z| sioul_core::quiet::until_text(&s.tr, z, &now)).unwrap_or_default();
     // Do-not-disturb, on every device: why it holds, until when.
     // As the window reads them: the devices gone from the sharing as As usual, the pause ending Reachable (F1, F7).
-    let sources = everywhere::sources_at(&overrides, &blocks, &now);
-    let dnd = everywhere::now(&config.dnd, &sources, everywhere::read_switch("").latest().as_ref(), stamp);
+    let switch = everywhere::read_switch("");
+    let sources = everywhere::sources_at(&overrides, &blocks, &now).with_switch(&switch);
+    let dnd = everywhere::now(&config.dnd, &sources, switch.latest().as_ref(), stamp);
     let dnd_until = dnd.until().map(instant).unwrap_or_default();
     // What reaches the person now, row by row of the matrix of what reaches them.
     let matrix = Attention::of(config);

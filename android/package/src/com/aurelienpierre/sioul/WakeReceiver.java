@@ -19,7 +19,8 @@ import java.util.concurrent.atomic.AtomicBoolean;
  * the wakings as they are now; its look, a little before each ring and as
  * each night starts, which asks Rust after the sync app had its twenty
  * seconds (Sioul may be frozen while another device changed the night); a
- * try ("Try the alarm"), rung the same way and nothing else; Stop and 10 min
+ * try ("Try the alarm"), rung the same way and nothing else; a waking
+ * another device rings, shown here silently (QUIET); Stop and 10 min
  * later; and the phone's own moments: started (before its first
  * unlock, then after), Sioul updated, the time or the zone changed, "Alarms &amp;
  * reminders" allowed again, each giving the alarms again. Rust is asked on a
@@ -55,6 +56,12 @@ public final class WakeReceiver extends BroadcastReceiver
             WakeRinger.ring(app, at, true, last);
             return;
         }
+        case WakeAlarms.QUIET:
+            // Another device rings this waking: shown here without a sound, and the next one armed.
+            Log.i(DoseAlarms.TAG, "Waking: shown silently here; another device rings it.");
+            WakeAlarms.showQuiet(app, intent.getStringExtra(WakeAlarms.TEXT));
+            WakeAlarms.arm(app, "shown silently");
+            return;
         case WakeAlarms.LOOK:
             WakeAlarms.arm(app, "looked");
             ask(app, true, "looked");
