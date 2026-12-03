@@ -4691,7 +4691,12 @@ mod tests {
         sioul_core::config::stand_ins_only();
         use sioul_core::vdir::{self, Kind};
         sioul_core::agenda::own_addresses_here(Some(&["camille.n8@example.org"]));
-        let account = "put-back-n8";
+        // This process's own account: its files' kept versions (the sharing's history) from an
+        // earlier run on these folders would else be read as this run's.
+        let account = &format!("put-back-n8-{}", std::process::id());
+        // What an earlier run on these folders left taken away first.
+        let _ = std::fs::remove_dir_all(Kind::Calendars.root().join(account));
+        let _ = std::fs::remove_dir_all(sioul_core::config::state_dir().join("dav").join(account));
         vdir::prepare(Kind::Calendars, account, "mine", "Mine", None).unwrap();
         let dir = Kind::Calendars.root().join(account).join("mine");
         let root = sioul_sync::history::root(&memory_path());
@@ -4720,7 +4725,12 @@ mod tests {
         // Writes Sioul's files where it reads them: never the person's own (review of 36002ea).
         sioul_core::config::stand_ins_only();
         use sioul_core::vdir::{self, Kind};
-        let account = "put-back-rule";
+        // This process's own account: its files' kept versions (the sharing's history) from an
+        // earlier run on these folders would else be read as this run's.
+        let account = &format!("put-back-rule-{}", std::process::id());
+        // What an earlier run on these folders left (the calendar's read-only mark) taken away first.
+        let _ = std::fs::remove_dir_all(Kind::Calendars.root().join(account));
+        let _ = std::fs::remove_dir_all(sioul_core::config::state_dir().join("dav").join(account));
         vdir::prepare(Kind::Calendars, account, "mine", "Mine", None).unwrap();
         let dir = Kind::Calendars.root().join(account).join("mine");
         let root = sioul_sync::history::root(&memory_path());
