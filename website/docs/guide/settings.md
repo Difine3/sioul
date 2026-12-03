@@ -68,7 +68,7 @@ See [What reaches you, and when](notifications.md).
 
 ## Rules {#rules}
 
-One list of sentences, "when this happens, do that": your own rules, each with its switch, **Edit**, **✕** and what it did lately; the rules kept elsewhere (a project's routes, a budget's mail rules, Mail's filters, a topic's senders), said the same way, each opening where it is kept; **Add a rule…**, from nothing or from a message. A second tab, **Presets**, holds the rules that come with Sioul. See [Rules](rules.md).
+One table of rules, "when this happens, do that": a row each, its switch, what happens, its conditions, what it does and a mark, sorted by any column, searched and filtered; your own rules, those Sioul runs by itself (each with its switch there), and the rules kept elsewhere (a project's routes, a budget's mail rules, Mail's filters, a topic's senders), said the same way, each opening where it is kept. A row opens its card: change, duplicate, remove, and what it did lately. **Add a rule…** starts from nothing, from a message, or from a preset that fills it in. See [Rules](rules.md).
 
 ## Reminders {#reminders}
 

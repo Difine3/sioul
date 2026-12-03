@@ -68,7 +68,7 @@ Voir [Ce qui vous joint, et quand](notifications.md).
 
 ## Règles {#rules}
 
-Une seule liste de phrases, « quand ceci arrive, faire cela » : vos propres règles, chacune avec son interrupteur, **Modifier**, **✕** et ce qu’elle a fait dernièrement ; les règles gardées ailleurs (les routes d’un projet, les règles de courriel d’un budget, les filtres des courriels, les expéditeurs d’un thème), dites de la même façon, chacune ouvrant l’endroit où elle est gardée ; **Ajouter une règle…**, de rien ou d’un courriel. Un second onglet, **Préréglages**, tient les règles qui viennent avec Sioul. Voir [Les règles](rules.md).
+Un seul tableau de règles, « quand ceci arrive, faire cela » : une ligne chacune, son interrupteur, ce qui arrive, ses conditions, ce qu’elle fait et une marque, trié par n’importe quelle colonne, avec une recherche et des filtres ; vos propres règles, celles que Sioul fait tourner de lui-même (chacune avec son interrupteur là), et les règles gardées ailleurs (les routes d’un projet, les règles de courriel d’un budget, les filtres des courriels, les expéditeurs d’un thème), dites de la même façon, chacune ouvrant l’endroit où elle est gardée. Une ligne ouvre sa fiche : changer, dupliquer, retirer, et ce qu’elle a fait dernièrement. **Ajouter une règle…** part de rien, d’un courriel, ou d’un préréglage qui la remplit. Voir [Les règles](rules.md).
 
 ## Rappels {#reminders}
 

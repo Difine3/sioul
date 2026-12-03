@@ -2,21 +2,23 @@
 // Copyright © 2026 Aurélien Pierre
 
 // Settings ▸ Rules (docs/rules.md, "The view"), at a phone's width, 412
-// points, on a stand-in for Sioul. The list (RulesTab.qml): rules grouped
-// under what happens, those of the same "when" together under it; a rule of
-// yours switched off and removed (what it asks of Sioul); what it did lately
-// folded, made when first opened, each act with Undo and Not for this one;
-// a rule kept elsewhere saying where, its link opening it there, without a
-// switch or Edit. The presets' tab: a written line each, no switch, "Off
-// where it is set." and a link where a setting changes it. The editor
-// (RuleEditor.qml) built from declarations alone: a type and a field added
-// here, never written into the editor, show up with their value's control;
-// what is not available yet is greyed with "later" and never chosen; a
-// parameter fixed or taken from the message; the preview's count and "Also
-// for these messages" unticked; Save sends the rule as edited; a rule of
-// yours opened by its sentence, filled in, saved with its id. "Add a
-// rule…"'s three starts (RuleStart.qml). Nothing past the screen's edge. Run
-// by tools/qml-test.sh.
+// points, on a stand-in for Sioul. The table (RulesTab.qml): one row per
+// rule in its order, a column's head pressed twice, the marks (★ ☆ = ↗)
+// and a twin's line, two lines a row on a phone; the search, accents and
+// capitals aside, and the filters by what happens and what it does; the
+// keyboard from the search into the table, Space and Enter, no letter; a
+// rule switched off and removed from its card, a newer Sioul's shown only
+// and its removal asked first; what it did lately in its card, Undo and Not
+// for this one where they belong; a row kept elsewhere opening its place; a
+// preset as a row with its switch, its card's choices and its details; Put
+// back as the preset has it, Duplicate, a preset's action changed. The
+// editor (RuleEditor.qml) built from declarations alone: a type and a field
+// added here, never written into the editor, show up with their value's
+// control; what is not available yet is greyed with "later" and never
+// chosen; a parameter fixed or taken from the message; the preview's count
+// and "Also for these messages" unticked; Save sends the rule as edited.
+// "Add a rule…"'s three starts (RuleStart.qml). Nothing past the screen's
+// edge. Run by tools/qml-test.sh.
 
 import QtQuick
 import QtQuick.Controls.Basic
@@ -439,7 +441,7 @@ Item {
             compare([sent[0].rule.id, sent[0].rule.then.with.days].join("|"), "preset:payment-refused-task|3")
         }
 
-        // Her points of 2 December: ★ a rule as its preset has it, ☆ one changed since, whose card
+        // The points of 2 December: ★ a rule as its preset has it, ☆ one changed since, whose card
         // puts it back as the preset has it (its id and switch kept); a preset's "when" and action
         // can be changed too; any rule can be duplicated, the copy opened new to change.
         function test_marks_put_back_and_duplicate() {
