@@ -60,7 +60,7 @@ En dehors de vos heures de travail, les pages Projets et Temps montrent les proj
 
 ## Si votre travail est du code {#if-your-work-is-code}
 
-**Tâches ⚙ ▸ Code ▸ Tickets et pull requests GitHub en tâches** apporte en tâches les tickets dont vous êtes responsable et les relectures qu’on vous demande, toutes les trente minutes, avec un jeton en lecture seule ; rien n’est écrit sur GitHub. Une route d’un projet dont les **Mots dans le sujet** nomment un dépôt (`fernhill-site`) range les nouvelles tâches de ce dépôt dans le projet du client, et les courriels de notification de GitHub sont liés à leur tâche à leur arrivée. Leur temps compte comme celui de toute tâche. [Les réglages des tâches](tasks.md#the-tasks-settings), [Sioul pour les développeurs](for-developers.md)
+**L’extension GitHub** (Réglages ▸ Extensions) apporte en tâches les tickets dont vous êtes responsable et les relectures qu’on vous demande, dans une liste que vous choisissez, avec un jeton en lecture seule ; rien n’est écrit sur GitHub. Une route d’un projet dont les **Mots dans le sujet** nomment un dépôt (`fernhill-site`) range les nouvelles tâches de ce dépôt dans le projet du client, et les courriels de notification de GitHub sont liés à leur tâche à leur arrivée. Leur temps compte comme celui de toute tâche. [Extensions](settings.md#extensions), [Sioul pour les développeurs](for-developers.md)
 
 ## Une journée avec Sioul {#a-day-with-sioul}
 

@@ -10,8 +10,8 @@ Sioul brings the issues and pull requests that are yours as tasks, in the same p
 
 ## Set it up, once {#set-it-up}
 
-1. **A token that reads.** In **Tasks ⚙**, last, under **Code**: **GitHub issues and pull requests as tasks**. **Make a token on GitHub** opens GitHub's page with its rights filled in (issues, pull requests and metadata, read only, for a year); choose the repositories, all of yours or some, make it, and paste it into **GitHub token**. It stays in your system's keyring. GitHub removes a token unused for a year; when it ends, the status line says GitHub refused it, and a new one goes in the same place. [The Tasks settings](tasks.md#the-tasks-settings)
-2. **What comes.** **Assigned to you** and **Your review asked** are on; **Opened by you** and **Mentioning you** are off until you want them. They come into a list "GitHub", every thirty minutes while Sioul is open, and that list is work: its tasks come in your working hours.
+1. **The GitHub extension, with a token that reads.** In **Settings ▸ Extensions**, GitHub's line: **Enable**, then **Sign in…**. **Make one on github.com** opens GitHub's page with its rights filled in (issues, pull requests and metadata, read only, for a year); choose the repositories, all of yours or some, make the token, and paste it into Sioul's form. It stays in your system's keyring. When it ends, GitHub refuses it, Sioul says so, and a new one goes in the same place. If you used Sioul's own GitHub connector (Sioul 0.1.0), **Enable** moves your list and your token, binding the same tasks rather than copying them. [Extensions](settings.md#extensions)
+2. **What comes.** Four sets, each brought only when you give it a task list on the extension's line: **Assigned to you**, **Reviews asked of you**, **Opened by you**, **Mentioning you**; a set without a list stays **Not brought**. They are refreshed with the other extensions, and soon after GitHub's own notification mail arrives. A list counts as work if you set it so: its tasks then come in your working hours.
 3. **A project per repository**, or per client: on the project's page, **Mail that comes here by itself** ▸ **Add a route**, with the repository's name in **Words in the subject** (`fernhill-site`). The repository's new tasks go into that project, and so does GitHub's mail about it. [Mail that comes here by itself](projects.md#mail-that-comes-here-by-itself)
 4. **Look, or plan.** In Agenda ⚙ ▸ **Your agendas**, the GitHub list's **Details…** has **Its tasks in your plan**: on, its tasks take time in your plan like any other; unticked, they stay on the Tasks page to look at, and take no time in **Now**, the Day or the Week. [Several agendas](agenda.md#several-agendas)
 
@@ -19,7 +19,7 @@ Sioul brings the issues and pull requests that are yours as tasks, in the same p
 
 - **GitHub's**: the title and the link, written again when they change; whether it is open. Closed there, it is done here (dropped when closed as not planned or a duplicate); reopened there, it comes back.
 - **Yours**: a date, a length, steps, a kind, a project, notes, a list to tick. They stay through GitHub's changes. A task you marked done or dropped here stays so while it stays open there.
-- **No longer yours** (unassigned, the review given): Sioul asks GitHub for it; closed, it is done here; still open and unchanged for an hour, it is dropped here. It never disappears without a trace.
+- **No longer yours** (unassigned, the review given): it is dropped here once, never deleted, and never disappears without a trace.
 - **Its mail**: GitHub's notification mail about an issue that is yours is tied to its task, and to that task's project, as it arrives. Mail about an issue that is not yours makes nothing. The reply address GitHub puts in a notification, which would post as you, is never shown.
 
 ## Notes that document the work {#notes}

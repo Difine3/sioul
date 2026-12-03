@@ -60,7 +60,7 @@ Outside your working hours, the Projects and Time pages show the projects for wh
 
 ## If your work is code {#if-your-work-is-code}
 
-**Tasks ⚙ ▸ Code ▸ GitHub issues and pull requests as tasks** brings the issues assigned to you and the reviews asked of you as tasks, every thirty minutes, with a read-only token; nothing is written to GitHub. A project's route whose **Words in the subject** name a repository (`fernhill-site`) takes that repository's new tasks into the client's project, and GitHub's notification mail is tied to its task as it arrives. Their time counts as any task's. [Tasks settings](tasks.md#the-tasks-settings), [Sioul for developers](for-developers.md)
+**The GitHub extension** (Settings ▸ Extensions) brings the issues assigned to you and the reviews asked of you as tasks, into a list you choose, with a read-only token; nothing is written to GitHub. A project's route whose **Words in the subject** name a repository (`fernhill-site`) takes that repository's new tasks into the client's project, and GitHub's notification mail is tied to its task as it arrives. Their time counts as any task's. [Extensions](settings.md#extensions), [Sioul for developers](for-developers.md)
 
 ## A day with Sioul {#a-day-with-sioul}
 
