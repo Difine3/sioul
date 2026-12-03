@@ -51,6 +51,11 @@ Item {
 
     // The agenda whose new calendar is being made ("<extension>/<agenda>"), and what
     // Agenda ⚙ knows to make one (`agenda::setup`: its accounts, the persons each role may name).
+    // An extension's every field, empty: what a section reads for the moment a shorter list
+    // takes its place away, before it goes.
+    readonly property var blank: ({ id: "", name: "", about: "", version: "", brings: "", sites: "", signIn: "", line: "", detail: "", unusable: "", problem: "", waiting: "",
+            usable: false, installed: false, enabled: false, signedIn: false, needsSignIn: false, running: false, warn: false, agendas: [], sets: [], taskSets: [] })
+
     property string making: ""
     // The account it is made on.
     property string makingOn: ""
@@ -135,13 +140,18 @@ Item {
             }
         }
 
+        // Counted, not the list itself: a list read again (each choice made below brings a
+        // new one) would make every section again, the page's height falling to nothing
+        // for a moment and its scroll sent back to the top (reported on 3 December 2026).
+        // Each section reads its extension by its place, and stays.
         Repeater {
-            model: tab.view.offers
+            model: (tab.view.offers || []).length
 
             delegate: Section {
                 id: offer
 
-                required property var modelData
+                required property int index
+                readonly property var modelData: (tab.view.offers || [])[offer.index] || tab.blank
 
                 objectName: "extension:" + offer.modelData.id
                 Layout.fillWidth: true
@@ -159,10 +169,11 @@ Item {
                 }
                 // What it brings, the sites it talks to, whether it keeps a sign-in: said before anything is enabled.
                 Repeater {
-                    model: [offer.modelData.brings, offer.modelData.sites, offer.modelData.signIn]
+                    model: 3
 
                     delegate: Label {
-                        required property string modelData
+                        required property int index
+                        readonly property string modelData: [offer.modelData.brings, offer.modelData.sites, offer.modelData.signIn][index] || ""
 
                         Layout.fillWidth: true
                         text: modelData
@@ -190,10 +201,11 @@ Item {
                     color: tab.theme.muted
                 }
                 Repeater {
-                    model: [offer.modelData.unusable, offer.modelData.problem, offer.modelData.waiting]
+                    model: 3
 
                     delegate: Label {
-                        required property string modelData
+                        required property int index
+                        readonly property string modelData: [offer.modelData.unusable, offer.modelData.problem, offer.modelData.waiting][index] || ""
 
                         Layout.fillWidth: true
                         visible: modelData !== ""
@@ -217,12 +229,13 @@ Item {
                 // Each agenda it brought: its name as the extension gave it (plain text, never
                 // Sioul's voice), where its lessons go and how it went, and the calendar chosen.
                 Repeater {
-                    model: offer.modelData.agendas
+                    model: (offer.modelData.agendas || []).length
 
                     delegate: ColumnLayout {
                         id: agenda
 
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData: (offer.modelData.agendas || [])[agenda.index] || ({})
                         // "Choose…", then a new calendar on each account, then the calendars of yours that may be written.
                         readonly property var choices: [{ choice: "", label: tab.sioul.text("extension-calendar-choose") }].concat(tab.view.calendars || [])
 
@@ -385,12 +398,13 @@ Item {
                 // Each set of contacts it brought: its name as the extension gave it (plain text,
                 // never Sioul's voice), where its contacts go and how it went, and the address book chosen.
                 Repeater {
-                    model: offer.modelData.sets || []
+                    model: (offer.modelData.sets || []).length
 
                     delegate: ColumnLayout {
                         id: contactSet
 
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData: (offer.modelData.sets || [])[contactSet.index] || ({})
                         // "Choose…", then a new address book on each account, then the address books of yours that may be written.
                         readonly property var choices: [{ choice: "", label: tab.sioul.text("extension-book-choose") }].concat(tab.view.books || [])
 
@@ -431,12 +445,13 @@ Item {
                 // Each set of tasks it brought: its name as the extension gave it (plain text, never
                 // Sioul's voice), where its tasks go and how it went, and the list chosen or "Not brought".
                 Repeater {
-                    model: offer.modelData.taskSets || []
+                    model: (offer.modelData.taskSets || []).length
 
                     delegate: ColumnLayout {
                         id: taskSet
 
-                        required property var modelData
+                        required property int index
+                        readonly property var modelData: (offer.modelData.taskSets || [])[taskSet.index] || ({})
                         // "Not brought", the task lists of yours that may receive them, then a new list on each account.
                         readonly property var choices: tab.view.lists || []
 

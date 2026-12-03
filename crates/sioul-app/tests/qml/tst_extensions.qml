@@ -148,6 +148,29 @@ Item {
         }
     }
 
+    // The tab in a scrolled page, as Settings shows it.
+    Component {
+        id: scrolledComponent
+
+        ScrollView {
+            id: scrolled
+
+            property alias tab: inner
+
+            width: 860
+            height: 300
+            contentWidth: availableWidth
+
+            ExtensionsTab {
+                id: inner
+
+                width: scrolled.availableWidth
+                sioul: mock
+                theme: testTheme
+            }
+        }
+    }
+
     TestCase {
         name: "Extensions"
         when: windowShown
@@ -337,6 +360,44 @@ Item {
             chosen.activated(0)
             none.activated(3)
             compare(mock.asked, ["book timetable clients new:cloud", "book timetable clients new:local"], "the one already chosen, and Choose…, ask nothing")
+        }
+
+        // Reported on 3 December 2026: a choice in a combo box sent the whole page back
+        // to its top. The list read again after a choice (Sioul's answer) keeps every
+        // section and every combo box as they were, and the page where it was scrolled.
+        function test_a_choice_keeps_the_page_where_it_was() {
+            const offers = place => [
+                offer({ id: "first", name: "First", installed: true, enabled: true, signedIn: true, agendas: [{ id: "kids", name: "Kids", line: "In Kids.", warn: false, place: "local/kids" }] }),
+                offer({ id: "second", name: "Second", installed: true, enabled: true, signedIn: true, sets: [{ id: "people", name: "People", line: "Choose the address book.", warn: true, place: "" }] }),
+                offer({ id: "third", name: "Third", installed: true, enabled: true, signedIn: true, taskSets: [{ id: "assigned", name: "Assigned", line: "Not brought.", warn: false, place: place }] })
+            ]
+            mock.extensions = view(offers(""))
+            mock.asked = []
+            const page = createTemporaryObject(scrolledComponent, root)
+            verify(page !== null)
+            waitForRendering(page)
+            const flick = page.contentItem
+            verify(flick.contentHeight > page.height + 200, "a page taller than its view: " + flick.contentHeight)
+            const list = find(page.tab, "extensionList:assigned")
+            const section = find(page.tab, "extension:third")
+            flick.contentY = flick.contentHeight - page.height
+            const kept = flick.contentY
+            verify(kept > 200)
+            // Chosen as a person does: the combo box's list opened, an item clicked in it.
+            list.forceActiveFocus()
+            list.popup.open()
+            tryCompare(list.popup, "opened", true)
+            list.activated(1)
+            list.popup.close()
+            compare(mock.asked, ["list third assigned place:local/github"])
+            // Sioul's answer: the same list read again, the choice in it.
+            mock.extensions = view(offers("local/github"))
+            waitForRendering(page)
+            wait(100)
+            verify(find(page.tab, "extension:third") === section, "the section stays the same, never made again")
+            verify(find(page.tab, "extensionList:assigned") === list, "its combo box too")
+            compare(list.currentIndex, 1, "the choice shown")
+            compare(flick.contentY, kept, "the page stays where it was scrolled")
         }
 
         function test_each_set_of_tasks_says_where_its_tasks_go_or_that_it_is_not_brought() {
