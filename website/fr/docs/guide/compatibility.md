@@ -23,12 +23,31 @@ Rien ici ne va au-delà de ce qui est construit. Les normes derrière chaque lig
 | [Les autres applications sur les mêmes comptes](#other-apps-on-the-same-accounts) | Thunderbird et les applications de courriel des téléphones ; Nextcloud Tasks, Tasks.org ; DAVx⁵ avec OpenTasks ou jtx Board | **Attendu**, d’après leur code. **Limite** : une attente qu’une autre application a écrite sous la forme propre à la RFC 9253, changée sur Android par DAVx⁵ |
 | [Les notes](#notes) | Obsidian, Nextcloud Notes, tout éditeur Markdown | **Testé** sur des fichiers écrits comme chacun les écrit |
 | [Partager entre vos appareils](#sharing-between-your-devices) | Nextcloud d’abord ([où en trouver un](#where-to-get-a-nextcloud)) ; toute application qui garde un dossier en accord : Nextcloud, l’eDrive de Murena, Syncthing, Dropbox, Google Drive, OneDrive… | **Testé** avec un simulateur de la façon dont se comportent les applications de synchronisation, et avec eDrive sur un téléphone ; **attendu** avec les autres |
-| [Les sites](#sites) | les sites web qui fonctionnent dans Chrome ou Chromium : messageries sécurisées, discussions, appels ; clés de sécurité | **Attendu** ; vu fonctionner avec Proton Mail. **Limites** : sur Android, les sites s’ouvrent dans votre navigateur |
+| [Les sites](#sites) | les sites web qui fonctionnent dans Chrome ou Chromium : messageries sécurisées, discussions, appels ; clés de sécurité | **Attendu** ; vu fonctionner avec Proton Mail. **Limites** : sur Android, aucune notification de site rassemblée, ni caméra, ni micro, ni clé de sécurité dans Sioul |
 | [Identifiants et clés](#logins-and-keys) | Bitwarden (son cloud, votre propre serveur, Vaultwarden) ; OpenPGP avec GnuPG et les autres logiciels de courriel | GnuPG **testé** dans les deux sens ; Bitwarden **testé** avec un vrai coffre, utilisé chaque jour (6 octobre 2026) |
 | [Antivirus et courrier scanné](#antivirus-and-scanned-letters) | ClamAV, Microsoft Defender, Tesseract et Poppler | **Testé** sur Linux ; Defender **attendu** |
 | [Agents d’IA](#ai-agents) | Claude Code, Claude Desktop, les autres clients MCP qui lancent un programme | **Testé** seul, et dans Claude Code (10 novembre 2026) ; pas encore dans Claude Desktop |
 | [GitHub](#github) | vos tickets et pull requests, lus avec un jeton, par son extension | **Pas testé** avec GitHub lui-même |
-| [Systèmes](#systems) | Linux (AppImage, Flatpak), Windows 10 et 11, macOS 13 et suivants ; Android 9 et suivants (un APK) | Linux utilisé chaque jour ; Windows et macOS construits et testés par GitHub, pas encore lancés par une personne ; Android utilisé chaque jour sur un téléphone |
+| [Systèmes](#systems) | Linux (AppImage, Flatpak), Windows 10 et 11, macOS 13 et suivants ; Android 9 et suivants (un APK) | Linux utilisé chaque jour ; Windows et macOS construits et testés par GitHub, pas encore lancés par une personne ; Android utilisé chaque jour sur un téléphone, avec moins de parties ([Les limites selon le système](#platform-limits)) |
+
+## Les limites selon le système {#platform-limits}
+
+Sioul fonctionne sous Linux, Windows, macOS et Android, mais pas de la même façon partout, et pas essayé aussi loin partout. Ce qu’il faut savoir avant de choisir un système :
+
+| Où | Ce qui diffère ou manque | À quel point c’est sûr |
+|---|---|---|
+| **Windows et macOS** | la même fenêtre que sous Linux ; sous Windows, la fenêtre fermée, les rappels ne viennent que tant que Sioul tourne dans la zone de notification | construits et testés par GitHub à chaque changement, **pas encore lancés par une personne** ; l’antivirus sous Windows construit, jamais lancé là |
+| **Android : les appels** | Sioul filtre les appels selon vos règles (sur un téléphone Android seulement ; il ne répond ni n’écoute jamais) | construit, **pas encore essayé sur un téléphone** : seulement des vérifications sur un ordinateur |
+| **Android : les sites** | un site s’ouvre dans un écran de Sioul, connecté une fois, ou dans votre navigateur là où le moteur web du téléphone ne peut pas le porter ; Sioul n’y rassemble aucune notification de site, et ne donne à aucun site la caméra, le micro, une clé de sécurité ni une clé d’accès ([Les sites](sites.md#on-a-phone-or-a-tablet)) | construit |
+| **Android : les lettres papier** | les scans ne sont pas lus (pas d’OCR) : le téléphone montre les lettres qu’un ordinateur a lues | — |
+| **Android : les pièces jointes** | aucun antivirus que Sioul puisse appeler : les pièces jointes ne sont pas vérifiées, et Sioul le dit dans le courriel | — |
+| **Android : Bitwarden** | le coffre s’ouvre avec votre mot de passe maître et un code, jamais avec une clé de sécurité | — |
+| **Téléphones et tablettes : OpenPGP sur une clé de sécurité** | tenue contre le téléphone (NFC) ou branchée sur son port USB-C | **testé contre une carte de substitution seulement**, pas encore avec une vraie clé ; sur ordinateur, essayé avec une vraie clé sous Linux, pas encore sous Windows ni macOS |
+| **Téléphones et tablettes : ce que Sioul garde** | pas encore scellé sur le disque du téléphone (sur un ordinateur, si), et pas de ligne de commande, donc pas d’agent d’IA | — |
+| **Proton Mail par son Bridge** | pas essayé : le certificat propre au Bridge devrait d’abord être ajouté à votre système ; Proton Mail fonctionne comme [site](#sites) | **pas essayé** |
+| **iPhone et iPad** | pas pris en charge | — |
+
+Ce que contient chaque partie de Sioul, la version publiée ou seulement la version en développement, et jusqu’où chacune a été essayée : [Ce qui est construit, et jusqu’où c’est essayé](status.md).
 
 ## Courriels {#mail}
 
@@ -168,7 +187,7 @@ Les sites tournent dans Qt WebEngine, le moteur de Chromium, dans un profil à e
 | Les clés de sécurité (FIDO2, WebAuthn) | une clé USB comme une YubiKey ; sur Linux, un Qt WebEngine construit avec udev (celui de Fedora l’est) | — | GitHub, Google, Proton, Bitwarden | les clés d’accès gardées dans un téléphone ou dans le système : pas sur Linux ni macOS. Sur Windows, la boîte de dialogue de Windows elle-même demande. Un simple toucher ne montre rien dans Sioul |
 | Les téléchargements et les PDF | — | — | — | les téléchargements vont dans votre dossier de téléchargements ; un PDF s’ouvre dans la vue du site |
 | Les identifiants de Bitwarden | voir [Identifiants et clés](#logins-and-keys) | | | |
-| Sur Android | — | — | — | les sites s’ouvrent dans votre navigateur : aucune connexion gardée par Sioul, aucune notification rassemblée |
+| Sur Android | le moteur web d’Android (Android System WebView), version 120 ou suivante | — | — | un site s’ouvre dans un écran de Sioul, connecté une fois, ou dans votre navigateur là où le moteur ne peut pas le porter ; aucune notification rassemblée, ni caméra, ni micro, ni position, ni clé de sécurité, ni clé d’accès ([Les sites](sites.md#on-a-phone-or-a-tablet)) |
 
 ## Identifiants et clés {#logins-and-keys}
 
@@ -207,13 +226,13 @@ Comment en connecter un, et ce qu’il peut voir : [Avec un agent d’IA](ai-a
 | | Linux | Windows | macOS | Android |
 |---|---|---|---|---|
 | Paquet | AppImage, Flatpak, ou depuis les sources | un installateur, Windows 10 et 11 (64 bits) | une image disque, macOS 13 et suivants | un APK de la page des versions, installé à la main (Android 9 et suivants, 64 bits) |
-| À quel point c’est sûr | utilisé chaque jour, sur Fedora | construit et testé par GitHub à chaque changement, pas encore lancé par une personne | de même | utilisé chaque jour sur un téléphone (Android 12) |
+| À quel point c’est sûr | utilisé chaque jour, sur Fedora | construit et testé par GitHub à chaque changement, pas encore lancé par une personne | de même | utilisé chaque jour sur un téléphone (Android 16) |
 | Les mots de passe sont gardés dans | votre trousseau (GNOME Keyring, KWallet) | le Gestionnaire d’identification | le Trousseau d’accès | le KeyStore d’Android |
 | Les rappels, fenêtre fermée | oui | tant que Sioul tourne dans la zone de notification ; aucun une fois quitté | oui | les prises, le réveil et les rappels des événements ; les nouveaux courriels et les codes tant que le téléphone partage et reste à jour en arrière-plan |
 | Les notifications | oui, avec des boutons ; le temps qui court | oui | oui | les prises, le temps qui court, le réveil, les rappels des événements, les nouveaux courriels, un code que vous avez demandé, un repas, une sieste ou la nuit qui arrivent, la fin de la journée |
 | Les pièces jointes vérifiées | ClamAV, s’il est installé (pas dans le Flatpak) | Microsoft Defender | ClamAV, de Homebrew | non |
 | Le courrier scanné, lu | Tesseract et Poppler, s’ils sont installés | de même | de même, de Homebrew | non |
-| Les sites | dans Sioul | dans Sioul | dans Sioul | dans votre navigateur |
+| Les sites | dans Sioul | dans Sioul | dans Sioul | dans Sioul, sans leurs notifications, ou dans votre navigateur |
 | Les clés de sécurité dans les sites | clés USB, leur code PIN demandé par Sioul | la boîte de dialogue de Windows | clés USB pas vérifiées ; pas de Touch ID | celles de votre navigateur |
 | L’**Itinéraire** d’un événement | un lien `geo:` quand une application ou un gestionnaire est réglé pour eux, comme le nomme `xdg-mime query default x-scheme-handler/geo`, sinon la page d’OpenStreetMap | un lien `geo:` quand une application a enregistré le protocole `geo`, sinon la page d’OpenStreetMap ; pas encore vérifié | un lien `geo:` quand une application est enregistrée pour lui, comme le dit LaunchServices, sinon les cartes d’Apple dans le navigateur ; pas encore vérifié | un lien `geo:`, que la plupart des applications de cartes prennent ; la page d’OpenStreetMap quand aucune ne le fait |
 

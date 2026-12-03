@@ -24,7 +24,7 @@ Ce que chaque partie demande à un serveur ou à un autre programme, fonction pa
 | macOS 13 et suivants | oui | oui | pas encore lancé par une personne | construit et testé par GitHub à chaque changement |
 | iPhone et iPad | non | non | — | — |
 
-Sur un téléphone, des parties de Sioul manquent ou diffèrent : les sites s’ouvrent dans votre navigateur, les lettres scannées ne sont pas lues, les pièces jointes ne passent par aucun antivirus, et Bitwarden ne s’ouvre pas avec une clé de sécurité. [Les systèmes, dans Fonctionne avec](compatibility.md#systems)
+Sur un téléphone, des parties de Sioul manquent ou diffèrent : les sites ne rassemblent aucune notification et n’ont ni caméra, ni micro, ni clé de sécurité, les lettres scannées ne sont pas lues, les pièces jointes ne passent par aucun antivirus, Bitwarden ne s’ouvre pas avec une clé de sécurité, et ce que Sioul garde n’est pas encore scellé sur le disque du téléphone. Chaque limite, système par système : [Les limites selon le système](compatibility.md#platform-limits).
 
 ## Le courriel et le Porche {#mail}
 
@@ -92,7 +92,7 @@ Sur un téléphone, des parties de Sioul manquent ou diffèrent : les sites s�
 |---|---|---|---|---|
 | Les [sites](sites.md) sur un ordinateur, connectés une fois | oui | oui | l’application web de Proton Mail, utilisée | une page de test qui garde sa connexion |
 | Les appels et les clés de sécurité dans les sites | oui | oui | non | le partage d’écran, sur une page de test |
-| Les sites sur un téléphone | dans votre navigateur, ou un écran de Sioul | oui | inconnu | — |
+| Les sites sur un téléphone, dans un écran de Sioul ou dans votre navigateur | oui | oui | inconnu | — |
 | Les identifiants de Bitwarden, sur un ordinateur | oui | oui | un vrai coffre, utilisé chaque jour (6 octobre 2026) | les valeurs de test de Bitwarden |
 | Bitwarden ouvert avec une clé de sécurité sur un téléphone | non | non | — | — |
 | [Un agent d’IA](ai-agent.md) (`sioul mcp`) | oui | oui | dans Claude Code (10 novembre 2026) ; pas encore dans Claude Desktop | — |

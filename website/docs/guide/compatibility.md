@@ -23,12 +23,31 @@ Nothing here goes beyond what is built. The standards behind each line, and wher
 | [Other apps on the same accounts](#other-apps-on-the-same-accounts) | Thunderbird and phone mail apps; Nextcloud Tasks, Tasks.org; DAVx⁵ with OpenTasks or jtx Board | **Expected**, from their code. **Limit**: a wait another app wrote in RFC 9253's own form, changed on Android through DAVx⁵ |
 | [Notes](#notes) | Obsidian, Nextcloud Notes, any Markdown editor | **Tested** on files written as each writes them |
 | [Sharing between your devices](#sharing-between-your-devices) | Nextcloud first ([where to get one](#where-to-get-a-nextcloud)); any app that keeps a folder in step: Nextcloud, Murena's eDrive, Syncthing, Dropbox, Google Drive, OneDrive… | **Tested** with a simulator of how sync apps behave, and with eDrive on a phone; **expected** with the others |
-| [Sites](#sites) | websites that work in Chrome or Chromium: secure mailboxes, chats, calls; security keys | **Expected**; seen working with Proton Mail. **Limits**: on Android, sites open in your browser |
+| [Sites](#sites) | websites that work in Chrome or Chromium: secure mailboxes, chats, calls; security keys | **Expected**; seen working with Proton Mail. **Limits**: on Android, no site notifications gathered, no camera, microphone or security key inside Sioul |
 | [Logins and keys](#logins-and-keys) | Bitwarden (its cloud, your own server, Vaultwarden); OpenPGP with GnuPG and other mail programs | GnuPG **tested** both ways; Bitwarden **tested** with a real vault, in daily use (6 October 2026) |
 | [Antivirus and scanned letters](#antivirus-and-scanned-letters) | ClamAV, Microsoft Defender, Tesseract and Poppler | **Tested** on Linux; Defender **expected** |
 | [AI agents](#ai-agents) | Claude Code, Claude Desktop, other MCP clients that start a program | **Tested** on its own, and inside Claude Code (10 November 2026); not yet inside Claude Desktop |
 | [GitHub](#github) | your issues and pull requests, read with a token, through its extension | **Not tested** with GitHub itself |
-| [Systems](#systems) | Linux (AppImage, Flatpak), Windows 10 and 11, macOS 13 and later; Android 9 and later (an APK) | Linux in daily use; Windows and macOS built and tested by GitHub, not yet run by a person; Android in daily use on one phone |
+| [Systems](#systems) | Linux (AppImage, Flatpak), Windows 10 and 11, macOS 13 and later; Android 9 and later (an APK) | Linux in daily use; Windows and macOS built and tested by GitHub, not yet run by a person; Android in daily use on one phone, with fewer parts ([Platform limits](#platform-limits)) |
+
+## Platform limits {#platform-limits}
+
+Sioul runs on Linux, Windows, macOS and Android, but not the same everywhere, and not tried as far everywhere. What you should know before choosing a system:
+
+| Where | What is different or missing | How sure |
+|---|---|---|
+| **Windows and macOS** | the same window as on Linux; on Windows, with the window closed, reminders come only while Sioul runs in the tray | built and tested by GitHub at each change, **not yet run by a person**; the antivirus on Windows built, never run there |
+| **Android: calls** | Sioul screens calls by your rules (an Android phone only; it never answers nor listens) | built, **not yet tried on a phone**: only checks on a computer |
+| **Android: sites** | a site opens in a screen of Sioul's own, logged in once, or in your browser where the phone's web engine cannot carry it; Sioul gathers no site's notifications there, and gives no site the camera, the microphone, a security key or a passkey ([Sites](sites.md#on-a-phone-or-a-tablet)) | built |
+| **Android: paper letters** | scans are not read (no OCR): the phone shows the letters a computer read | — |
+| **Android: attachments** | no antivirus Sioul can call: attachments are not checked, and Sioul says so in the message | — |
+| **Android: Bitwarden** | the vault opens with your master password and a code, never with a security key | — |
+| **Phones and tablets: OpenPGP on a security key** | held against the phone (NFC) or plugged into its USB-C port | **tested against a stand-in card only**, not yet with a real key; on computers, tried with a real key on Linux, not yet on Windows or macOS |
+| **Phones and tablets: what Sioul keeps** | not sealed on the phone's disk yet (on a computer it is), and no command line, so no AI agent | — |
+| **Proton Mail through its Bridge** | not tried: Bridge's own certificate would have to be added to your system first; Proton Mail works as a [site](#sites) | **not tried** |
+| **iPhone and iPad** | not supported | — |
+
+What each part of Sioul is in, the published version or only the version being developed, and how far each was tried: [What is built, and how far it was tried](status.md).
 
 ## Mail
 
@@ -168,7 +187,7 @@ Sites run in Qt WebEngine, the engine of Chromium, in a profile of their own, ap
 | Security keys (FIDO2, WebAuthn) | a USB key such as a YubiKey; on Linux, Qt WebEngine built with udev (Fedora's is) | — | GitHub, Google, Proton, Bitwarden | passkeys kept in a phone or in the system: not on Linux and macOS. On Windows, Windows' own dialog asks. A plain touch shows nothing in Sioul |
 | Downloads and PDFs | — | — | — | downloads go to your downloads folder; a PDF opens in the site's view |
 | Logins from Bitwarden | see [Logins and keys](#logins-and-keys) | | | |
-| On Android | — | — | — | sites open in your browser: no login kept by Sioul, no notifications gathered |
+| On Android | Android's web engine (Android System WebView), version 120 or later | — | — | a site opens in a screen of Sioul's own, logged in once, or in your browser where the engine cannot carry it; no notifications gathered, no camera, microphone, location, security key or passkey ([Sites](sites.md#on-a-phone-or-a-tablet)) |
 
 ## Logins and keys
 
@@ -207,13 +226,13 @@ How to connect one, and what it may see: [Using an AI agent](ai-agent.md).
 | | Linux | Windows | macOS | Android |
 |---|---|---|---|---|
 | Package | AppImage, Flatpak, or from the sources | an installer, Windows 10 and 11 (64-bit) | a disk image, macOS 13 and later | an APK from the releases page, installed by hand (Android 9 and later, 64-bit) |
-| How sure | in daily use, on Fedora | built and tested by GitHub at each change, not yet run by a person | the same | in daily use on one phone (Android 12) |
+| How sure | in daily use, on Fedora | built and tested by GitHub at each change, not yet run by a person | the same | in daily use on one phone (Android 16) |
 | Passwords kept in | your keyring (GNOME Keyring, KWallet) | the Credential Manager | the Keychain | Android's KeyStore |
 | Reminders with the window closed | yes | while Sioul runs in the tray; none once it has quit | yes | doses, the wake-up alarm and events' reminders; new mail and codes while the phone shares and keeps in step in the background |
 | Notifications | yes, with buttons; the time running | yes | yes | doses, the time running, the alarm, events' reminders, new mail, a code you asked for, a meal, a nap or the night coming, the end of the day |
 | Attachments checked | ClamAV, when installed (not in the Flatpak) | Microsoft Defender | ClamAV, from Homebrew | no |
 | Scanned letters read | Tesseract and Poppler, when installed | the same | the same, from Homebrew | no |
-| Sites | inside Sioul | inside Sioul | inside Sioul | in your browser |
+| Sites | inside Sioul | inside Sioul | inside Sioul | inside Sioul, without their notifications, or in your browser |
 | Security keys in sites | USB keys, their PIN asked by Sioul | Windows' own dialog | USB keys not checked; no Touch ID | your browser's |
 | An event's **Directions** | a `geo:` link when an app or a handler is set for them, as `xdg-mime query default x-scheme-handler/geo` names it, else OpenStreetMap's page | a `geo:` link when an app registered the `geo` protocol, else OpenStreetMap's page; not checked yet | a `geo:` link when an app is registered for it, as LaunchServices says, else Apple's maps in the browser; not checked yet | a `geo:` link, which most maps apps take; OpenStreetMap's page when none does |
 

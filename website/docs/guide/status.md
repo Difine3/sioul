@@ -24,7 +24,7 @@ What each part needs from a server or another program, feature by feature: [Work
 | macOS 13 and later | yes | yes | not yet run by a person | built and tested by GitHub at each change |
 | iPhone and iPad | no | no | — | — |
 
-On a phone, some parts of Sioul are missing or different: sites open in your browser, scanned letters are not read, attachments are not checked by an antivirus, and Bitwarden cannot be unlocked with a security key. [Systems, in Works with](compatibility.md#systems)
+On a phone, some parts of Sioul are missing or different: sites gather no notifications and get no camera, microphone or security key, scanned letters are not read, attachments are not checked by an antivirus, Bitwarden cannot be unlocked with a security key, and what Sioul keeps is not sealed on the phone's disk yet. Each limit, system by system: [Platform limits](compatibility.md#platform-limits).
 
 ## Mail and the Porch {#mail}
 
@@ -92,7 +92,7 @@ On a phone, some parts of Sioul are missing or different: sites open in your bro
 |---|---|---|---|---|
 | [Sites](sites.md) on a computer, logged in once | yes | yes | Proton Mail's web app, in use | a test page that keeps its login |
 | Calls and security keys inside sites | yes | yes | no | sharing a screen, on a test page |
-| Sites on a phone | in your browser, or a screen of Sioul's | yes | unknown | — |
+| Sites on a phone, in a screen of Sioul's own or in your browser | yes | yes | unknown | — |
 | Logins from Bitwarden, on a computer | yes | yes | a real vault, in daily use (6 October 2026) | Bitwarden's own test values |
 | Bitwarden unlocked with a security key on a phone | no | no | — | — |
 | [An AI agent](ai-agent.md) (`sioul mcp`) | yes | yes | inside Claude Code (10 November 2026); not yet inside Claude Desktop | — |
