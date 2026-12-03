@@ -1,10 +1,10 @@
 ---
-description: "La fenêtre, ses touches, et les premières choses à régler dans Sioul : courriels, agendas et contacts, Google, votre dossier de notes, vos heures, vos sites."
+description: "La référence pour la fenêtre de Sioul et ses touches, Sioul sur un téléphone ou une tablette, et la connexion chez chaque fournisseur : courriels chez Gmail, Yahoo, Microsoft ou à votre propre domaine, agendas et contacts, Google, votre dossier de notes, vos heures, vos sites."
 ---
 
-# Premiers pas {#first-steps}
+# La fenêtre et les connexions {#first-steps}
 
-Rien n’est à régler d’un coup. Chaque étape ci-dessous est utile seule, et Sioul fonctionne avec ce que vous lui donnez. Ouvrez-le depuis votre menu d’applications, ou depuis vos applications sur un téléphone ou une tablette ; construit à partir de ses sources, `sioul-app` dans un terminal l’ouvre aussi.
+Cette page est la référence pour la fenêtre et ses touches, Sioul sur un téléphone ou une tablette, et la connexion chez chaque fournisseur. Pour une première journée avec Sioul, commencez par [Pour commencer](getting-started.md) ; revenez ici quand une étape demande davantage. Ouvrez-le depuis votre menu d’applications, ou depuis vos applications sur un téléphone ou une tablette ; construit à partir de ses sources, `sioul-app` dans un terminal l’ouvre aussi.
 
 Sioul parle anglais ou français, selon la langue de votre système, sauf si vous en choisissez une autre dans **Paramètres ▸ Affichage ▸ Langue**.
 
@@ -73,7 +73,7 @@ Ce qui change sur Android :
 
 ## Rejoindre vos autres appareils {#join-your-other-devices}
 
-Vous utilisez déjà Sioul sur un autre appareil ? Sur un appareil qui ne partage pas encore, la première carte du Porche, **Rejoindre vos autres appareils**, amène ici ses réglages, ses comptes et vos heures : **Se connecter à Murena**, ou **Se connecter à un autre Nextcloud**, ouvre dans votre navigateur la page de connexion de votre Nextcloud ; Sioul y trouve ensuite votre dossier de partage et demande votre phrase de passe, une fois. **J’utilise une application de synchronisation** mène au dossier que votre application de synchronisation transporte. Les étapes ci-dessous sont alors en grande partie faites : il reste le mot de passe de chaque compte de courriel, listé une fois la connexion faite, avec, sur Android, ce que le système n’a pas encore autorisé à Sioul et un bouton pour chaque chose ([Le partage](sharing.md#a-new-device-through-your-nextclouds-sign-in)). **Laisser ainsi** range la carte ; **Paramètres ▸ Partage** propose la même chose à tout moment.
+Vous utilisez déjà Sioul sur un autre appareil ? Sur un appareil qui ne partage pas encore, la première carte du Porche, **Rejoindre vos autres appareils**, amène ici ses réglages, ses comptes et vos heures : **Se connecter à Murena**, ou **Se connecter à un autre Nextcloud**, ouvre dans votre navigateur la page de connexion de votre Nextcloud ; Sioul y trouve ensuite votre dossier de partage et demande votre phrase de passe, une fois. **J’utilise une application de synchronisation** mène au dossier que votre application de synchronisation transporte. Les étapes ci-dessous sont alors en grande partie faites : il reste le mot de passe de chaque compte de courriel, listé une fois la connexion faite, avec, sur Android, ce que le système n’a pas encore autorisé à Sioul et un bouton pour chaque chose ([Le partage](sharing.md#a-new-device-through-your-nextclouds-sign-in)). **Laisser ainsi** range la carte ; **Paramètres ▸ Partage** propose la même chose à tout moment. [Un deuxième appareil](second-device.md) en dit le tout.
 
 <figure markdown="span">
   [![Le Porche des premiers jours d’un appareil : « Ouvert jusqu’à 17:00. » et Montrer tous les courriels maintenant ; la carte « Rejoindre vos autres appareils », avec Se connecter à Murena, Se connecter à un autre Nextcloud, J’utilise une application de synchronisation et Laisser ainsi ; la carte « Sioul a rangé votre courrier dans 2 thèmes, d’après les expéditeurs qu’il connaît : Banque, Impôts. », avec Laisser ainsi ; puis Tout de suite, les courriels d’un projet et De vous-même.](../assets/screens/fr/porch-first-day.png){ loading=lazy }](../assets/screens/fr/porch-first-day.png "Ouvrir l’image en grand")
@@ -207,6 +207,7 @@ Les rappels peuvent aussi venir fenêtre fermée : dans **Paramètres ▸ Rapp
 
 ## Ensuite {#next}
 
+- [Pour commencer](getting-started.md) : une première journée calme avec la base.
 - [Le Porche](porch.md), où les nouveaux courriels attendent.
 - [Les tâches](tasks.md), et l’étape suivante.
 - [Les heures](hours.md), et le calme.

@@ -1,10 +1,10 @@
 ---
-description: The window, its keys, and the first things to set up in Sioul - mail, calendars and contacts, Google, your notes folder, your hours, your sites.
+description: The reference for Sioul's window and its keys, Sioul on a phone or a tablet, and signing in at each provider - mail at Gmail, Yahoo, Microsoft or your own domain, calendars and contacts, Google, your notes folder, your hours, your sites.
 ---
 
-# First steps
+# The window and signing in {#first-steps}
 
-Nothing has to be set up at once. Each step below is useful on its own, and Sioul works with whatever you give it. Open it from your application menu, or from your apps on a phone or a tablet; built from its sources, `sioul-app` in a terminal opens it too.
+This page is the reference for the window and its keys, Sioul on a phone or a tablet, and signing in at each provider. For a first day with Sioul, start with [Getting started](getting-started.md); come back here when a step needs more. Open it from your application menu, or from your apps on a phone or a tablet; built from its sources, `sioul-app` in a terminal opens it too.
 
 Sioul speaks English and French, as your system does, unless you choose otherwise in **Settings ▸ Display ▸ Language**.
 
@@ -73,7 +73,7 @@ What differs on Android:
 
 ## Join your other devices
 
-Already using Sioul on another device? On a device that does not share yet, the Porch's first card, **Join your other devices**, brings its settings, accounts and hours here: **Sign in to Murena**, or **Sign in to another Nextcloud**, opens your Nextcloud's own sign-in page in your browser; Sioul then finds your sharing folder there and asks for your passphrase, once. **I use a sync app's folder** leads to the folder your sync app carries. Then the steps below are mostly done: what is left is each mail account's password, listed once the join is done, with, on Android, what it has not allowed Sioul yet and a button for each ([Sharing](sharing.md#a-new-device-through-your-nextclouds-sign-in)). **Leave as is** puts the card away; **Settings ▸ Sharing** offers the same at any time.
+Already using Sioul on another device? On a device that does not share yet, the Porch's first card, **Join your other devices**, brings its settings, accounts and hours here: **Sign in to Murena**, or **Sign in to another Nextcloud**, opens your Nextcloud's own sign-in page in your browser; Sioul then finds your sharing folder there and asks for your passphrase, once. **I use a sync app's folder** leads to the folder your sync app carries. Then the steps below are mostly done: what is left is each mail account's password, listed once the join is done, with, on Android, what it has not allowed Sioul yet and a button for each ([Sharing](sharing.md#a-new-device-through-your-nextclouds-sign-in)). **Leave as is** puts the card away; **Settings ▸ Sharing** offers the same at any time. [A second device](second-device.md) says the whole of it.
 
 <figure markdown="span">
   [![The Porch of a device's first days: "Open until 17:00." and Show all mail now; the card "Join your other devices", with Sign in to Murena, Sign in to another Nextcloud, I use a sync app's folder and Leave as is; the card "Sioul sorted your mail into 2 topics, from the senders it knows: Bank, Taxes.", with Leave as is; then Right now, a project's mail and From yourself.](../assets/screens/porch-first-day.png){ loading=lazy }](../assets/screens/porch-first-day.png "Open the picture at full size")
@@ -207,6 +207,7 @@ Reminders can also come with the window closed: in **Settings ▸ Reminders**, t
 
 ## Next
 
+- [Getting started](getting-started.md): a first calm day with the base.
 - [The Porch](porch.md), where new mail waits.
 - [Tasks](tasks.md), and the one next step.
 - [Hours](hours.md), and quiet time.
