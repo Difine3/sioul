@@ -59,6 +59,7 @@ nav = [
       { "Partager entre vos appareils" = "guide/sharing.md" },
       { "Avec un agent d’IA" = "guide/ai-agent.md" },
       { "Vie privée et sécurité" = "guide/privacy-security.md" },
+      { "Un plan de sécurité qu’on peut tenir" = "guide/security-plan.md" },
       { "Données de santé et hébergeur certifié" = "guide/health-data.md" },
       { "Votre administratif reste utilisable sans Sioul" = "guide/without-sioul.md" },
       { "Fonctionne avec" = "guide/compatibility.md" },
