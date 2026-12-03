@@ -2208,8 +2208,12 @@ pub(crate) fn laid(shared: &Shared, uid: &str) -> Option<u32> {
 pub(crate) fn not_now(qt: &QtThread, shared: &Arc<Shared>, uid: &str) {
     let mut today = Today::load(&Today::default_path(), sioul_core::zone::now().date());
     today.aside.insert(uid.to_string());
-    let _ = today.save(&Today::default_path());
-    tell(qt, shared, tr().text("task-set-aside", None));
+    // Not saved (its lock refused, the file there not read), its sentence says where it went.
+    let line = match today.save(&Today::default_path()) {
+        Ok(()) => tr().text("task-set-aside", None),
+        Err(e) => e,
+    };
+    tell(qt, shared, line);
     show_work(qt, shared);
 }
 
@@ -2217,7 +2221,10 @@ pub(crate) fn not_now(qt: &QtThread, shared: &Arc<Shared>, uid: &str) {
 pub(crate) fn set_weather(qt: &QtThread, shared: &Arc<Shared>, weather: &str) {
     let mut today = Today::load(&Today::default_path(), sioul_core::zone::now().date());
     today.weather = Weather::parse(weather);
-    let _ = today.save(&Today::default_path());
+    // Not saved, its sentence is said: the weather shown would go back at the next look.
+    if let Err(e) = today.save(&Today::default_path()) {
+        tell(qt, shared, e);
+    }
     show_work(qt, shared);
 }
 

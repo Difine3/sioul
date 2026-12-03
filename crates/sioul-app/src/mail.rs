@@ -2182,11 +2182,12 @@ pub(crate) fn undo(qt: &QtThread, shared: &Arc<Shared>) -> Option<String> {
             // What the act changed put back as it was, over the file as it is now
             // (`Overrides::put_back`: `save_merged` then writes what differs from this read).
             let path = sioul_core::quiet::Overrides::default_path();
-            let _ = sioul_core::quiet::Overrides::load(&path).put_back(previous, after).save(&path);
+            // Not saved (its lock refused, the file there not read), its sentence says so, never "Undone".
+            let saved = sioul_core::quiet::Overrides::load(&path).put_back(previous, after).save(&path);
             let _ = qt.queue(|mut sioul| sioul.as_mut().set_mode(QString::from(&crate::backend::mode_json())));
             show(qt, shared);
             crate::work::show_work(qt, shared);
-            (tr().text("undo-done", None), None)
+            (saved.err().unwrap_or_else(|| tr().text("undo-done", None)), None)
         }
         Work::Back { back } => {
             let problem = back(qt, shared);
