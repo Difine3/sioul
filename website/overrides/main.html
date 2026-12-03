@@ -9,9 +9,98 @@
 
 {% block tabs %}{% endblock %}
 
+{#-
+  A quiet notice above every page, saying which version of Sioul the page
+  describes, with a choice of the others. At the root, the guide of main, the
+  rolling version, ahead of the latest published one; in /X.Y.Z/, the guide as
+  version X.Y.Z had it, frozen (website/versions.py). [project.extra.release]
+  in zensical.toml and zensical-fr.toml names the version and its date: on
+  main, the latest published (changed with each release); in a frozen copy,
+  its own, with frozen = true (written by versions.py freeze).
+
+  The choice of versions reads /versions.json, written at each publication
+  (versions.py assemble); where there is none (a preview on your computer),
+  it stays hidden. A version chosen opens the same page in it, or its home
+  page when that page is not there.
+-#}
+{% block announce %}
+  {%- set release = config.extra.release -%}
+  {%- set french = config.theme.language == "fr" -%}
+  <div class="sioul-version">
+  {%- if release.frozen -%}
+    {%- if french -%}
+      Ce guide est celui de Sioul {{ release.version }}, publiée le {{ release.date }}, tel qu’il était ce jour-là.
+      <a href="/fr/">Le guide de la version en développement</a> ·
+      <a href="https://github.com/aurelienpierre/sioul/releases/tag/v{{ release.version }}" rel="noopener">Télécharger la {{ release.version }}</a>
+    {%- else -%}
+      This is the guide of Sioul {{ release.version }}, published on {{ release.date }}, as it was that day.
+      <a href="/">The guide of the version in development</a> ·
+      <a href="https://github.com/aurelienpierre/sioul/releases/tag/v{{ release.version }}" rel="noopener">Download {{ release.version }}</a>
+    {%- endif -%}
+  {%- else -%}
+    {%- if french -%}
+      Ce guide décrit Sioul tel qu’il se développe, en avance sur sa dernière version publiée, la {{ release.version }} ({{ release.date }}) : une partie de ce qu’il dit n’y est pas encore.
+      <a href="{{ 'guide/status.html' | url }}">Ce que contient chaque version</a> ·
+      <a href="https://github.com/aurelienpierre/sioul/releases" rel="noopener">Les versions publiées</a>
+    {%- else -%}
+      This guide describes Sioul as it is being developed, ahead of its latest published version, {{ release.version }} ({{ release.date }}): some of what it says is not in that version yet.
+      <a href="{{ 'guide/status.html' | url }}">What is in which version</a> ·
+      <a href="https://github.com/aurelienpierre/sioul/releases" rel="noopener">The published versions</a>
+    {%- endif -%}
+  {%- endif %}
+  <label class="sioul-version__choice" hidden>{% if french %}Version du guide{% else %}Guide for{% endif %}
+    <select data-sioul-versions data-lang="{{ 'fr' if french else 'en' }}"></select>
+  </label>
+  </div>
+  <script>
+  (function () {
+    var select = document.querySelector("[data-sioul-versions]");
+    if (!select || !window.fetch) return;
+    var french = select.getAttribute("data-lang") === "fr";
+    fetch("/versions.json").then(function (answer) {
+      return answer.ok ? answer.json() : Promise.reject();
+    }).then(function (versions) {
+      // The version this page belongs to: the folder its address starts with, else main (the root).
+      function split() {
+        var rest = location.pathname.replace(/^\//, ""), here = "";
+        versions.forEach(function (v) { if (v.path && rest.indexOf(v.path) === 0) here = v.path; });
+        return { here: here, page: rest.slice(here.length) };
+      }
+      var now = split();
+      versions.forEach(function (v) {
+        var option = document.createElement("option"), title = v.version;
+        if (!v.path) {
+          title = french ? "en développement (main)" : "in development (main)";
+        } else if (v.date) {
+          var day = new Date(v.date + "T12:00:00");
+          title += " (" + day.toLocaleDateString(french ? "fr-FR" : "en-GB", { day: "numeric", month: "long", year: "numeric" }) + ")";
+        }
+        option.value = v.path;
+        option.textContent = title;
+        option.selected = v.path === now.here;
+        select.appendChild(option);
+      });
+      select.parentNode.hidden = false;
+      select.addEventListener("change", function () {
+        var page = split().page;
+        var home = "/" + select.value + (page.indexOf("fr/") === 0 ? "fr/" : "");
+        var target = "/" + select.value + page;
+        fetch(target, { method: "HEAD" }).then(function (answer) {
+          location.href = answer.ok ? target : home;
+        }, function () { location.href = home; });
+      });
+    }).catch(function () {});
+  })();
+  </script>
+{% endblock %}
+
 {#- A PNG favicon for browsers without SVG ones, and the icon Apple's systems put on a home screen. -#}
 {% block extrahead %}
   {{ super() }}
+  {#- A frozen version's pages stay out of search engines: a search finds the guide of main. -#}
+  {% if config.extra.release and config.extra.release.frozen %}
+  <meta name="robots" content="noindex">
+  {% endif %}
   <link rel="icon" type="image/png" sizes="32x32" href="{{ 'assets/images/favicon-32.png' | url }}">
   <link rel="apple-touch-icon" href="{{ 'assets/images/apple-touch-icon.png' | url }}">
 {% endblock %}

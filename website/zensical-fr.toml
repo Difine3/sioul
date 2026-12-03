@@ -124,6 +124,13 @@ accent = "custom"
 toggle.icon = "lucide/moon"
 toggle.name = "Couleurs comme le système les a"
 
+# La dernière version publiée, que nomme l'avis en haut de chaque page
+# (overrides/main.html) : le guide décrit main, en avance sur elle. À changer
+# à chaque version, dans zensical.toml aussi.
+[project.extra.release]
+version = "0.1.0"
+date = "23 novembre 2026"
+
 # The guide in each language; the developers' notes are in English only.
 [[project.extra.alternate]]
 name = "English"

@@ -5,8 +5,22 @@
 # reference (--strict --api-only). The reference can fail without holding
 # back the guide: the site is then published without it, and the run says so.
 #
-# Runs on each push to main that changes the website, the notes, the code or
-# this workflow, and by hand (Actions, "Publish the website", "Run workflow").
+# Versions (website/versions.py): the root is main's guide, the rolling
+# version, at the addresses it always had; each published version of Sioul
+# has a frozen copy of its own guide beside it, /X.Y.Z/ (and /X.Y.Z/fr/),
+# built once from its tag's own website/ and kept on the branch
+# website-versions; /versions.json lists them for the choice of versions
+# above every page.
+#
+# - A push to main (that changes the website, the notes, the code or this
+#   workflow) builds main and publishes it with every frozen version, as kept.
+# - A tag vX.Y.Z freezes that version first (job "freeze"), then publishes
+#   main with it. A version already frozen is never built again: nothing here
+#   removes or rewrites one.
+# - By hand (Actions, "Publish the website", "Run workflow"): main alone, or,
+#   with a tag named (v0.1.0), that version frozen first, for a version
+#   published before the site had versions.
+#
 # Once, in the repository's settings: Pages, Build and deployment, Source:
 # GitHub Actions.
 #
@@ -17,6 +31,8 @@ name: Publish the website
 on:
   push:
     branches: [main]
+    # A version's tag; path filters are not evaluated for tags.
+    tags: ["v*"]
     paths:
       - "website/**"
       - "docs/**"
@@ -28,6 +44,11 @@ on:
       - "tools/qml-docs.py"
       - ".github/workflows/pages.yml"
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "A published version to freeze into the site first, by its tag (v0.1.0); empty: main alone"
+        required: false
+        default: ""
 
 permissions:
   contents: read
@@ -40,15 +61,104 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # A version's own guide, frozen: built from its tag's website/ and added to
+  # the branch website-versions, as a folder of its own, never replaced.
+  freeze:
+    name: Freeze a version's guide
+    if: github.ref_type == 'tag' || inputs.tag
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      # To add the version's folder to the branch website-versions.
+      contents: write
+    env:
+      TAG: ${{ github.ref_type == 'tag' && github.ref_name || inputs.tag }}
+    steps:
+      - name: Which version
+        id: which
+        run: |
+          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error title=Not a version's tag::$TAG is not a tag vX.Y.Z: nothing is frozen."
+            exit 1
+          fi
+          echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
+
+      # main's versions.py and page template freeze the tag's own pages.
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          path: main
+      - uses: actions/checkout@v7
+        with:
+          ref: refs/tags/${{ env.TAG }}
+          path: tag
+          persist-credentials: false
+
+      # The branch website-versions, in a worktree of main's checkout (whose
+      # credentials push it); made empty the first time.
+      - name: The frozen versions so far
+        id: kept
+        env:
+          VERSION: ${{ steps.which.outputs.version }}
+        run: |
+          cd main
+          if git ls-remote --exit-code --heads origin website-versions > /dev/null; then
+            git fetch --depth 1 origin website-versions
+            git worktree add -B website-versions "$GITHUB_WORKSPACE/versions" FETCH_HEAD
+          else
+            git worktree add --orphan -b website-versions "$GITHUB_WORKSPACE/versions"
+          fi
+          if [ -e "$GITHUB_WORKSPACE/versions/$VERSION" ]; then
+            echo "::notice title=Already frozen::The guide of $VERSION is kept as it was frozen; it is never built again."
+            echo "done=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-python@v7
+        if: steps.kept.outputs.done != 'yes'
+        with:
+          python-version: "3.x"
+      # The Zensical the tag's own workflow installed, else this one's.
+      - name: Zensical, as the tag had it
+        if: steps.kept.outputs.done != 'yes'
+        run: |
+          pinned="$(grep -ho 'zensical==[0-9.]*' tag/.github/workflows/pages.yml | head -n 1)"
+          pip install "${pinned:-zensical==0.0.67}"
+
+      - name: The tag's guide, frozen
+        if: steps.kept.outputs.done != 'yes'
+        env:
+          VERSION: ${{ steps.which.outputs.version }}
+        run: |
+          day="$(git -C tag log -1 --format=%cs)"
+          python3 main/website/versions.py freeze tag "$VERSION" "$day" "versions/$VERSION"
+
+      - name: Kept on website-versions
+        if: steps.kept.outputs.done != 'yes'
+        env:
+          VERSION: ${{ steps.which.outputs.version }}
+        run: |
+          cd versions
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -- "$VERSION"
+          git commit --quiet -m "The guide of Sioul $VERSION, frozen from tag v$VERSION."
+          git push origin HEAD:website-versions
+
   build:
     name: Build the site
+    # After a version is frozen, or at once when none is; never after a freeze that failed.
+    needs: freeze
+    if: ${{ !cancelled() && (needs.freeze.result == 'success' || needs.freeze.result == 'skipped') }}
     # The system build.yml builds the window on: its Qt and its packages are known to work there.
     runs-on: ubuntu-24.04
     # A first run builds every crate the docs need (a few cached ones after);
     # the API reference's own steps have their own limits, within this one.
     timeout-minutes: 90
     steps:
+      # main, the rolling version, also when a tag started the run.
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.ref_type == 'tag' && github.event.repository.default_branch || github.sha }}
       - uses: actions/configure-pages@v6
       - uses: actions/setup-python@v7
         with:
@@ -138,6 +248,16 @@ jobs:
         if: steps.api.outcome != 'success'
         run: echo "::warning title=API reference not published::The user guide and the notes are published without the API reference (api/rust/, api/java/); the failed steps above say why. The next run that builds it publishes it again."
 
+      # Every frozen version beside main, and the list the choice of versions
+      # reads (/versions.json). None yet: main alone, and an empty choice.
+      - name: The frozen versions, beside main
+        run: |
+          if git ls-remote --exit-code --heads origin website-versions > /dev/null; then
+            git fetch --depth 1 origin website-versions
+            git worktree add --detach "$RUNNER_TEMP/versions" FETCH_HEAD
+          fi
+          python3 website/versions.py assemble website/site "$RUNNER_TEMP/versions"
+
       - uses: actions/upload-pages-artifact@v5
         with:
           path: website/site
@@ -145,6 +265,8 @@ jobs:
   deploy:
     name: Publish it
     needs: build
+    # Said outright: a freeze skipped above the build would skip this too.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     environment:
       name: github-pages

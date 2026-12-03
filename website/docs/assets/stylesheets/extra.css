@@ -245,6 +245,32 @@
   font-size: 0.75rem;
 }
 
+/* The notice above every page: which version of Sioul the guide describes,
+   and the choice of the others (overrides/main.html). */
+.md-banner .sioul-version {
+  font-size: 0.7rem;
+  line-height: 1.5;
+}
+.md-banner .sioul-version a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 0.18em;
+}
+.md-banner .sioul-version__choice {
+  display: inline-block;
+  margin-left: 0.6rem;
+  white-space: nowrap;
+}
+.md-banner .sioul-version__choice select {
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 0.2rem;
+  margin-left: 0.3rem;
+  padding: 0 0.2rem;
+}
+
 /* Nothing slides or fades for those who asked their system for less motion. */
 @media (prefers-reduced-motion: reduce) {
   *,
