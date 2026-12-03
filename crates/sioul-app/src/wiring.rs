@@ -114,7 +114,6 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
 #[derive(Serialize, Default)]
 struct View {
     rows: Vec<Row>,
-    presets: Vec<PresetGroup>,
     /// How many older settings can become rules (`wiring::migrate`), and the line that offers it.
     migrate: usize,
     #[serde(rename = "migrateText")]
@@ -125,13 +124,14 @@ struct View {
     count: usize,
 }
 
-/// One row of the table: a rule of yours, or one kept in its own place (a
-/// project's route not converted, a budget's mail rule, a filter, a topic's
-/// sender), read-only here.
+/// One row of the table: a rule of yours; a preset the rules' engine runs
+/// (its switch and its choices here, their one place); or one kept in its
+/// own place (a project's route not converted, a budget's mail rule, a
+/// filter, a topic's sender), read-only here.
 #[derive(Serialize, Default)]
 struct Row {
     id: String,
-    /// "own": yours, kept in the rules' list; "kept": kept in its own place, opened there.
+    /// "own": yours, kept in the rules' list; "preset": Sioul's own, run by the engine; "kept": kept in its own place, opened there.
     kind: &'static str,
     on: bool,
     /// Its switch can be turned here.
@@ -167,6 +167,15 @@ struct Row {
     #[serde(rename = "openText")]
     open_text: String,
     lately: Vec<Lately>,
+    /// A preset's id ("missed-call-task"); "" for a rule of yours.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    preset: String,
+    /// A preset's choices, each ticked or not: "missed-call-task"'s ways.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    choices: Vec<PresetChoice>,
+    /// A call's preset: the voicemail threshold, which the Porch's list of calls reads too, where it is set.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    threshold: Option<Open>,
 }
 
 #[derive(Serialize)]
@@ -388,46 +397,35 @@ pub(crate) fn view(shared: &Shared) -> String {
         row.open_text = open_text;
         out.rows.push(row);
     }
-    out.presets = presets(&config, projects.as_ref());
+    // What Sioul does by itself through the rules' engine: a row each, its switch here, its one place.
+    // One a rule of yours replaced (made from it and saved on: `save` turned the preset off) is that rule's row.
+    let replaced: BTreeSet<&str> = list.rules.iter().filter(|r| !r.preset.is_empty()).map(|r| r.preset.as_str()).collect();
+    for preset in declare::presets().into_iter().filter(|p| p.runs == "engine") {
+        let on = sioul_core::wiring::call::preset_on(&config, preset.id);
+        if !on && replaced.contains(preset.id) {
+            continue;
+        }
+        let rule = engine::preset_with_params(&config, &preset);
+        let mut row = row_of(&rule, &names);
+        row.kind = "preset";
+        row.on = on;
+        row.switchable = true;
+        row.preset = preset.id.to_string();
+        row.sentence = tr().own(&format!("rule-preset-{}", preset.id)).unwrap_or(row.sentence);
+        row.choices = preset_choices(&config, preset.id);
+        if rule.when.kind == "call" {
+            row.threshold = Some(Open { kind: "settings:porch.voicemail_seconds".into(), uri: String::new(), key: String::new() });
+        }
+        row.lately = lately(&acts, &rule.id, &names);
+        out.rows.push(row);
+    }
     json(&out)
 }
 
 // ---------------------------------------------------------------- presets
 
-/// The presets of one type of thing ("Mail", "Tasks"…).
-#[derive(Serialize)]
-struct PresetGroup {
-    heading: String,
-    presets: Vec<PresetLine>,
-    #[serde(skip)]
-    order: usize,
-}
-
-/// A rule that comes with Sioul: its written sentence; off, said; where
-/// its setting lives, a link there (its switch is never drawn twice);
-/// "Copy to make my own" when the engine runs what it says. One the engine
-/// runs has its switch and its choices here, their one place (`[presets]`).
-#[derive(Serialize)]
-struct PresetLine {
-    id: String,
-    sentence: String,
-    off: bool,
-    open: Option<Open>,
-    #[serde(rename = "openText")]
-    open_text: String,
-    offered: bool,
-    /// Run by the engine: its switch here.
-    engine: bool,
-    /// Its choices, each ticked or not: "missed-call-task"'s ways.
-    choices: Vec<PresetChoice>,
-    /// Its parameters can be changed in the rules' editor (a preset the engine runs whose action takes some).
-    edit: bool,
-    /// Its rule as your settings say it, id `preset:<id>`, for the editor.
-    rule: serde_json::Value,
-}
-
 /// One of a preset's choices.
-#[derive(Serialize)]
+#[derive(Serialize, Default)]
 struct PresetChoice {
     id: String,
     text: String,
@@ -443,46 +441,6 @@ fn preset_choices(config: &Config, id: &str) -> Vec<PresetChoice> {
     }
     let ways = call::preset_settings(config, id).ways.unwrap_or_else(|| vec!["in".into(), "out".into()]);
     ["in", "out"].iter().map(|way| PresetChoice { id: (*way).to_string(), text: tr().text(&format!("rules-preset-way-{way}"), None), on: ways.iter().any(|w| w == way) }).collect()
-}
-
-/// The presets grouped by what they watch, messages, tasks and events first.
-fn presets(config: &Config, projects: Option<&ProjectStore>) -> Vec<PresetGroup> {
-    let all = declare::presets();
-    let keys: Vec<&str> = all.iter().filter_map(|p| p.setting).collect();
-    let rows = setting_rows(config, projects, &keys);
-    let mut groups: Vec<PresetGroup> = Vec::new();
-    for preset in all {
-        let kind = preset.rule.when.kind.clone();
-        let sentence = tr().own(&format!("rule-preset-{}", preset.id)).unwrap_or_else(|| words::sentence(&preset.rule, &words::Names::default(), tr()));
-        let engine = preset.runs == "engine";
-        let row = preset.setting.and_then(|key| rows.iter().find(|(_, r)| r.key == key));
-        let off = if engine { !sioul_core::wiring::call::preset_on(config, preset.id) } else { row.is_some_and(|(_, r)| r.value == sioul_core::config::SettingValue::Bool(false)) };
-        // Where its setting is changed: Mail's ⚙ for mail's, else where Settings sends a key. A call's
-        // preset leads to the voicemail threshold, which the Porch's list of calls reads too.
-        let open = if engine && kind == "call" {
-            Some(Open { kind: "settings:porch.voicemail_seconds".into(), uri: String::new(), key: String::new() })
-        } else {
-            row.map(|(view, r)| Open { kind: if *view == "mail" { format!("mail-settings:{}", r.key) } else { format!("settings:{}", r.key) }, uri: String::new(), key: String::new() })
-        };
-        let open_text = match (&open, engine) {
-            (None, _) => String::new(),
-            (Some(_), true) => tr().text("rules-preset-threshold", None),
-            (Some(_), false) => tr().text("rules-preset-where", None),
-        };
-        let editable = engine && declare::of(&preset.rule.then.kind).and_then(|t| t.action(&preset.rule.then.action)).is_some_and(|a| !a.params.is_empty());
-        let rule = serde_json::to_value(sioul_core::wiring::engine::preset_with_params(config, &preset)).unwrap_or_default();
-        let line = PresetLine { id: preset.id.to_string(), sentence, off, open_text, open, offered: preset.offered, engine, choices: if engine { preset_choices(config, preset.id) } else { Vec::new() }, edit: editable, rule };
-        match groups.iter_mut().find(|g| g.heading == tr().text(&format!("rules-presets-{kind}"), None)) {
-            Some(group) => group.presets.push(line),
-            None => groups.push(PresetGroup {
-                heading: tr().text(&format!("rules-presets-{kind}"), None),
-                presets: vec![line],
-                order: declare::TYPES.iter().position(|t| t.id == kind).unwrap_or(usize::MAX),
-            }),
-        }
-    }
-    groups.sort_by_key(|g| g.order);
-    groups
 }
 
 /// A preset the engine runs turned on or off, in its one place
@@ -531,25 +489,6 @@ pub(crate) fn set_preset_choice(qt: &QtThread, shared: &Shared, id: &str, choice
         }
     };
     crate::backend::tell(qt, shared, line);
-}
-
-/// The settings of these keys as their pages show them, each with the view that shows it.
-fn setting_rows(config: &Config, projects: Option<&ProjectStore>, keys: &[&str]) -> Vec<(&'static str, sioul_core::settings::Setting)> {
-    let mut out: Vec<(&'static str, sioul_core::settings::Setting)> = Vec::new();
-    if keys.is_empty() {
-        return out;
-    }
-    for view in ["parameters", "mail", "tasks", "agenda", "money", "notes", "contacts", "porch", "sites", "texts", "supplies", "letters", "papers", "senders", "accounts"] {
-        for row in sioul_core::settings::for_view(view, config, tr(), &[], projects) {
-            if keys.contains(&row.key.as_str()) && row.kind != sioul_core::settings::Kind::Note && !out.iter().any(|(_, r)| r.key == row.key) {
-                out.push((view, row));
-            }
-        }
-        if keys.iter().all(|k| out.iter().any(|(_, r)| r.key == *k)) {
-            break;
-        }
-    }
-    out
 }
 
 // ---------------------------------------------------------------- the editor
@@ -1075,7 +1014,8 @@ fn admitted(found: Vec<Start>, seen: &BTreeSet<std::path::PathBuf>) -> Vec<Start
 
 /// What "Add a rule…" offers to start from, found off the window's thread
 /// (`rules_starts_found`): the newest messages of the last 30 days a rule
-/// can see; the presets the engine runs now, by their sentences.
+/// can see; the presets the engine can run now, by their sentences, each a
+/// read-only template that fills a new rule (the presets have no tab).
 pub(crate) fn starts(qt: &QtThread, shared: &Arc<Shared>) {
     let (qt, shared) = (qt.clone(), Arc::clone(shared));
     spawn("rules-starts", move || {

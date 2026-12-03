@@ -763,6 +763,47 @@ SafeDialog {
                 }
             }
 
+            // ---------------------------------------------------- A preset's choices
+            // Which calls make a task ("missed-call-task"), each said to Sioul at once; the
+            // voicemail threshold, which the Porch's list of calls reads too, where it is set.
+            Section {
+                objectName: "rulePresetChoices"
+                visible: form.row !== null && form.row.kind === "preset" && ((form.row.choices || []).length > 0 || !!form.row.threshold)
+                Layout.fillWidth: true
+                theme: form.theme
+                title: form.sioul.text("rules-preset-choices")
+                body.spacing: 2
+
+                Repeater {
+                    model: form.row && form.row.kind === "preset" ? form.row.choices || [] : []
+
+                    delegate: WrapCheckBox {
+                        id: choice
+
+                        required property var modelData
+
+                        objectName: "presetChoice:" + choice.modelData.id
+                        Layout.fillWidth: true
+                        checked: choice.modelData.on
+                        text: choice.modelData.text
+                        onToggled: form.sioul.setPresetChoice(form.row.preset, choice.modelData.id, checked)
+                    }
+                }
+                Link {
+                    objectName: "presetThreshold"
+                    visible: form.row !== null && !!form.row.threshold
+                    Layout.fillWidth: true
+                    theme: form.theme
+                    font.pixelSize: 13
+                    text: form.sioul.text("rules-preset-threshold")
+                    onActivated: {
+                        const open = form.row.threshold
+                        form.close()
+                        form.sioul.reminderOpened(open.kind, "", "")
+                    }
+                }
+            }
+
             // ---------------------------------------------------- What it did lately
             // Each result as it stands now: Undo where the rule wrote it, "Not for this one" where it waits.
             Section {

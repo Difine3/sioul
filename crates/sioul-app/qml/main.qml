@@ -6077,7 +6077,8 @@ SioulWindow {
             // Settings ▸ Rules (docs/rules.md): the table with your rules and those kept elsewhere
             // (the demo's routes, a route that makes tasks, its budgets' mail rules, its filters, its
             // topics' senders), a rule's card with what it did lately, the editor at each step and its
-            // preview, a rule from a message, "Add a rule…", the presets, the table narrowed and sorted.
+            // preview, a rule from a message, "Add a rule…" with its presets as templates, a preset's card, the
+            // table narrowed and sorted.
             function rulesTab() {
                 return parametersPage ? parametersPage.rules : null
             }
@@ -6201,19 +6202,22 @@ SioulWindow {
                 () => {},
                 () => grabber.saveWindow("rules-from-message"),
                 () => grabber.rulesEditor().close(),
-                // The presets, and one's card.
+                // A preset the engine runs, a row like any: its card, its choices and its details.
                 () => {
-                    parametersPage.scrollBy(-2)
-                    grabber.rulesTab().part = "presets"
+                    const tab = grabber.rulesTab()
+                    const row = tab.view.rows.find(r => r.id === "preset:missed-call-task")
+                    if (row)
+                        tab.openRow(row)
                 },
                 () => {},
-                () => grabber.save("rules-presets"),
-                () => parametersPage.scrollBy(0.6),
                 () => {},
-                () => grabber.save("rules-presets-more"),
+                () => grabber.saveWindow("rules-preset-card"),
+                () => {
+                    if (grabber.rulesEditor())
+                        grabber.rulesEditor().close()
+                },
                 // The table searched and narrowed: the rules kept in a project, sorted by what they do.
                 () => {
-                    grabber.rulesTab().part = "own"
                     parametersPage.scrollBy(-2)
                     const tab = grabber.rulesTab()
                     tab.thenFilter = "message/tie-to-project"

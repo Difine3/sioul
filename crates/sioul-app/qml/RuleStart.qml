@@ -7,7 +7,9 @@
 // thread, then by a few words of its subject or its sender (the same draft
 // as its menu's "Make a rule from this…": its sender's proven domain, what
 // Sioul recognises in it, its project); from a preset the engine can run
-// now, said by its sentence (none yet: one quiet line says it comes later). A choice closes the card and says
+// now, said by its sentence (none yet: one quiet line says it comes later):
+// a read-only template that fills the new rule's fields, which are changed
+// before saving; the presets have no tab of their own. A choice closes the card and says
 // `chosen(kind, id)`; the tab opens the editor on it. Made the first time
 // it opens (RulesTab.qml).
 

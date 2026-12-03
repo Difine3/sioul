@@ -88,14 +88,14 @@ Item {
                 { id: "r4", kind: "own", on: true, switchable: true, when: "When a message arrives", whenKey: "message/arrives", whenOrder: 0, conditions: "from anyone at impots.example", then: "tie it to the project Taxes 2025", thenKey: "message/tie-to-project", thenName: "tie it to a project", mark: "twin", markText: "The same as another rule: it does nothing more.",
                   sentence: "When a message arrives from anyone at impots.example: tie it to the project Taxes 2025.", problem: "", unknown: false, rule: { id: "r4", on: true, when: { type: "message", event: "arrives", if: [{ field: "sender-domain", test: "is", value: ["impots.example"] }] }, then: { type: "none", action: "tell", with: {} } }, lately: [] },
                 { id: "read:route:1", kind: "kept", on: true, switchable: false, when: "When a message arrives", whenKey: "message/arrives", whenOrder: 0, conditions: "from anyone at shop.example", then: "tie it to the project Shop", thenKey: "message/tie-to-project", thenName: "tie it to a project", mark: "kept", markText: "Kept with the project Shop, among its routes; changed on its page.",
-                  sentence: "When a message arrives from anyone at shop.example: tie it to the project Shop.", problem: "", unknown: false, rule: {}, open: { kind: "project", uri: "sioul:project/shop", key: "shop" }, openText: "Open the project", lately: [] }],
-            presets: [{ heading: "Mail", presets: [
-                { id: "codes-told", sentence: "When a message holds a code, it is shown at once and told.", off: false, open: null, openText: "", offered: false },
-                { id: "new-mail-told", sentence: "When new mail arrives, Sioul tells you of it.", off: true, open: { kind: "settings:reminders.mail" }, openText: "Change it where it is set", offered: false }] },
-                { heading: "Tasks", presets: [{ id: "first-estimate", sentence: "When a task is made, Sioul writes its first estimate.", off: false, open: null, openText: "", offered: true,
-                    rule: { id: "preset:first-estimate", on: true, when: { type: "task", event: "is-made", if: [] }, then: { type: "task", action: "make", with: {} } } },
-                    { id: "payment-refused-task", sentence: "When a message says a payment was refused, a task to pay again is made.", off: false, open: null, openText: "", offered: true, engine: false, edit: true,
-                      rule: { id: "preset:payment-refused-task", on: true, when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "task", action: "make", with: { model: "pay", days: 1 } } } }] }]
+                  sentence: "When a message arrives from anyone at shop.example: tie it to the project Shop.", problem: "", unknown: false, rule: {}, open: { kind: "project", uri: "sioul:project/shop", key: "shop" }, openText: "Open the project", lately: [] },
+                { id: "preset:missed-call-task", kind: "preset", preset: "missed-call-task", on: true, switchable: true, when: "When a call is missed", whenKey: "call/is-missed", whenOrder: 5000, conditions: "from someone in your address books", then: "make a task to call them back", thenKey: "task/call-back", thenName: "make a task to call them back", mark: "", markText: "",
+                  sentence: "When a call from someone in your address books is missed, a task to call them back is made.", problem: "", unknown: false, lately: [],
+                  rule: { id: "preset:missed-call-task", on: true, preset: "missed-call-task", when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "none", action: "tell", with: {} } },
+                  choices: [{ id: "in", text: "Their calls you missed", on: true }, { id: "out", text: "Your calls that did not reach them", on: false }], threshold: { kind: "settings:porch.voicemail_seconds", uri: "", key: "" } },
+                { id: "preset:payment-refused-task", kind: "preset", preset: "payment-refused-task", on: true, switchable: true, when: "When a message arrives", whenKey: "message/arrives", whenOrder: 0, conditions: "saying a payment was refused", then: "make a task from a model", thenKey: "task/make", thenName: "make a task from a model", mark: "", markText: "",
+                  sentence: "When a message says a payment was refused, a task to pay again is made.", problem: "", unknown: false, lately: [],
+                  rule: { id: "preset:payment-refused-task", on: true, preset: "payment-refused-task", when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "task", action: "make", with: { model: "pay", days: 1 } } } }],
         })
         function rulesView() {
             return JSON.stringify(mock.view)
@@ -228,7 +228,6 @@ Item {
 
         function init() {
             mock.calls = []
-            tab.part = "own"
             tab.removing = ""
             tab.query = ""
             tab.whenFilter = ""
@@ -247,16 +246,16 @@ Item {
         // One row per rule, five columns; sorted by what happens first, then by its words; a
         // click on a head sorts by it, again the other way round.
         function test_one_row_per_rule_sorted_by_its_columns() {
-            compare(tab.shown.length, 5)
-            compare(tab.shown.map(r => r.id).join(","), "r2,r1,r4,read:route:1,r3", "by what happens, then the conditions, then what it does")
+            compare(tab.shown.length, 7)
+            compare(tab.shown.map(r => r.id).join(","), "r2,r1,r4,read:route:1,preset:payment-refused-task,r3,preset:missed-call-task", "by what happens, then the conditions, then what it does")
             verify(!find(tab, "rulesHead").visible && find(tab, "rulesSortNarrow").visible, "a phone: the sort in a list")
             const row = tab.line("r1")
             verify(row !== null)
             compare(find(row, "ruleWords").text, "from anyone at impots.example → tie it to the project Taxes 2025", "two lines on a phone")
             tab.sortBy("then")
-            compare(tab.shown[0].id, "r2", "make… before tie…")
+            compare(tab.shown[0].thenKey, "task/make", "make… before tie…")
             tab.sortBy("then")
-            compare(tab.shown[tab.shown.length - 1].id, "r2", "pressed again: the other way round")
+            compare(tab.shown[tab.shown.length - 1].thenKey, "task/make", "pressed again: the other way round")
             tab.sortBy("on")
             compare(tab.shown[tab.shown.length - 1].id, "r2", "the one off last")
             tab.sortBy("when")
@@ -272,10 +271,10 @@ Item {
             compare(tab.shown.map(r => r.id).join(","), "read:route:1")
             tab.query = ""
             tab.whenFilter = "call/is-missed"
-            compare(tab.shown.map(r => r.id).join(","), "r3")
+            compare(tab.shown.map(r => r.id).join(","), "r3,preset:missed-call-task")
             tab.whenFilter = ""
             tab.thenFilter = "task/make"
-            compare(tab.shown.map(r => r.id).join(","), "r2")
+            compare(tab.shown.map(r => r.id).join(","), "r2,preset:payment-refused-task")
             tab.thenFilter = ""
             compare(tab.triggers.map(t => t.id).join(","), "message/arrives,call/is-missed", "each once, in the declarations' order")
             tab.query = "nothing like this"
@@ -295,7 +294,7 @@ Item {
             keyClick(Qt.Key_Down)
             compare(table.current, 1)
             keyClick(Qt.Key_End)
-            compare(table.current, 4)
+            compare(table.current, 6)
             keyClick(Qt.Key_Home)
             keyClick(Qt.Key_Space)
             compare(calls("setRuleOn").length, 1)
@@ -350,31 +349,6 @@ Item {
             verify(!form.opened)
         }
 
-        // A preset the engine runs: its row opens the same editor on its parameters, its "when" and
-        // its action Sioul's; Save sends the preset's rule (its id `preset:<id>`). One Sioul runs its
-        // own way is shown only, nothing to save.
-        function test_a_preset_s_parameters_open_in_the_editor() {
-            tab.part = "presets"
-            waitForRendering(tab)
-            const row = find(tab, "preset:payment-refused-task")
-            mouseClick(find(row, "presetWords"))
-            const form = editor()
-            tryVerify(() => form.opened)
-            verify(form.presetMode && !form.viewOnly)
-            compare(form.title, "rules-editor-preset")
-            verify(!find(form.contentItem, "ruleWhen").enabled && !find(form.contentItem, "ruleAction").enabled, "its when and action are Sioul's")
-            form.setParam("days", 3)
-            form.save()
-            const sent = calls("saveRule")
-            compare(sent.length, 1)
-            compare([sent[0].rule.id, sent[0].rule.then.with.days].join("|"), "preset:payment-refused-task|3")
-            tab.openPreset(mock.view.presets[1].presets[0])
-            tryVerify(() => editor().opened)
-            verify(editor().viewOnly && !editor().footer.mainEnabled, "shown only")
-            editor().close()
-            tab.part = "own"
-        }
-
         // What it did lately, in the row's card: Undo only where the rule wrote it, Not for this
         // one only where it waits; none for a rule that did nothing.
         function test_what_it_did_lately() {
@@ -418,69 +392,46 @@ Item {
             verify(!editor() || !editor().opened, "no card of its own")
         }
 
-        // Presets: grouped by what they watch, each its written sentence; off said in words; a
-        // link to where its setting lives, never a switch of its own; a copy where Sioul runs it.
-        function test_presets_are_written_lines_with_a_link_where_set() {
-            verify(find(tab, "rulesTabs").visible)
-            tab.part = "presets"
-            waitForRendering(tab)
-            compare(find(tab, "presetsGroup:0").title, "Mail")
-            const codes = find(tab, "preset:codes-told")
-            const mail = find(tab, "preset:new-mail-told")
-            verify(!find(codes, "presetWhere").visible && !find(codes, "presetOff").visible, "nothing set elsewhere: one line of words")
-            verify(find(mail, "presetOff").visible, "off where it is set, said")
-            const where = find(mail, "presetWhere")
-            verify(where.visible)
-            where.activated()
-            compare(calls("reminderOpened")[0].kind, "settings:reminders.mail")
-            let switches = 0
-            const walk = item => {
-                if (!item)
-                    return
-                if (item instanceof Switch && item.visible)
-                    switches++
-                for (const kid of item.children || [])
-                    walk(kid)
-            }
-            walk(tab)
-            compare(switches, 0, "no switch drawn twice: it lives where it is set")
-            verify(!find(codes, "presetCopy").visible)
-            verify(find(find(tab, "preset:first-estimate"), "presetCopy").visible, "copied where Sioul runs it")
+        // No presets' tab: what Sioul does through the engine is a row like any, its switch here,
+        // its one place; its card holds its choices and the voicemail threshold's link.
+        function test_a_preset_is_a_row_with_its_switch_here() {
+            verify(find(tab, "rulesTabs") === null, "no presets' tab")
+            const missed = tab.line("preset:missed-call-task")
+            verify(missed !== null)
+            const toggle = find(missed, "ruleSwitchNarrow")
+            verify(toggle.visible && toggle.checked)
+            mouseClick(toggle)
+            compare([calls("setPresetOn")[0].id, calls("setPresetOn")[0].on].join("|"), "missed-call-task|false")
+            compare(calls("setRuleOn").length, 0, "never a rule of the list")
+            tab.openRow(tab.shown.find(r => r.id === "preset:missed-call-task"))
+            const form = editor()
+            tryVerify(() => form.opened)
+            verify(form.presetMode)
+            verify(find(form.contentItem, "rulePresetChoices").visible)
+            const theirs = find(form.contentItem, "presetChoice:in")
+            const yours = find(form.contentItem, "presetChoice:out")
+            verify(theirs.checked && !yours.checked)
+            yours.toggle()
+            yours.toggled()
+            compare(JSON.stringify(calls("setPresetChoice")[0]), JSON.stringify({ what: "setPresetChoice", id: "missed-call-task", choice: "out", on: true }))
+            verify(find(form.contentItem, "presetThreshold").visible, "the voicemail threshold, where it is set")
+            verify(!find(form.footer, "ruleRemove").visible, "Sioul's own: turned off, never removed")
+            form.close()
             compare(past(tab, []).join("; "), "", "nothing past 412 points")
         }
 
-        // A preset the engine runs (the calls' tasks): its switch here, its one place, and its
-        // choices under it, each said to Sioul; greyed while it is off; copied like any.
-        function test_a_preset_the_engine_runs_has_its_switch_here() {
-            const before = mock.view
-            const view = JSON.parse(JSON.stringify(before))
-            view.presets.push({ heading: "Calls", presets: [
-                { id: "missed-call-task", sentence: "When a call from someone in your address books is missed, a task to call them back is made.", off: false, open: { kind: "settings:porch.voicemail_seconds" }, openText: "Which of your calls reached their voicemail is set in the Porch's settings", offered: true, engine: true,
-                  choices: [{ id: "in", text: "Their calls you missed", on: true }, { id: "out", text: "Your calls that did not reach them", on: false }] },
-                { id: "call-closes-task", sentence: "When you spoke with someone on the phone, the task to call them back is done.", off: true, open: null, openText: "", offered: true, engine: true, choices: [] }] })
-            mock.view = view
-            tab.reload()
-            tab.part = "presets"
-            waitForRendering(tab)
-            const missed = find(tab, "preset:missed-call-task")
-            const closes = find(tab, "preset:call-closes-task")
-            const toggle = find(missed, "presetSwitch")
-            verify(toggle.visible && toggle.checked)
-            verify(find(closes, "presetSwitch").visible && !find(closes, "presetSwitch").checked, "off: its switch says it")
-            verify(!find(closes, "presetOff").visible, "its switch says it: no second line")
-            const theirs = find(missed, "presetChoice:in")
-            const yours = find(missed, "presetChoice:out")
-            verify(theirs.visible && theirs.checked && !yours.checked)
-            mouseClick(yours)
-            compare(JSON.stringify(calls("setPresetChoice")[0]), JSON.stringify({ what: "setPresetChoice", id: "missed-call-task", choice: "out", on: true }))
-            mouseClick(toggle)
-            compare([calls("setPresetOn")[0].id, calls("setPresetOn")[0].on].join("|"), "missed-call-task|false")
-            verify(find(missed, "presetWhere").visible, "the voicemail threshold, where it is set")
-            verify(find(missed, "presetCopy").visible, "copied to make your own")
-            compare(past(tab, []).join("; "), "", "nothing past 412 points")
-            mock.view = before
-            tab.reload()
-            tab.part = "own"
+        // A preset's details in its card; Save sends the preset's rule (its id `preset:<id>`).
+        function test_a_preset_s_parameters_open_in_the_editor() {
+            tab.openRow(tab.shown.find(r => r.id === "preset:payment-refused-task"))
+            const form = editor()
+            tryVerify(() => form.opened)
+            verify(form.presetMode && !form.viewOnly)
+            compare(form.title, "rules-editor-preset")
+            form.setParam("days", 3)
+            form.save()
+            const sent = calls("saveRule")
+            compare(sent.length, 1)
+            compare([sent[0].rule.id, sent[0].rule.then.with.days].join("|"), "preset:payment-refused-task|3")
         }
 
         // A call's "when" offers only what can follow it: the call's task and its closing, never a

@@ -15,7 +15,12 @@
 // newer Sioul wrote, which cannot be put back, asked first). A rule kept in
 // its own place (a project's route, a budget's mail rule, Mail's filters, a
 // topic's senders) is a row too, marked ↗, opened where it is kept. A rule
-// another one does already is marked = and says so under its row. Every
+// another one does already is marked = and says so under its row. What
+// Sioul does by itself through the rules' engine (a preset: the calls'
+// tasks, a refused payment's task…) is a row too, its switch here, its one
+// place; its card holds its details and its choices. There is no presets'
+// tab: "Add a rule…" offers the presets as templates that fill a new rule.
+// Every
 // sentence comes from the core (`rulesView`, one function: the card and the
 // status line say the same words). "Add a rule…" offers its starts
 // (RuleStart.qml).
@@ -36,10 +41,8 @@ ColumnLayout {
 
     // What `rulesView` gives: {rows: [{id, kind, on, switchable, when, whenKey, whenOrder, conditions, then,
     // thenKey, thenName, mark, markText, sentence, problem, unknown, rule, open, openText, lately}],
-    // presets: [{heading, presets}], readOnly, note, count, migrate, migrateText}.
-    property var view: ({ rows: [], presets: [], readOnly: false, note: "", count: 0 })
-    // The tab shown: your rules, or the presets.
-    property string part: "own"
+    // preset, choices, threshold}], readOnly, note, count, migrate, migrateText}.
+    property var view: ({ rows: [], readOnly: false, note: "", count: 0 })
     // A rule a newer Sioul wrote, waiting for its removal to be confirmed.
     property string removing: ""
     // What converting the older settings would do, once asked (`rulesMigratePlan`), and whether it is shown.
@@ -95,8 +98,6 @@ ColumnLayout {
         // A card open on a row: what it did lately, as it stands now.
         if (tab.editor && tab.editor.opened && tab.editor.row)
             tab.editor.row = (tab.view.rows || []).find(r => r.id === tab.editor.row.id) || tab.editor.row
-        if ((tab.view.presets || []).length === 0)
-            tab.part = "own"
     }
 
     // Words compared without case or accents.
@@ -162,11 +163,14 @@ ColumnLayout {
             flick.contentY = Math.min(flick.contentHeight - flick.height, top + item.height - flick.height + 8)
     }
 
-    // A row's switch: the rule on or off, said by Sioul; the table read again.
+    // A row's switch: the rule on or off (a preset's in its own setting), said by Sioul; the table read again.
     function toggle(row) {
-        if (row.switchable !== true || tab.view.readOnly)
+        if (row.switchable !== true || (tab.view.readOnly && row.kind === "own"))
             return
-        tab.sioul.setRuleOn(row.id, !(row.on !== false))
+        if (row.kind === "preset")
+            tab.sioul.setPresetOn(row.preset, !(row.on !== false))
+        else
+            tab.sioul.setRuleOn(row.id, !(row.on !== false))
         tab.reload()
     }
 
@@ -177,23 +181,7 @@ ColumnLayout {
                 tab.sioul.reminderOpened(row.open.kind, row.open.uri || "", row.open.key || "")
             return
         }
-        editorLater.now().edit(row.rule, tab.view.readOnly || row.unknown === true, row)
-    }
-
-    // A rule shown only, in the same editor (a preset Sioul runs its own way today).
-    function show(rule) {
-        editorLater.now().edit(rule, true)
-    }
-
-    // A preset's row pressed: its parameters in the editor, where the engine runs it; else
-    // where its setting lives; else the rule shown, with its copy offered under it.
-    function openPreset(preset) {
-        if (preset.edit)
-            tab.edit(preset.rule)
-        else if (preset.open)
-            tab.sioul.reminderOpened(preset.open.kind, "", "")
-        else
-            tab.show(preset.rule)
+        editorLater.now().edit(row.rule, (tab.view.readOnly && row.kind === "own") || row.unknown === true, row)
     }
 
     // A rule to change, or a new one (null), or a draft made elsewhere.
@@ -258,21 +246,9 @@ ColumnLayout {
         }
     }
 
-    // Your rules, and the presets, a conscious choice away.
-    Tabs {
-        objectName: "rulesTabs"
-        visible: tab.view.presets.length > 0
-        Layout.fillWidth: true
-        theme: tab.theme
-        name: tab.sioul.text("settings-tab-rules")
-        model: tab.view.presets.length > 0 ? [{ id: "own", text: tab.sioul.text("rules-tab-own") }, { id: "presets", text: tab.sioul.text("rules-tab-presets") }] : []
-        current: tab.part
-        onChosen: id => tab.part = id
-    }
-
     Label {
         Layout.fillWidth: true
-        text: tab.sioul.text(tab.part === "own" ? "rules-about" : "rules-presets-about")
+        text: tab.sioul.text("rules-about")
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
         font.pixelSize: 13
@@ -293,7 +269,7 @@ ColumnLayout {
     // Older settings that can become rules: one calm line, what changes seen first, converted on a press.
     ColumnLayout {
         objectName: "rulesMigrate"
-        visible: tab.part === "own" && tab.view.migrate > 0 && !tab.view.readOnly
+        visible: tab.view.migrate > 0 && !tab.view.readOnly
         Layout.fillWidth: true
         spacing: tab.theme.labelGap
 
@@ -366,7 +342,6 @@ ColumnLayout {
 
     Button {
         objectName: "rulesAdd"
-        visible: tab.part === "own"
         enabled: !tab.view.readOnly
         Layout.alignment: Qt.AlignLeft
         implicitWidth: implicitContentWidth + leftPadding + rightPadding
@@ -377,7 +352,7 @@ ColumnLayout {
     // Nothing yet: one line that invites.
     Label {
         objectName: "rulesNone"
-        visible: tab.part === "own" && tab.view.rows.length === 0
+        visible: tab.view.rows.length === 0
         Layout.fillWidth: true
         text: tab.sioul.text("rules-none")
         textFormat: Text.PlainText
@@ -389,7 +364,7 @@ ColumnLayout {
     // A few words, what happens and what it does: the rows shown narrowed.
     Flow {
         objectName: "rulesFind"
-        visible: tab.part === "own" && tab.view.rows.length > 0
+        visible: tab.view.rows.length > 0
         Layout.fillWidth: true
         spacing: tab.theme.labelGap
 
@@ -429,7 +404,7 @@ ColumnLayout {
     // The columns' heads: each sorts the table by its column, again the other way round.
     RowLayout {
         objectName: "rulesHead"
-        visible: tab.part === "own" && tab.view.rows.length > 0 && !tab.narrow
+        visible: tab.view.rows.length > 0 && !tab.narrow
         Layout.fillWidth: true
         spacing: tab.cellGap
 
@@ -466,7 +441,7 @@ ColumnLayout {
     // On a phone: the column it is sorted by, chosen in a list, and its way round.
     RowLayout {
         objectName: "rulesSortNarrow"
-        visible: tab.part === "own" && tab.view.rows.length > 0 && tab.narrow
+        visible: tab.view.rows.length > 0 && tab.narrow
         Layout.fillWidth: true
         spacing: tab.theme.labelGap
 
@@ -493,7 +468,7 @@ ColumnLayout {
     // Nothing the words or the filters keep: said once.
     Label {
         objectName: "rulesNoneFound"
-        visible: tab.part === "own" && tab.view.rows.length > 0 && tab.shown.length === 0
+        visible: tab.view.rows.length > 0 && tab.shown.length === 0
         Layout.fillWidth: true
         text: tab.sioul.text("rules-none-found")
         textFormat: Text.PlainText
@@ -508,7 +483,7 @@ ColumnLayout {
         id: table
 
         objectName: "rulesTable"
-        visible: tab.part === "own" && tab.shown.length > 0
+        visible: tab.shown.length > 0
         Layout.fillWidth: true
         implicitHeight: rowsColumn.implicitHeight
         activeFocusOnTab: true
@@ -775,134 +750,6 @@ ColumnLayout {
             }
         }
     }
-
-    // The presets, grouped by what they watch: each its written sentence, off said
-    // in words, a link to where its setting lives, and a copy where Sioul can run it.
-    Repeater {
-        model: tab.part === "presets" ? tab.view.presets : []
-
-        delegate: Section {
-            id: presetGroup
-
-            required property var modelData
-            required property int index
-
-            objectName: "presetsGroup:" + presetGroup.index
-            Layout.fillWidth: true
-            Layout.topMargin: tab.theme.labelGap
-            theme: tab.theme
-            title: presetGroup.modelData.heading
-            body.spacing: tab.theme.rowGap
-
-            Repeater {
-                model: presetGroup.modelData.presets
-
-                delegate: ColumnLayout {
-                    id: preset
-
-                    required property var modelData
-
-                    objectName: "preset:" + preset.modelData.id
-                    Layout.fillWidth: true
-                    spacing: 2
-
-                    RowLayout {
-                        Layout.fillWidth: true
-                        spacing: tab.theme.labelGap
-
-                        // Its switch, here alone, for one the engine runs.
-                        Switch {
-                            objectName: "presetSwitch"
-                            visible: preset.modelData.engine === true
-                            Layout.alignment: Qt.AlignTop
-                            checked: !preset.modelData.off
-                            Accessible.name: tab.sioul.text("rules-preset-switch")
-                            ToolTip.visible: hovered
-                            ToolTip.text: tab.sioul.text("rules-preset-switch")
-                            ToolTip.delay: 400
-                            onToggled: {
-                                tab.sioul.setPresetOn(preset.modelData.id, checked)
-                                tab.reload()
-                            }
-                        }
-                        Label {
-                            objectName: "presetWords"
-                            Layout.fillWidth: true
-                            Layout.preferredWidth: 0
-                            text: preset.modelData.sentence
-
-                            // Every preset opens: its parameters, its setting, or the rule shown.
-                            HoverHandler {
-                                cursorShape: Qt.PointingHandCursor
-                            }
-                            TapHandler {
-                                onTapped: tab.openPreset(preset.modelData)
-                            }
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            lineHeight: 1.2
-                            color: preset.modelData.off ? tab.theme.muted : tab.theme.text
-                        }
-                    }
-                    // Its choices: which calls make a task.
-                    Repeater {
-                        model: preset.modelData.choices || []
-
-                        delegate: WrapCheckBox {
-                            id: choice
-
-                            required property var modelData
-
-                            objectName: "presetChoice:" + choice.modelData.id
-                            Layout.fillWidth: true
-                            Layout.leftMargin: tab.narrow ? 0 : 52
-                            enabled: !preset.modelData.off
-                            checked: choice.modelData.on
-                            text: choice.modelData.text
-                            onToggled: {
-                                tab.sioul.setPresetChoice(preset.modelData.id, choice.modelData.id, checked)
-                                tab.reload()
-                            }
-                        }
-                    }
-                    Label {
-                        objectName: "presetOff"
-                        visible: preset.modelData.off && preset.modelData.engine !== true
-                        Layout.fillWidth: true
-                        text: tab.sioul.text("rules-preset-off")
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        font.pixelSize: 13
-                        color: tab.theme.muted
-                    }
-                    Link {
-                        objectName: "presetWhere"
-                        visible: !!preset.modelData.open
-                        Layout.fillWidth: true
-                        theme: tab.theme
-                        font.pixelSize: 13
-                        text: preset.modelData.openText || ""
-                        onActivated: tab.sioul.reminderOpened(preset.modelData.open.kind, "", "")
-                    }
-                    Button {
-                        objectName: "presetEdit"
-                        visible: preset.modelData.edit === true
-                        Layout.alignment: Qt.AlignLeft
-                        text: tab.sioul.text("ui-edit")
-                        onClicked: tab.edit(preset.modelData.rule)
-                    }
-                    Button {
-                        objectName: "presetCopy"
-                        visible: preset.modelData.offered === true
-                        Layout.alignment: Qt.AlignLeft
-                        text: tab.sioul.text("rules-preset-copy")
-                        onClicked: tab.startFrom("preset", preset.modelData.id)
-                    }
-                }
-            }
-        }
-    }
-
 
     Later {
         id: editorLater

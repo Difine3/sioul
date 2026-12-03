@@ -9839,9 +9839,9 @@ cli-spam-import--remove = Retire cette source : le prochain entraînement appr
 cli-spam-why = Pourquoi le filtre juge un courriel comme il le fait : les mots et les faits d’en-tête qui ont pesé (pour vous : il montre les mots du courriel)
 cli-topics = Les thèmes des courriels mesurés sur cet ordinateur : les thèmes que proposeraient vos dossiers, vos projets et les catégories de vos contacts, et comment un modèle de ces thèmes trie vos courriels
 cli-topics-train = Entraîne le modèle des thèmes sur chaque courriel gardé ici, vos thèmes et ce que vous en avez dit (ce que fait la tâche de chaque semaine après le filtre à indésirables) : les thèmes qui passent le seuil (20 courriels de 3 expéditeurs, ou 50 d’un seul organisme) appris, la table remplacée seulement si elle n’est pas moins bonne, puis les courriels gardés ici jugés par elle. --no-replace mesure sans rien écrire
-cli-rules = Vos règles : les anciens réglages (les routes des projets et leurs tâches, les expéditeurs des thèmes, les règles qu’un Sioul plus ancien a enregistrées) convertis en règles de la liste, `migrate --dry-run` disant ce qui change ; les règles qui font ce qu’une autre fait, listées par `twins --dry-run` et retirées par `twins`
+cli-rules = Vos règles : les anciens réglages (les routes des projets et leurs tâches, les expéditeurs des thèmes, les règles qu’un Sioul plus ancien a enregistrées) convertis en règles de la liste, `migrate --dry-run` disant ce qui change ; les règles qui font ce qu’une autre fait, listées par `twins --dry-run` et retirées par `twins`
 cli-rules-migrate = Les anciens réglages (les routes des projets et leurs tâches, les expéditeurs des thèmes, les règles qu’un Sioul plus ancien a enregistrées) deviennent des règles de la liste, chacune faisant ce qu’il faisait ; ce qui ne le peut pas reste où il est, et dit pourquoi. Rien ne change avec --dry-run
-cli-rules-twins = Les règles qui font exactement ce qu’une autre fait (deux appareils convertissant les mêmes réglages en ont fait) : chacune dite avec celle gardée, puis retirée. Celle gardée est celle qui agit. Rien ne change avec --dry-run
+cli-rules-twins = Les règles qui font exactement ce qu’une autre fait (deux appareils convertissant les mêmes réglages en ont fait) : chacune dite avec celle gardée, puis retirée. Celle gardée est celle qui agit. Rien ne change avec --dry-run
 cli-topics-seeds = Les thèmes que Sioul proposerait à partir de vos dossiers, des catégories de vos contacts et des expéditeurs des thèmes prédéfinis (presets/topics.json), parmi tous les courriels gardés ici (Envoyés et archives compris) ; les correspondances de chaque thème prédéfini, comptées
 cli-topics-eval = Entraîne le classifieur de fastText sur les thèmes proposés et le teste dans l’ordre du temps : chaque façon de dire « aucun thème », avec et sans les mots de l’expéditeur, à chaque nombre de cases ; la façon gardée, repliée et vérifiée ; ses changements
 cli-topics-eval--threads = Les fils d’exécution de fastText (les cœurs de l’ordinateur)
@@ -11350,10 +11350,7 @@ rules-for-me = Vous
 # Paramètres ▸ Règles : « quand ceci arrive, faire cela » (docs/rules.md, RulesTab.qml, RuleEditor.qml).
 settings-tab-rules = Règles
 settings-about-rules = Quand quelque chose arrive, ce que fait Sioul : vos règles, et celles gardées avec vos projets, vos budgets, vos filtres et vos thèmes.
-rules-tab-own = Vos règles
-rules-tab-presets = Préréglages
-rules-about = Chaque règle dit ce que fait Sioul quand quelque chose arrive : une ligne chacune. Appuyez sur le titre d’une colonne pour trier par elle ; une ligne ouvre sa fiche, où elle se change et dit ce qu’elle a fait dernièrement. Une règle agit sur ce qui vient après son enregistrement ; chaque chose qu’elle fait est dite une fois, avec Annuler.
-rules-presets-about = Les règles fournies avec Sioul : ce qu’il fait de lui-même, dit de la même façon. Celles que Sioul fait tourner comme des règles ont leur interrupteur ici, et se copient pour en faire les vôtres ; les autres mènent là où elles se règlent.
+rules-about = Chaque règle dit ce que fait Sioul quand quelque chose arrive : une ligne chacune. Appuyez sur le titre d’une colonne pour trier par elle ; une ligne ouvre sa fiche, où elle se change et dit ce qu’elle a fait dernièrement. Une règle agit sur ce qui vient après son enregistrement ; chaque chose qu’elle fait est dite une fois, avec Annuler.
 rules-none = Pas encore de règle. Ajoutez-en une ici, ou depuis un courriel : « Faire une règle de ceci… » dans son menu.
 rules-add = Ajouter une règle…
 rules-switch = Cette règle active
@@ -11368,8 +11365,8 @@ rules-col-conditions = Si
 rules-col-then = Alors
 rules-col-mark = Marque
 rules-sort-by = Trier par
-rules-sort-up = Dans cet ordre ; appuyez pour le retourner
-rules-sort-down = Dans l’autre sens ; appuyez pour le remettre
+rules-sort-up = Dans cet ordre ; appuyez pour le retourner
+rules-sort-down = Dans l’autre sens ; appuyez pour le remettre
 rules-none-found = Aucune règle n’a ces mots, ou ne fait cela.
 rules-off = éteinte
 rules-remove = Retirer cette règle
@@ -11467,29 +11464,10 @@ rules-removed-for-good = Règle retirée pour de bon : { $sentence }
 rules-remove-newer-title = Retirer une règle d’un Sioul plus récent ?
 rules-remove-newer = Une version plus récente de Sioul a écrit cette règle. Retirée ici, elle ne peut pas être remise depuis cet appareil.
 rules-remove-for-good = Retirer pour de bon
-rules-place = { $n ->
-        [one] { $name } : une règle
-       *[other] { $name } : { $count } règles
-    }
 rules-place-project = Le projet { $project }
 rules-place-budget = Le budget { $budget }
 rules-place-filters = Les filtres des courriels
 rules-place-topic = Le thème { $topic }
-rules-preset-off = Éteint là où il se règle.
-rules-preset-where = Le changer là où il se règle
-rules-presets-message = Courriels
-rules-presets-task = Tâches
-rules-presets-event = Événements
-rules-presets-movement = Argent
-rules-presets-supply = Stocks
-rules-presets-call = Appels
-rules-presets-paper = Papiers
-rules-presets-letter = Lettres
-rules-presets-contract = Contrats
-rules-presets-invoice = Factures
-rules-presets-site = Sites
-rules-presets-clock = Jours et moments
-rules-presets-none = Sioul
 rules-default-task-make-project = Sauf choix de votre part : son projet, sinon celui du modèle.
 rules-default-task-make-title = Sauf choix de votre part : son objet, sans les mots que la règle cherche.
 rules-default-task-make-days = Sauf choix de votre part : autant de jours travaillés que le dit le modèle.
@@ -11517,16 +11495,15 @@ rules-start-find = Quelques mots de son objet ou de son expéditeur
 rules-start-looking = Je cherche les courriels des 30 derniers jours qu’une règle peut voir…
 rules-start-no-message = Aucun courriel des 30 derniers jours n’est encore là.
 rules-start-none-found = Aucun courriel des 30 derniers jours n’a ces mots.
-rules-start-preset = D’un préréglage
+rules-start-preset = D’un préréglage : il remplit les champs, que vous changez avant d’enregistrer
 rules-start-preset-later = Partir d’un préréglage, l’une des règles qui viennent avec Sioul, viendra dans une version suivante.
 rules-preset-title = Vient avec Sioul
 rules-preset-details = Ce que vous pouvez changer
 rules-preset-later = Sioul le fait de lui-même, comme toujours : ses détails deviendront les vôtres dans une version suivante.
-rules-preset-copy = Copier pour en faire la mienne
 rules-preset-open = Détails
-rules-preset-switch = Activé ou désactivé : ce préréglage
 rules-preset-way-in = Ses appels que vous avez manqués : « Rappeler » et son nom
 rules-preset-way-out = Vos appels qui ne l’ont pas jointe : « Réessayer d’appeler »
+rules-preset-choices = Ses choix
 rules-preset-threshold = Lesquels de vos appels sont tombés sur sa messagerie se règle dans les réglages du Porche, sous Appels
 rules-preset-one-way = Au moins un type d’appel reste coché : pour arrêter les deux, désactivez le préréglage.
 rules-preset-replaced = Votre règle est enregistrée et tourne à la place du préréglage, désormais désactivé : { $sentence }
@@ -12085,19 +12062,19 @@ rules-migrate-done = { $count ->
 rules-migrate-nothing = Rien à convertir.
 rules-twins-none = Aucune règle ne fait exactement ce qu’une autre fait.
 rules-twins-would = { $count ->
-        [one] Une règle fait exactement ce qu’une autre fait, et serait retirée :
-       *[other] { $count } règles font exactement ce qu’une autre fait, et seraient retirées :
+        [one] Une règle fait exactement ce qu’une autre fait, et serait retirée :
+       *[other] { $count } règles font exactement ce qu’une autre fait, et seraient retirées :
     }
 rules-twins-removing = { $count ->
-        [one] Une règle fait exactement ce qu’une autre fait, et est retirée :
-       *[other] { $count } règles font exactement ce qu’une autre fait, et sont retirées :
+        [one] Une règle fait exactement ce qu’une autre fait, et est retirée :
+       *[other] { $count } règles font exactement ce qu’une autre fait, et sont retirées :
     }
 rules-twins-ids = La règle { $twin }, la même que la règle { $kept }, qui reste.
 rules-twins-removed = { $count ->
         [one] Une règle retirée.
        *[other] { $count } règles retirées.
     }
-rules-twin = La même qu’une autre règle : elle ne fait rien de plus, et Sioul fait agir l’autre. Retirez-la quand vous voulez.
+rules-twin = La même qu’une autre règle : elle ne fait rien de plus, et Sioul fait agir l’autre. Retirez-la quand vous voulez.
 rule-preset-missed-call-task = Quand un appel d’une personne de vos carnets d’adresses est manqué, une tâche pour la rappeler est créée ; quand un de vos appels ne la joint pas, une tâche pour réessayer. Une tâche par personne : un autre de ces appels y ajoute son heure.
 rule-preset-call-closes-task = Quand vous vous êtes parlé au téléphone, la tâche pour rappeler la personne est faite.
 rule-preset-bank-line-joined = Quand une ligne de l’export de votre banque arrive, elle est jointe au paiement qu’elle est, et une facture qu’elle règle est marquée payée.
