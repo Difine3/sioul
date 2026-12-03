@@ -444,6 +444,8 @@ sioul-core/src/filelock.rs	place	1	files::purge(&self.temporary)
 sioul-core/src/filelock.rs	drop	1	std::fs::remove_file(&self.temporary)
 sioul-core/src/filelock.rs	copy_whole	1	std::fs::OpenOptions::new()
 sioul-core/src/filelock.rs	take	1	std::fs::OpenOptions::new()
+# `set_aside`: what a save would have written, beside a file that does not read (never an event: the lists and settings `save_merged` writes).
+sioul-core/src/filelock.rs	set_aside	1	files::write(&copy, text)
 sioul-core/src/filelock.rs	save_merged_by	1	std::fs::rename(&temporary, path)
 sioul-core/src/filelock.rs	save_merged_by	1	std::fs::write(&temporary, &text)
 sioul-core/src/filelock.rs	remove_wiping_plain	4	std::fs::remove_file(path)

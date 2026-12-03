@@ -1068,7 +1068,9 @@ impl std::fmt::Debug for Read {
 /// is an empty one, as a state skips an empty field); the rest stays as the
 /// file holds it. A file missing when it was read is read as empty. Nothing
 /// read before that could be merged (a file that did not read): `state`
-/// whole. Written beside, then moved.
+/// whole. Written beside, then moved. A file there now that cannot be read
+/// or parsed is never written over: an error says so, and what would have
+/// been written is set aside beside it (`set_aside`).
 pub fn save_merged<T: serde::Serialize + serde::de::DeserializeOwned>(path: &Path, read: &Read, state: &T) -> Result<(), String> {
     save_merged_by(path, read, state, |_, _| {})
 }
@@ -1089,7 +1091,18 @@ pub fn save_merged_by<T: serde::Serialize + serde::de::DeserializeOwned>(path: &
         _ => None,
     });
     with_lock(path, || {
-        let current = files::read_to_string(path).ok().and_then(|text| text.parse::<toml::Table>().ok());
+        // Missing, it is written whole. There but unreadable or unparseable
+        // (a disk that failed a read, a hand edit cut short, a newer format),
+        // it is never written over: what this one would have written is set
+        // aside beside it, and said.
+        let current = match files::read_to_string(path) {
+            Ok(text) => match text.parse::<toml::Table>() {
+                Ok(table) => Some(table),
+                Err(e) => return Err(set_aside(path, &new, &format!("it does not read as Sioul writes it ({})", e.message().trim()))),
+            },
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            Err(e) => return Err(set_aside(path, &new, &format!("it could not be read ({e})"))),
+        };
         let mut table = match (&read.0, &current) {
             (Some(base), Some(current)) => {
                 let mut merged = current.clone();
@@ -1117,6 +1130,21 @@ pub fn save_merged_by<T: serde::Serialize + serde::de::DeserializeOwned>(path: &
             None => files::write(path, text).map_err(fail),
         }
     })
+}
+
+/// What a save would have written to `path` (`new`) set aside beside it,
+/// in a file of its own that nothing reads as a list (`<name>.not-saved-<time>`),
+/// since `path` could not be read (`why`): the sentence that says so. The
+/// file stays as it is, for the person or the next read to settle.
+fn set_aside(path: &Path, new: &toml::Table, why: &str) -> String {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let copy = path.with_file_name(format!("{name}.not-saved-{stamp}"));
+    let kept = toml::to_string(new).map_err(|e| e.to_string()).and_then(|text| files::write(&copy, text).map_err(|e| e.to_string()));
+    match kept {
+        Ok(()) => format!("{} was left as it is, since {why}: nothing was written over it. What was to be saved is kept beside it, in {}.", path.display(), copy.display()),
+        Err(e) => format!("{} was left as it is, since {why}: nothing was written over it. What was to be saved could not be kept beside it either ({e}).", path.display()),
+    }
 }
 
 static EMPTY: std::sync::LazyLock<toml::Table> = std::sync::LazyLock::new(toml::Table::new);
@@ -1295,6 +1323,83 @@ mod tests {
         assert_eq!(std::fs::read(&path).unwrap(), b"sealed");
         assert_eq!(std::fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600, "the new copy yours alone");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[derive(serde::Serialize, serde::Deserialize)]
+    struct Quiet {
+        work_until: Option<i64>,
+    }
+
+    /// The copies `save_merged` set aside beside `path`.
+    fn set_aside_beside(path: &Path) -> Vec<PathBuf> {
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let mut found: Vec<PathBuf> = std::fs::read_dir(path.parent().unwrap()).unwrap().filter_map(Result::ok).map(|e| e.path()).filter(|p| p.file_name().unwrap().to_string_lossy().starts_with(&format!("{name}.not-saved-"))).collect();
+        found.sort();
+        found
+    }
+
+    /// ChatGPT's review of 3 December 2026, 2: a file there now that does
+    /// not parse is never written over; what was to be saved is set aside
+    /// beside it, and said.
+    #[test]
+    fn a_save_never_writes_over_a_file_that_does_not_parse() {
+        let dir = std::env::temp_dir().join(format!("sioul-merge-broken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("quiet.toml");
+        std::fs::write(&path, "work_until = 10\n").unwrap();
+        let read = Read::of(&std::fs::read_to_string(&path).unwrap());
+        // A hand edit cut short, or a newer Sioul's format.
+        std::fs::write(&path, "work_until = 10\nrest = [\n").unwrap();
+        let said = save_merged(&path, &read, &Quiet { work_until: Some(11) }).unwrap_err();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "work_until = 10\nrest = [\n", "kept as it is");
+        let aside = set_aside_beside(&path);
+        assert_eq!(aside.len(), 1, "{said}");
+        assert!(said.contains("does not read") && said.contains(&aside[0].display().to_string()), "{said}");
+        assert_eq!(std::fs::read_to_string(&aside[0]).unwrap().trim(), "work_until = 11");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file there now that cannot be read (its rights) is never written
+    /// over either.
+    #[cfg(unix)]
+    #[test]
+    fn a_save_never_writes_over_a_file_that_does_not_read() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("sioul-merge-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("quiet.toml");
+        std::fs::write(&path, "work_until = 10\nother = 1\n").unwrap();
+        let read = Read::of(&std::fs::read_to_string(&path).unwrap());
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        // Run as root, rights are not checked: nothing to see then.
+        if std::fs::read(&path).is_ok() {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let said = save_merged(&path, &read, &Quiet { work_until: Some(11) }).unwrap_err();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "work_until = 10\nother = 1\n", "kept as it is");
+        assert!(said.contains("could not be read"), "{said}");
+        assert_eq!(set_aside_beside(&path).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A file missing now is written whole, as before: nothing to keep.
+    #[test]
+    fn a_save_writes_a_missing_file_whole() {
+        let dir = std::env::temp_dir().join(format!("sioul-merge-missing-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("quiet.toml");
+        std::fs::write(&path, "work_until = 10\n").unwrap();
+        let read = Read::of(&std::fs::read_to_string(&path).unwrap());
+        std::fs::remove_file(&path).unwrap();
+        save_merged(&path, &read, &Quiet { work_until: Some(11) }).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), "work_until = 11");
+        assert!(set_aside_beside(&path).is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A state saved after another writer changed the file since it was read
