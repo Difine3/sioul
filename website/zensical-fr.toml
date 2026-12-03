@@ -37,6 +37,7 @@ nav = [
       { "Le coworking" = "guide/for-coworking.md" },
       { "Les esthéticiennes" = "guide/for-beauticians.md" },
       { "Les artisans et artistes" = "guide/for-makers.md" },
+      { "Les soignants" = "guide/for-health-professionals.md" },
     ] },
     { "La fenêtre" = [
       { "Le Porche" = "guide/porch.md" },
