@@ -130,12 +130,16 @@ fn write(change: impl FnOnce(&mut Entry)) -> bool {
     let own_number = crate::calls::own_number();
     // Whether it holds clients' files (its files sealed, the part on), asked before the entry's lock.
     let client_files = crate::clientfiles::said_in_entry();
+    // Whether what Sioul keeps here is sealed (a profile with its store, open or still waiting
+    // for its keyring), for every device's card to say (Settings ▸ Devices).
+    let sealed = !matches!(crate::files::profile_store(), Ok(None));
     let written = sioul_sync::devices::change(&path, vault.as_ref().map(|(folder, key)| (folder.as_path(), key)), |entry| {
         entry.id = id;
         entry.name = name();
         entry.kind = kind().into();
         // A phone, a tablet or a computer, for what follows the person: how the others name it.
         entry.form = crate::devicekind::kind().word().into();
+        entry.sealed = Some(sealed);
         // The build that writes it (docs/database.md, "Devices"): which code each device runs.
         entry.version = sioul_core::build::VERSION.into();
         entry.commit = sioul_core::build::COMMIT.into();

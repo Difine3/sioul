@@ -121,6 +121,9 @@ pub struct Row {
     pub parts: Option<Vec<String>>,
     /// The same in words: their names; "It shares no part."; or that its Sioul does not say.
     pub parts_words: String,
+    /// Whether what Sioul keeps there is sealed, in words: "Sealed", "In clear,
+    /// not sealed", or that its Sioul does not say (`Entry::sealed`).
+    pub sealed_words: String,
     /// Counted as off, as you said: "Count it again".
     pub off: bool,
     /// Silent for a week: "Forget this device".
@@ -299,6 +302,19 @@ fn of_entry(row: &mut Row, entry: &Entry, clock: &Clock) {
         Some(parts) => parts_words(parts, words).unwrap_or_else(|| words.text("devices-parts-none-there", None)),
     };
     row.follows = entry.areas >= crate::devices::AREAS;
+    row.sealed_words = sealed_words(entry.sealed, words);
+}
+
+/// Whether a device's files are sealed, in words (`Entry::sealed`).
+fn sealed_words(sealed: Option<bool>, words: &Translator) -> String {
+    words.text(
+        match sealed {
+            Some(true) => "devices-sealed-yes",
+            Some(false) => "devices-sealed-no",
+            None => "devices-sealed-unsaid",
+        },
+        None,
+    )
 }
 
 /// The parts named in `parts`, in the order the sharing lists them (`share::PARTS`).
@@ -369,7 +385,10 @@ fn others(peers: &[Peer], kept: &Peers, at: i64, live: bool, computer: bool, clo
             let mut row = Row { id: peer.id.clone(), name: system.clone(), system, code: code.to_string(), state, notes, off, forget, forget_now, ..Row::default() };
             match entry {
                 Some(entry) => of_entry(&mut row, entry, clock),
-                None => row.parts_words = words.text("devices-parts-unsaid", None),
+                None => {
+                    row.parts_words = words.text("devices-parts-unsaid", None);
+                    row.sealed_words = sealed_words(None, words);
+                }
             }
             row
         })
@@ -710,6 +729,31 @@ mod tests {
         // Forgotten here: not listed until it says anything newer.
         ahead.peers.get_mut("n-ahead").unwrap().forgotten = Some(Mark::default());
         assert!(others(&peers_of(&ahead), &ahead, NOW, true, true, &clock).iter().all(|r| r.id != "n-ahead"));
+    }
+
+    /// Each device's card says whether what Sioul keeps there is sealed, as its
+    /// entry says (asked on 2 December 2026: "is the phone using an encrypted
+    /// store? I see no indication of that"); an older Sioul's entry does not
+    /// say, and its card says so; the field travels and reads back, and an
+    /// entry without it writes none.
+    #[test]
+    fn each_device_says_whether_its_files_are_sealed() {
+        let english = Translator::new("en");
+        let zone = utc();
+        let clock = Clock { now: NOW, zone: &zone, words: &english };
+        let mut kept = Peers::default();
+        add(&mut kept, Entry { sealed: Some(true), ..entry("a-desk", "computer", "desk", true, NOW - 30, true) }, NOW - 25, 0);
+        add(&mut kept, Entry { sealed: Some(false), ..entry("b-phone", "phone", "Moss", false, NOW - 600, true) }, NOW - 590, 0);
+        add(&mut kept, entry("c-older", "computer", "tower", true, NOW - 30, true), NOW - 25, 0);
+        let rows = others(&peers_of(&kept), &kept, NOW, true, true, &clock);
+        let said = |id: &str| rows.iter().find(|r| r.id == id).unwrap().sealed_words.clone();
+        assert_eq!(said("a-desk"), "Sealed on that device: its session opens them.");
+        assert_eq!(said("b-phone"), "In clear on that device: not sealed.");
+        assert_eq!(said("c-older"), "Its Sioul does not say whether they are sealed.");
+        let text = serde_json::to_string(&Entry { sealed: Some(false), ..own() }).unwrap();
+        assert!(text.contains("\"sealed\":false"), "{text}");
+        assert_eq!(serde_json::from_str::<Entry>(&text).unwrap().sealed, Some(false));
+        assert!(!serde_json::to_string(&own()).unwrap().contains("sealed"), "an entry that does not say writes nothing");
     }
 
     /// On a computer, a phone silent for a day or more is offered "Forget it

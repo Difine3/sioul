@@ -82,7 +82,7 @@ At the window's start, before any other file is read (`storekey::begin`, then th
 
 Only the window moves; the command line, the watcher and the agents' server open a sealed profile at their first file call, and work in clear on a profile not sealed yet.
 
-**On Android the store is not turned on yet**: Java reads several of Sioul's files there by their paths (the doses' alarms, the home card, texts sent), so the phone's files stay as they are until those readers go through the door (`store-android`). The sharing between a phone and a computer is unchanged (below).
+**On Android the store is not turned on yet**: Java reads several of Sioul's files there by their paths (the doses' alarms, the home card, texts sent), so the phone's files stay as they are until those readers go through the door (`store-android`). The sharing between a phone and a computer is unchanged (below). Each device's card in Settings ▸ Devices says whether what Sioul keeps there is sealed or in clear, a phone's too (`devices::Entry::sealed`, from 3 December 2026; an older Sioul's card says it does not say).
 
 ## At start: the screen before the window {#at-start}
 

@@ -172,6 +172,13 @@ pub struct Entry {
     /// field unknown to it passed over.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub supplies: u32,
+    /// Whether what Sioul keeps on that device is sealed there (docs/store.md):
+    /// `Some(true)` sealed, `Some(false)` in clear (a phone, a computer whose
+    /// keyring kept no key); none from an older Sioul, which does not say. Its
+    /// card in Settings ▸ Devices says it, on every device. An older Sioul reads
+    /// the entry as before, the field unknown to it passed over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sealed: Option<bool>,
     /// Where its Sioul keeps its own lists (docs/notes-folder.md, "What
     /// lives where"): `STORAGE_KNOWS` (1) from a build that knows the new
     /// places, its lists still in the notes folder; `STORAGE_MOVED` (2) once

@@ -69,9 +69,9 @@ Item {
         property var flags: ({})
         // Made up: no real device.
         readonly property var known: [
-            { id: "desk", here: true, system: "desk-host", form: "computer", form_words: "A computer", code: "in-use", state: "In use now.", notes: [], opened: "09:12", shared: "10:41", version: "0.0.3 (eff8661abcde)", older: false, build: "Sioul 0.0.3 (eff8661abcde).", parts: ["settings", "health"], parts_words: "Settings and accounts, Health", off: false, forget: false, forget_now: false },
+            { id: "desk", here: true, system: "desk-host", form: "computer", form_words: "A computer", code: "in-use", state: "In use now.", notes: [], opened: "09:12", shared: "10:41", version: "0.0.3 (eff8661abcde)", older: false, build: "Sioul 0.0.3 (eff8661abcde).", parts: ["settings", "health"], parts_words: "Settings and accounts, Health", sealed_words: "Sealed on that device: its session opens them.", off: false, forget: false, forget_now: false },
             { id: "laptop", here: false, system: "laptop-host", form: "computer", form_words: "A computer", code: "off", state: "Counted as off, as you said, until it shares again.", notes: ["It does not share its doses."], opened: "Fri 2 Oct 08:00", shared: "Fri 2 Oct 08:30", version: "0.0.3 (eff8661abcde)", older: false, build: "Sioul 0.0.3 (eff8661abcde).", parts: [], parts_words: "Its Sioul does not say what it shares.", off: true, forget: true, forget_now: false },
-            { id: "phone", here: false, system: "The phone (Moss)", form: "phone", form_words: "A phone", code: "closed", state: "Closed since Sat 10 Oct 21:40.", notes: [], opened: "Sat 10 Oct 21:00", shared: "Read the others Sat 10 Oct 21:39; wrote its own Sat 10 Oct 21:40.", version: "0.0.2 (0123456789ab)", older: true, build: "Sioul 0.0.2 (0123456789ab), older than this device's (0.0.3 (eff8661abcde)): updating it there, when you can, keeps both alike.", parts: ["settings"], parts_words: "Settings and accounts", off: false, forget: false, forget_now: true }
+            { id: "phone", here: false, system: "The phone (Moss)", form: "phone", form_words: "A phone", code: "closed", state: "Closed since Sat 10 Oct 21:40.", notes: [], opened: "Sat 10 Oct 21:00", shared: "Read the others Sat 10 Oct 21:39; wrote its own Sat 10 Oct 21:40.", version: "0.0.2 (0123456789ab)", older: true, build: "Sioul 0.0.2 (0123456789ab), older than this device's (0.0.3 (eff8661abcde)): updating it there, when you can, keeps both alike.", parts: ["settings"], parts_words: "Settings and accounts", sealed_words: "In clear on that device: not sealed.", off: false, forget: false, forget_now: true }
         ]
 
         function text(key) {
@@ -327,6 +327,8 @@ Item {
             verify(shown(desk, "devices-col-shared") !== null && shown(desk, "10:41") !== null)
             verify(shown(desk, "devices-col-sioul") !== null && shown(desk, "0.0.3 (eff8661abcde)") !== null)
             verify(shown(desk, "devices-col-parts") !== null && shown(desk, "Settings and accounts, Health") !== null)
+            // Whether what Sioul keeps there is sealed, on every device's card.
+            verify(shown(desk, "devices-col-sealed") !== null && shown(desk, "Sealed on that device: its session opens them.") !== null)
             verify(shown(desk, "devices-parts-elsewhere") === null, "this device's parts are changed from here")
             openDetails("phone")
             verify(shown(phone, "devices-system-name:The phone (Moss)") === null, "no name given: its system's alone")

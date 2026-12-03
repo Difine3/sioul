@@ -749,6 +749,13 @@ ColumnLayout {
                                         title: "devices-col-parts"
                                         value: device.row.parts_words || ""
                                     }
+                                    // Whether what Sioul keeps there is sealed: said for every device.
+                                    Detail {
+                                        objectName: "deviceSealed"
+                                        host: tab
+                                        title: "devices-col-sealed"
+                                        value: device.row.sealed_words || ""
+                                    }
                                 }
                                 // This device's parts are switched where its sharing is set up.
                                 Button {
