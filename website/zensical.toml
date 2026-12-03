@@ -71,6 +71,7 @@ nav = [
       { "Health data and a certified host" = "guide/health-data.md" },
       { "Your admin stays usable without Sioul" = "guide/without-sioul.md" },
       { "Works with" = "guide/compatibility.md" },
+      { "What is built, and how far it was tried" = "guide/status.md" },
     ] },
     { "Privacy policy" = "privacy.md" },
     { "Terms of use" = "terms.md" },

@@ -72,6 +72,7 @@ nav = [
       { "Données de santé et hébergeur certifié" = "guide/health-data.md" },
       { "Votre administratif reste utilisable sans Sioul" = "guide/without-sioul.md" },
       { "Fonctionne avec" = "guide/compatibility.md" },
+      { "Ce qui est construit, et jusqu’où c’est essayé" = "guide/status.md" },
     ] },
     { "Politique de confidentialité" = "privacy.md" },
     { "Conditions d’utilisation" = "terms.md" },

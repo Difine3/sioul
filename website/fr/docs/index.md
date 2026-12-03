@@ -239,7 +239,7 @@ Le même raisonnement décide de la façon dont Sioul est construit. Vos donnée
 
 ## Où il en est {#where-it-stands}
 
-Sioul est jeune (version 0.1.0) et change souvent ; il sert tous les jours. Des paquets pour Windows, macOS (puces Apple et Intel), Linux (AppImage et Flatpak) et Android (téléphones et tablettes 64 bits, Android 9 et suivants) sont sur [la page des versions](https://github.com/aurelienpierre/sioul/releases/latest) ([Installer](guide/install.md)) : construits et testés par GitHub, utilisés chaque jour sur Linux et sur un téléphone Android, encore peu essayés ailleurs.
+Sioul est jeune (version 0.1.0) et change souvent ; il sert tous les jours. Ce guide décrit la version en développement, en avance sur la 0.1.0 : [ce qui est construit, ce qui est dans la 0.1.0, et jusqu’où chaque partie a été essayée](guide/status.md). Des paquets pour Windows, macOS (puces Apple et Intel), Linux (AppImage et Flatpak) et Android (téléphones et tablettes 64 bits, Android 9 et suivants) sont sur [la page des versions](https://github.com/aurelienpierre/sioul/releases/latest) ([Installer](guide/install.md)) : construits et testés par GitHub, utilisés chaque jour sur Linux et sur un téléphone Android, encore peu essayés ailleurs.
 
 Il est fait par une seule personne, au grand jour : aucune assistance n’est promise. Les questions et les signalements sont les bienvenus dans les [tickets GitHub](https://github.com/aurelienpierre/sioul/issues).
 
