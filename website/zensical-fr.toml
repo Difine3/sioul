@@ -31,6 +31,9 @@ nav = [
       { "Un deuxième appareil" = "guide/second-device.md" },
       { "Travailler pour des clients" = "guide/clients.md" },
     ] },
+    { "Sioul pour…" = [
+      { "Les parents" = "guide/for-parents.md" },
+    ] },
     { "La fenêtre" = [
       { "Le Porche" = "guide/porch.md" },
       { "Les courriels" = "guide/mail.md" },

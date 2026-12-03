@@ -30,6 +30,9 @@ nav = [
       { "A second device" = "guide/second-device.md" },
       { "Working for clients" = "guide/clients.md" },
     ] },
+    { "Sioul for…" = [
+      { "Parents" = "guide/for-parents.md" },
+    ] },
     { "The window" = [
       { "The Porch" = "guide/porch.md" },
       { "Mail" = "guide/mail.md" },
