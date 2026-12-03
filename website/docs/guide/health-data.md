@@ -110,7 +110,7 @@ Sealed, a breach of your devices' files or of the sharing folder does not reveal
 
 ## How far Sioul's encryption goes {#how-far-encryption-goes}
 
-The law asks for a certified host; it does not ask that the host be unable to read what it keeps. Sioul goes further where it can, so that what it sends off your devices is unreadable to whoever holds the server:
+The law asks for a certified host; it does not ask that the host be unable to read what it keeps. A certification checks how a host works and binds what it may do with your data; it does not prevent a breach of its servers, and whatever it keeps in clear is exposed when one happens. Sealing from end to end does protect against that: a breach then yields files nobody can read. So Sioul seals everything it can before it leaves your devices:
 
 - **Between your devices: sealed from end to end.** Everything Sioul shares between your devices, through your Nextcloud or any other drive that carries its folder, is sealed on the device that writes it and opened only on the device that reads it. The host keeps files it cannot read ([What it protects](sharing.md#what-it-protects-and-what-it-cannot-hide)).
 - **On a computer: sealed on the disk.** Sioul's own files, its settings among them, are sealed on the disk of each computer, under a key your session's keyring holds ([The sealed store on a computer](security-plan.md#the-sealed-store-on-a-computer)). On phones and tablets they are not sealed yet: they stay in Android's private storage, which Android encrypts, and Sioul's own sealing comes there next.
