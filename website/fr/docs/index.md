@@ -109,7 +109,7 @@ Les démarches se font aussi pour d’autres : un enfant, un parent que vous a
 - **L’argent du travail à part** : les budgets du travail se montrent dans vos heures de travail, et une part de chaque paiement peut être mise de côté pour la déclaration.
 - **Toute la sortie comptée** : le temps de vous préparer, d’y aller et d’en revenir.
 
-Vos proches restent sur vos propres appareils, jamais écrits dans une fiche de contact, chacun fermé aux agents d’IA tant que vous ne l’ouvrez pas ; et Sioul ne surveille personne. [Pourquoi cela fonctionne ainsi](guide/contacts.md#why-it-works-this-way) · [Ce que dit la recherche (en anglais)](https://sioul.aurelienpierre.com/dev/research.html#who-the-findings-are-about)
+Vos proches restent sur vos propres appareils, jamais écrits dans une fiche de contact, chacun fermé aux agents d’IA tant que vous ne l’ouvrez pas ; et Sioul ne surveille personne. [Sioul pour les parents](guide/for-parents.md) · [Pourquoi cela fonctionne ainsi](guide/contacts.md#why-it-works-this-way) · [Ce que dit la recherche (en anglais)](https://sioul.aurelienpierre.com/dev/research.html#who-the-findings-are-about)
 
 ## Travailler à son compte {#working-for-yourself}
 
@@ -121,7 +121,7 @@ Indépendants, consultants, micro-entrepreneurs : le travail que vous vendez e
 - **La facture faite de votre temps** : un brouillon avec une ligne par tâche au taux du projet, toute autre ligne à côté, et ce que demande la loi de votre pays dit avant que vous l’émettiez ; des numéros qui ne sautent ni ne se répètent, les mentions que demande cette loi (en France, « EI » après votre nom), un PDF/A-3 qui porte sa facture électronique Factur-X, gardé tel qu’émis et envoyé depuis Sioul ; puis l’argent attendu dans votre budget jusqu’au paiement.
 - **Un tableur pour votre comptable**, et le même temps et les mêmes factures sur votre ordinateur de bureau et votre portable, scellés de bout en bout.
 
-Pas d’outil de suivi du temps, de feuille d’heures ni de service de facturation à côté, et pas d’abonnement : vos clients et vos factures restent dans vos propres fichiers. [Travailler pour des clients](guide/clients.md)
+Pas d’outil de suivi du temps, de feuille d’heures ni de service de facturation à côté, et pas d’abonnement : vos clients et vos factures restent dans vos propres fichiers. [Sioul pour les consultants et indépendants](guide/clients.md)
 
 <figure markdown="span">
   [![La page Projets : trois projets listés à gauche, avec Nouveau projet ; l’un ouvert à droite : « Pour un client », son taux, Tableau, Liste, Gantt, Noter du temps et Faire la facture ; ses tâches ouvertes et faites, le temps noté et à facturer ; « Les courriels qui arrivent ici tout seuls », replié ; ses factures, l’une marquée Payée ; puis « Sur une ligne de temps », ce qui vient et ce qui s’est passé avant.](assets/screens/fr/projects.png){ loading=lazy }](assets/screens/fr/projects.png "Ouvrir l’image en grand")
@@ -245,13 +245,23 @@ Il est fait par une seule personne, au grand jour : aucune assistance n’est 
 
 ## Par où commencer {#where-to-start}
 
-Vous découvrez Sioul ? [Bien démarrer](guide/getting-started.md) tient l’essentiel sur une page, de l’installation à un second appareil, et [Aller plus loin](guide/going-further.md) le prolonge. Pas à pas :
+Vous découvrez Sioul ? [Pour commencer](guide/getting-started.md) met en place la base en six étapes et parcourt une première journée calme avec elle, et [Aller plus loin](guide/going-further.md) la prolonge. Pas à pas :
 
 1. [Installez Sioul](guide/install.md).
-2. [Faites les premiers pas](guide/first-steps.md) : ajoutez vos courriels, vos agendas et contacts, votre compte Google, les sites que vous consultez.
+2. [Commencez](guide/getting-started.md) : une adresse de courriel, votre agenda et vos tâches ; [La fenêtre et les connexions](guide/first-steps.md) donne la connexion de chaque fournisseur.
 3. [Réglez vos heures](guide/hours.md), pour que le travail, les démarches et le repos aient chacun leur temps.
 4. [Voyez ce qui vous joint, et quand](guide/notifications.md), dit en phrases, et changez ce qui ne vous convient pas.
 5. Lisez ensuite la page sur [le Porche](guide/porch.md), où les nouveaux courriels attendent.
+
+Ou trouvez la page de ce que vous faites :
+
+- [Les parents](guide/for-parents.md) : les agendas de vos enfants, l’emploi du temps de l’école, un adulte pour chaque événement, et deux maisons.
+- [Les consultants et indépendants](guide/clients.md) : un projet par client, le temps compté pendant le travail, la facture faite de ce temps.
+- [Les développeurs](guide/for-developers.md) : les tickets de GitHub en tâches, ses courriels liés à elles, vos notes à côté.
+- [Le coworking](guide/for-coworking.md) : vos heures occupées partagées avec l’espace, jamais ce qui les remplit.
+- [Les esthéticiennes](guide/for-beauticians.md) : les rendez-vous d’un salon Planity, votre stock, les cartes cadeaux vendues par courriel.
+- [Les artisans et artistes](guide/for-makers.md) : les matières et les emballages comptés, l’envoi de chaque vente en tâche, les jours de marché.
+- [Les soignants](guide/for-health-professionals.md) : votre propre administratif, et ce que Sioul ne garde pas.
 
 ## Côté technique {#for-technical-readers}
 

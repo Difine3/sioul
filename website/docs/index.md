@@ -109,7 +109,7 @@ Admin is done for others too: a child, a parent you help, a partner. Sioul is ma
 - **Work money kept apart**: work budgets show in your working hours, and a share of each payment can be set aside for the declaration.
 - **The whole outing counted**: the time to get ready, to get there and to come back.
 
-Each of your people stays on your own devices, never written into a contact card, closed to AI agents until you open them; and Sioul watches nobody. [Why it works this way](guide/contacts.md#why-it-works-this-way) · [What the research says](dev/research.md#who-the-findings-are-about)
+Each of your people stays on your own devices, never written into a contact card, closed to AI agents until you open them; and Sioul watches nobody. [Sioul for parents](guide/for-parents.md) · [Why it works this way](guide/contacts.md#why-it-works-this-way) · [What the research says](dev/research.md#who-the-findings-are-about)
 
 ## Working for yourself
 
@@ -121,7 +121,7 @@ Freelancers, consultants, the self-employed: the work you sell and the admin it 
 - **The invoice made from your time**: a draft with a line per task at the project's rate, any other line beside them, and what your country's law asks said before you issue it; numbers that never skip or repeat, the mentions that law asks for (in France, « EI » after your name), a PDF/A-3 carrying its Factur-X electronic invoice, kept as it was issued and mailed from Sioul; then the money expected in your budget until it is paid.
 - **A spreadsheet for your accountant**, and the same time and invoices on your desktop and your laptop, sealed end to end.
 
-No time tracker, timesheet or invoicing service beside it, and no subscription: your clients and your invoices stay in your own files. [Working for clients](guide/clients.md)
+No time tracker, timesheet or invoicing service beside it, and no subscription: your clients and your invoices stay in your own files. [Sioul for consultants and freelancers](guide/clients.md)
 
 <figure markdown="span">
   [![The Projects page: three projects listed on the left, with New project; one open on the right: "For a client", its rate, Board, List, Gantt, Note time and Make the invoice; its tasks open and done, the time noted and left to bill; "Mail that comes here by itself", folded; its invoices, one marked Paid; then "On one line of time", what is coming and what happened before.](assets/screens/projects.png){ loading=lazy }](assets/screens/projects.png "Open the picture at full size")
@@ -245,13 +245,23 @@ It is made by one person, in the open: no support is promised. Questions and rep
 
 ## Where to start
 
-New to Sioul? [Getting started](guide/getting-started.md) holds the essentials on one page, from the install to a second device, and [Going further](guide/going-further.md) follows it. Step by step:
+New to Sioul? [Getting started](guide/getting-started.md) sets up the base in six steps and walks a first calm day with it, and [Going further](guide/going-further.md) follows it. Step by step:
 
 1. [Install Sioul](guide/install.md).
-2. [Take the first steps](guide/first-steps.md): add your mail, your calendars and contacts, your Google account, the websites you check.
+2. [Get started](guide/getting-started.md): one mail address, your agenda and your tasks; [The window and signing in](guide/first-steps.md) has each provider's sign-in.
 3. [Set your hours](guide/hours.md), so that work, admin and rest each have their time.
 4. [See what reaches you, and when](guide/notifications.md), said in sentences, and change what does not suit you.
 5. Then read about [the Porch](guide/porch.md), where new mail waits.
+
+Or find the page for what you do:
+
+- [Parents](guide/for-parents.md): your children's agendas, the school's timetable, one adult for each event, and two homes.
+- [Consultants and freelancers](guide/clients.md): a project per client, time counted as you work, the invoice made from it.
+- [Developers](guide/for-developers.md): GitHub's issues as tasks, its mail tied to them, your notes beside them.
+- [Co-working](guide/for-coworking.md): your busy times shared with the space, never what fills them.
+- [Beauticians](guide/for-beauticians.md): a Planity salon's appointments, your stock, gift cards sold by mail.
+- [Craftsmen and artists](guide/for-makers.md): materials and packaging counted, each sale's shipping as a task, market days.
+- [Health professionals](guide/for-health-professionals.md): your own admin, and what Sioul does not hold.
 
 ## For technical readers
 

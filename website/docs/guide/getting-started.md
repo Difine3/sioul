@@ -96,3 +96,15 @@ Nothing more to set. This is a day once the six steps are done.
 - **A second device**, a phone beside a computer: [A second device](second-device.md).
 - **The window, its keys, and each provider's sign-in**: [The window and signing in](first-steps.md).
 - **Mail that can wait, labels, tasks that wait for each other**: [Going further](going-further.md).
+
+## Sioul for… {#sioul-for}
+
+What Sioul adds for what you do, one page each, each stringing the places above into a setup and a day:
+
+- [Parents](for-parents.md): your children's agendas, the school's timetable, one adult for each event, and two homes.
+- [Consultants and freelancers](clients.md): a project per client, time counted as you work, the invoice made from it.
+- [Developers](for-developers.md): GitHub's issues as tasks, its mail tied to them, your notes beside them.
+- [Co-working](for-coworking.md): your busy times shared with the space, never what fills them.
+- [Beauticians](for-beauticians.md): a Planity salon's appointments, your stock, gift cards sold by mail.
+- [Craftsmen and artists](for-makers.md): materials and packaging counted, each sale's shipping as a task, market days.
+- [Health professionals](for-health-professionals.md): your own admin, and what Sioul does not hold.

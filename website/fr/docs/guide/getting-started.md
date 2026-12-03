@@ -96,3 +96,15 @@ Plus rien à régler. Voici une journée, une fois les six étapes faites.
 - **Un deuxième appareil**, un téléphone à côté d’un ordinateur : [Un deuxième appareil](second-device.md).
 - **La fenêtre, ses touches, et la connexion de chaque fournisseur** : [La fenêtre et les connexions](first-steps.md).
 - **Les courriels qui peuvent attendre, les étiquettes, les tâches qui s’attendent** : [Aller plus loin](going-further.md).
+
+## Sioul pour… {#sioul-for}
+
+Ce que Sioul ajoute pour ce que vous faites, une page chacun, chacune reliant les places ci-dessus en une mise en place et une journée :
+
+- [Les parents](for-parents.md) : les agendas de vos enfants, l’emploi du temps de l’école, un adulte pour chaque événement, et deux maisons.
+- [Les consultants et indépendants](clients.md) : un projet par client, le temps compté pendant le travail, la facture faite de ce temps.
+- [Les développeurs](for-developers.md) : les tickets de GitHub en tâches, ses courriels liés à elles, vos notes à côté.
+- [Le coworking](for-coworking.md) : vos heures occupées partagées avec l’espace, jamais ce qui les remplit.
+- [Les esthéticiennes](for-beauticians.md) : les rendez-vous d’un salon Planity, votre stock, les cartes cadeaux vendues par courriel.
+- [Les artisans et artistes](for-makers.md) : les matières et les emballages comptés, l’envoi de chaque vente en tâche, les jours de marché.
+- [Les soignants](for-health-professionals.md) : votre propre administratif, et ce que Sioul ne garde pas.
