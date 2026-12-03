@@ -66,7 +66,7 @@ pub fn secret_name(id: &str) -> String {
 }
 
 /// The domain of the UIDs Sioul gives the events an extension brings (`event_uid`).
-const UID_DOMAIN: &str = "extensions.sioul";
+pub const UID_DOMAIN: &str = "extensions.sioul";
 
 /// SHA-256 of `parts`, each preceded by its length (so that no two lists of
 /// parts give the same bytes), in lower-case hexadecimal.

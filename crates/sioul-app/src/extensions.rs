@@ -1761,10 +1761,38 @@ fn forget_leaving(now: i64) {
 /// the page had not shown the first yet or went back to its top meanwhile,
 /// made a second address book with the set's name on 3 December 2026; the
 /// book, calendar or list of that name, there already, is the one the choice
-/// asked for.
+/// asked for. Only one an earlier "new" made can be it (`made_for_a_set`):
+/// never someone else's shared with the person, nor one of the person's own
+/// that holds their own events or cards (a calendar named after a child, the
+/// other parent's or the person's): those stay as they are, and a new one is
+/// made, as the menu says.
 fn same_named(found: impl IntoIterator<Item = sioul_core::vdir::Collection>, account: &str, name: &str) -> Option<sioul_core::vdir::Collection> {
     let name = name.trim();
-    found.into_iter().find(|c| c.account == account && !name.is_empty() && c.name.trim().to_lowercase() == name.to_lowercase())
+    found.into_iter().find(|c| c.account == account && !name.is_empty() && c.name.trim().to_lowercase() == name.to_lowercase() && made_for_a_set(c))
+}
+
+/// Whether a collection is one a "new" choice made for an extension's set:
+/// not someone else's (its server's word, `State::owned`), and holding
+/// nothing but what extensions brought (each item carries Sioul's mark of an
+/// extension, or an extension's event UID), or nothing yet.
+fn made_for_a_set(collection: &sioul_core::vdir::Collection) -> bool {
+    if sioul_core::vdir::State::load(&collection.state_path()).owned == Some(false) {
+        return false;
+    }
+    let entries = match crate::files::read_dir(&collection.dir) {
+        Ok(entries) => entries,
+        // No folder yet: nothing in it.
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return true,
+        Err(_) => return false,
+    };
+    let uid_domain = format!("@{}", sioul_core::extensions::UID_DOMAIN);
+    entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "ics" || x == "vcf")).all(|path| {
+        // Unfolded: a long UID line is folded by some servers.
+        crate::files::read_to_string(&path).is_ok_and(|text| {
+            let text = text.replace("\r\n ", "").replace("\r\n\t", "").replace("\n ", "").replace("\n\t", "");
+            text.contains(sioul_core::extensions::cards::MARK_LINE) || text.contains(&uid_domain)
+        })
+    })
 }
 
 /// The calendar an agenda's lessons go into, chosen on the page. `choice`
@@ -2880,6 +2908,43 @@ mod tests {
         assert_eq!(same_named(found(), "other", "Les personnes de vos fils de discussion"), None, "another account's: a new one made");
         assert_eq!(same_named(found(), "cloud", "Les personnes"), None, "a name only alike: a new one made");
         assert_eq!(same_named(found(), "cloud", "  "), None);
+    }
+
+    /// Only a collection an earlier "new" made is taken again (the review of
+    /// the batch of 3 December 2026, S1): empty, or holding only what
+    /// extensions brought; never one holding the person's own items, nor one
+    /// shared by someone else.
+    #[test]
+    fn a_new_choice_never_takes_a_collection_of_the_person_s_or_someone_else_s() {
+        use sioul_core::vdir::{self, Collection, Kind};
+        sioul_core::config::stand_ins_only();
+        let account = format!("same-named-{}", std::process::id());
+        let made = |id: &str, name: &str, files: &[(&str, &str)], owned: Option<bool>| {
+            let _ = crate::files::remove_dir_all(Kind::Calendars.root().join(&account).join(id));
+            vdir::prepare(Kind::Calendars, &account, id, name, None).unwrap();
+            let dir = Kind::Calendars.root().join(&account).join(id);
+            for (file, text) in files {
+                crate::files::write(dir.join(file), text).unwrap();
+            }
+            let path = vdir::state_path(&account, Kind::Calendars, id);
+            let mut state = vdir::State::load(&path);
+            state.owned = owned;
+            state.save(&path).unwrap();
+            Collection { kind: Kind::Calendars, account: account.clone(), id: id.into(), dir, name: name.into(), color: None, read_only: false, components: Vec::new() }
+        };
+        let lesson = format!("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:school.0123456789abcdef.0123456789abcdef0123456789abcdef\r\n @{}\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n", sioul_core::extensions::UID_DOMAIN);
+        let own = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:dentist-1\r\nSUMMARY:Dentist\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+        let empty = made("empty", "Pupil", &[], Some(true));
+        let lessons = made("lessons", "Pupil", &[("l.ics", &lesson)], None);
+        let mine = made("mine", "Pupil", &[("l.ics", &lesson), ("d.ics", own)], Some(true));
+        let theirs = made("theirs", "Pupil", &[], Some(false));
+        assert!(made_for_a_set(&empty) && made_for_a_set(&lessons), "empty, or only what an extension brought (a folded UID too)");
+        assert!(!made_for_a_set(&mine), "the person's own events in it");
+        assert!(!made_for_a_set(&theirs), "someone else's, shared");
+        assert_eq!(same_named(vec![mine.clone(), theirs.clone()], &account, "Pupil"), None, "a new one made");
+        assert_eq!(same_named(vec![mine, theirs, lessons], &account, "pupil").map(|c| c.id), Some("lessons".to_string()));
+        let _ = crate::files::remove_dir_all(Kind::Calendars.root().join(&account));
+        let _ = crate::files::remove_dir_all(sioul_core::config::state_dir().join("dav").join(&account));
     }
     use sioul_core::extensions::reply::refresh_reply;
     use std::cell::RefCell;
