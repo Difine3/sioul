@@ -153,6 +153,8 @@ Nextcloud est le moyen de synchronisation avec lequel Sioul est testé, et le se
 
 Vérifié le 6 octobre 2026. Les offres changent : lisez les conditions de chaque hébergeur, et où vos fichiers sont gardés, avant de choisir.
 
+**Pour les données de vos patients**, un professionnel de santé a besoin d’un hébergeur certifié pour les garder, dont le certificat couvre son Nextcloud : [Données de santé et hébergeur certifié](health-data.md#choosing-a-nextcloud-host).
+
 ## Les sites {#sites}
 
 Les sites tournent dans Qt WebEngine, le moteur de Chromium, dans un profil à eux, à part de votre navigateur habituel.

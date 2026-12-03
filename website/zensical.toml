@@ -58,6 +58,7 @@ nav = [
       { "Sharing between your devices" = "guide/sharing.md" },
       { "Using an AI agent" = "guide/ai-agent.md" },
       { "Privacy and security" = "guide/privacy-security.md" },
+      { "Health data and a certified host" = "guide/health-data.md" },
       { "Your admin stays usable without Sioul" = "guide/without-sioul.md" },
       { "Works with" = "guide/compatibility.md" },
     ] },

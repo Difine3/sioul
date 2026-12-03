@@ -153,6 +153,8 @@ Nextcloud is the sync backend Sioul is tested with, and the only one Sioul reach
 
 Checked on 6 October 2026. Offers change: read each host's terms, and where your files are kept, before you choose.
 
+**For patients' data**, a health professional needs a host certified to keep them, whose certificate covers its Nextcloud: [Health data and a certified host](health-data.md#choosing-a-nextcloud-host).
+
 ## Sites
 
 Sites run in Qt WebEngine, the engine of Chromium, in a profile of their own, apart from your usual browser.
