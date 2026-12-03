@@ -698,7 +698,7 @@ Vérifiés aussi, avec au plus des étapes et sans attentes : GNOME Evolution,
 - Google : OAuth 2.0 pour les applications natives (RFC 8252) avec PKCE (RFC 7636, S256), par une adresse de bouclage sur un port au hasard ; le jeton de rafraîchissement dans le trousseau, le jeton d’accès en mémoire seulement.
 - Le partage entre vos appareils : chaque enregistrement scellé avec XChaCha20-Poly1305 (un nonce aléatoire de 24 octets chacun, lié à sa place), sous une clé tirée de votre phrase de passe par Argon2id (64 Mio, 3 passes) et gardée dans le trousseau de chaque appareil. La partie **Temps** porte le temps noté, la séance en cours, les revues du jour, la météo du jour et où vous en étiez ; **Listes gardées ici** porte les listes de tâches gardées sur cet appareil ([Le partage](sharing.md#what-it-protects-and-what-it-cannot-hide)).
 - Les fichiers, sous Linux : les revues dans `~/.local/share/sioul/reviews/`, le temps dans `~/.local/share/sioul/time/`, en TOML lisible ; ailleurs, les dossiers de données du système.
-- GitHub, par son extension : son API REST, en lecture seule, avec un jeton à portée limitée gardé dans l’entrée du trousseau de l’extension ; les tickets arrivent dans une liste que vous choisissez, liés par leur lien aux tâches que vous avez déjà, jamais en double.
+- GitHub, par son extension : son API REST, en lecture seule, avec un jeton à portée limitée gardé dans l’entrée du trousseau de l’extension ; les tickets arrivent dans une liste que vous choisissez ; une tâche que vous y avez déjà avec le lien du ticket est marquée comme celle de l’extension plutôt que refaite.
 
 ### En ligne de commande {#from-the-command-line}
 

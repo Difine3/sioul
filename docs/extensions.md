@@ -327,7 +327,7 @@ Added in version 1 (24 November 2026), for a service that already says by mail t
 
 | Kind | What Sioul says |
 |---|---|
-| `sign-in` | the sign-in has ended or was refused: sign in again. The extension is marked signed out on this device and is not called again while that refusal is its last word, until the person signs in anew; a credentials extension whose last word is anything else runs, signed in or not, and a good refresh marks it signed in again (`may_run`), so a refusal recorded once, then followed by a good run, never stops it for good. Until 24 November a credentials one was called at every refresh, its refused token sent again |
+| `sign-in` | the sign-in has ended or was refused: sign in again. The extension is marked signed out on this device and is not called again while that refusal is its last word, until the person signs in anew; an extension that keeps a sign-in runs only once signed in on this device (`may_run`), and a refused sign-in stops it only when its reply brought nothing (`signs_out`: one half of an extension still answering keeps running, its card asking for a sign-in). Until 24 November a credentials one was called at every refresh, its refused token sent again |
 | `unreachable` | the service did not answer |
 | `refused` | the service refused (an account blocked, a school that does not subscribe) |
 | `changed` | the service's answers no longer read as expected: an update of the extension is needed |

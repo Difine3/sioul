@@ -698,7 +698,7 @@ Also checked, with steps at most and no waits: GNOME Evolution, GNOME Endeavour,
 - Google: OAuth 2.0 for native apps (RFC 8252) with PKCE (RFC 7636, S256), through a loopback address on a random port; the refresh token in the keyring, the access token in memory only.
 - Sharing between your devices: each record sealed with XChaCha20-Poly1305 (a random 24-byte nonce each, bound to its place), under a key made from your passphrase with Argon2id (64 MiB, 3 passes) and kept in each device's keyring. The **Time** part carries the time records, the session running, the day's reviews, the day's weather and where you stopped; **Lists kept here** carries the task lists kept on this device ([Sharing](sharing.md#what-it-protects-and-what-it-cannot-hide)).
 - Files, on Linux: the reviews in `~/.local/share/sioul/reviews/`, the time in `~/.local/share/sioul/time/`, plain TOML; the system's own data folders elsewhere.
-- GitHub, through its extension: its REST API, read only, with a fine-grained token kept in the extension's keyring entry; issues come into a list you choose, bound by their link to the tasks you already have, never doubled.
+- GitHub, through its extension: its REST API, read only, with a fine-grained token kept in the extension's keyring entry; issues come into a list you choose; a task you already have there with the issue's link is marked as the extension's rather than made again.
 
 ### From the command line {#from-the-command-line}
 
