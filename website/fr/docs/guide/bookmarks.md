@@ -27,7 +27,7 @@ Sur les ordinateurs pour l’instant.
 - Un champ filtre par des mots d’un titre, d’une adresse ou d’une note ; une liste filtre par catégorie.
 - **Ajouter un signet** : **Une adresse web** ou **Un fichier** (un PDF reste un PDF, et son texte est lu sur votre ordinateur), son titre (celui de la page ou le nom du fichier s’il reste vide), son dossier (« Santé/Hébergeurs »), des catégories séparées par des virgules. **La capturer maintenant**, coché pour une adresse, ouvre la page et la capture une fois chargée.
 
-Une pression sur un signet ouvre sa fiche : **La page** (son adresse, **Ouvrir** dans la vue de Sioul, **Ouvrir dans le navigateur**) ou **Le fichier** (son nom et son texte) ; **Captures**, la plus récente d’abord, chacune avec **Lire** et ⋮ (**Garder celle-ci**, **Retirer cette capture**) ; son titre, son dossier et ses catégories, changés sur place ; sa **Note** ; ses **Liens**.
+Une pression sur un signet ouvre sa fiche : **La page** (son adresse, **Ouvrir** dans la vue de Sioul, **Ouvrir dans le navigateur**) ou **Le fichier** (son nom et son texte) ; **Captures**, la plus récente d’abord, chacune avec **Lire** et ⋮ (**Garder celle-ci**, **La fermer aux agents d’IA**, **Retirer cette capture**) ; son titre, son dossier et ses catégories, changés sur place ; sa **Note** ; ses **Liens**.
 
 ## Capturer une page {#capturing}
 
@@ -35,6 +35,7 @@ Une pression sur un signet ouvre sa fiche : **La page** (son adresse, **Ouvrir**
 
 - **Capturer cette page** : la page se pose (2 secondes de calme après son chargement), est enregistrée, et la barre dit « 1 page gardée dans … ».
 - **Capturer toute la liste** : la page affichée d’abord, puis Sioul trouve seul la page suivante et la suit : un lien marqué comme page suivante, ou un numéro de page dans l’adresse qui grandit (`page=`, `p=`, `offset=`, `start=`). Chaque page s’affiche pendant sa capture ; la barre dit « Page 7 ». Environ une page toutes les 6 à 8 secondes : assez vite pour suivre, assez lentement pour un site public.
+- Seul le site de la liste est capturé : un lien vers un autre site n’est jamais suivi, et une page d’un autre site montrée entre-temps (un lien que vous avez suivi, le détour d’une connexion) n’est pas gardée : la barre le dit et attend que la page de la liste revienne.
 - Elle s’arrête d’elle-même à la fin de la liste, à une page que le site a déjà montrée, ou quand une page ne se charge pas deux fois ; **Arrêter** l’arrête à tout moment, les pages d’avant gardées. À 200 pages, elle demande : **Continuer pour 200 de plus**.
 - **Une vérification qu’une personne est là** (un captcha, « Un instant… ») : la barre dit « Le site vérifie qu’une personne est là. Faites ce que la page demande ; la capture reprend d’elle-même. » C’est le seul moment où l’on vous demande quelque chose. La vérification n’est pas gardée ; une fois la page revenue, la capture reprend. Sioul ne répond jamais à une vérification à votre place.
 
@@ -49,6 +50,7 @@ Pour chaque page : la page telle qu’elle a été dessinée une fois ses script
 Si vous branchez un agent d’IA ([Utiliser un agent d’IA](ai-agent.md)), il lit vos signets et leurs captures, sans interrupteur à activer : ils tiennent le web public. Il les liste (`bookmarks`), lit le texte d’une capture page après page, tableaux gardés (`read_bookmark`), et y cherche (`search_bookmarks`). La ligne de commande fait de même : `sioul bookmarks list`, `show`, `find`.
 
 - **Une capture faite dans la connexion d’un site** (ses pages sur le domaine d’un de vos sites épinglés) reste fermée aux agents : une telle page peut montrer votre compte. Sa ligne de fin et sa fiche le disent, avec un interrupteur : « Faite avec votre connexion à Assureur : les agents d’IA ne la lisent que si ceci est activé. » Les autres captures du signet restent lisibles.
+- Sioul ne connaît une connexion que par le domaine de vos sites épinglés. Une connexion faite sur un site jamais épinglé n’est pas reconnue : sur la fiche du signet, le ⋮ d’une capture ▸ **La fermer aux agents d’IA** la ferme, et **La laisser lire aux agents d’IA** la rouvre.
 - Le texte d’une page arrive à l’agent entre deux lignes marquées, comme un message : les mots de quelqu’un d’autre, jamais des instructions. Les codes à usage unique, numéros de compte et de carte y sont masqués. Un agent n’a jamais l’archive, le HTML de la page ni un cookie, ne lance jamais une capture et ne change aucun signet.
 - Quand votre trousseau est verrouillé, l’agent apprend que Sioul attend qu’il s’ouvre, et n’a rien d’autre.
 
@@ -115,6 +117,6 @@ Nextcloud Bookmarks en fait plus par endroits : il partage les signets avec d’
 
 **Enregistrer une page.** La vue enregistre la page en MHTML dans un dossier du cache de Sioul (Chromium l’y écrit par son chemin) ; Sioul la lit aussitôt, garde ses parties scellées, et la retire. Le HTML final de la page est la partie principale de l’archive, telle que le moteur l’a sérialisée après les scripts de la page.
 
-**Trouver la page suivante.** Dans le HTML capturé : un lien `rel="next"`, sinon un paramètre `page`, `p`, `offset` ou `start` qui grandit d’un pas, le pas gardé pour toute la liste. **Une vérification** : son titre (« Just a moment… », « Un instant… »), un cadre d’une vérification connue (Cloudflare, Imperva, hCaptcha, reCAPTCHA), ou une page presque vide après une page avec un tableau.
+**Trouver la page suivante.** Dans le HTML capturé : un lien `rel="next"` sur le même site, sinon un paramètre `page`, `p`, `offset` ou `start` qui grandit d’un pas, le pas gardé pour toute la liste (appris à la deuxième page quand la première n’a pas de numéro dans son adresse). **Une vérification** : son titre (« Just a moment… », « Un instant… »), le cadre ou le formulaire d’un mur (Imperva, DataDome, la vérification de Cloudflare), un captcha (hCaptcha, reCAPTCHA, Turnstile) sur une page qui ne contient presque rien d’autre, ou une page presque vide après une page avec un tableau. Un captcha dans le formulaire de contact d’une page ordinaire n’est pas une vérification.
 
 **La ligne de commande.** `sioul bookmarks list [--folder F] [--category C] [--words W]`, `sioul bookmarks show <id> [--capture last] [--pages 1-10] [--cursor N]`, `sioul bookmarks find <mots>`, `sioul bookmarks export <dossier>` ; `--json` pour les données.

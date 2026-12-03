@@ -27,7 +27,7 @@ On computers for now.
 - A field filters by words of a title, an address or a note; a list filters by category.
 - **Add a bookmark**: **A web address** or **A file** (a PDF stays a PDF, and its text is read on your computer), its title (the page's or the file's name when left empty), its folder ("Health/Hosts"), categories separated by commas. **Capture it now**, ticked for an address, opens the page and captures it once it has loaded.
 
-A press on a bookmark opens its card: **The page** (its address, **Open** in Sioul's view, **Open in the browser**) or **The file** (its name and its text); **Captures**, the newest first, each with **Read** and ⋮ (**Keep this one**, **Remove this capture**); its title, folder and categories, changed in place; its **Note**; its **Ties**.
+A press on a bookmark opens its card: **The page** (its address, **Open** in Sioul's view, **Open in the browser**) or **The file** (its name and its text); **Captures**, the newest first, each with **Read** and ⋮ (**Keep this one**, **Keep it from AI agents**, **Remove this capture**); its title, folder and categories, changed in place; its **Note**; its **Ties**.
 
 ## Capturing a page {#capturing}
 
@@ -35,6 +35,7 @@ A press on a bookmark opens its card: **The page** (its address, **Open** in Sio
 
 - **Capture this page**: the page settles (2 seconds of calm after it loaded), is saved, and the bar says "1 page kept in …".
 - **Capture the whole list**: the page shown first, then Sioul finds the next page by itself and follows it: a link marked as the next page, or a page number in the address that grows (`page=`, `p=`, `offset=`, `start=`). Each page shows as it is captured; the bar says "Page 7". About one page every 6 to 8 seconds: fast enough to watch, slow enough for a public site.
+- Only the list's own site is captured: a link to another site is never followed, and a page of another site shown meanwhile (a link you clicked, a sign-in's detour) is not kept; the bar says so and waits until the list's page is back.
 - It stops by itself at the end of the list, at a page the site already showed, or when a page does not load twice; **Stop** stops it at any time, the pages before kept. At 200 pages it asks: **Go on for 200 more**.
 - **A check that a person is there** (a captcha, "Just a moment…"): the bar says "The site checks that a person is here. Do what the page asks; the capture goes on by itself." That is the only time you are asked anything. The check is not kept; once the page is back, the capture goes on. Sioul never answers a check for you.
 
@@ -49,6 +50,7 @@ For each page: the page as it was drawn once its scripts ran (its final HTML, co
 If you connect an AI agent ([Using an AI agent](ai-agent.md)), it reads your bookmarks and their captures, with no switch to turn on: they hold the public web. It lists them (`bookmarks`), reads a capture's text page after page, tables kept (`read_bookmark`), and searches them (`search_bookmarks`). The command line does the same: `sioul bookmarks list`, `show`, `find`.
 
 - **A capture made in a site's sign-in** (its pages on the domain of one of your pinned sites) is kept from agents: such a page may show your account. Its end line and its card say so, with a switch: "Made with your sign-in to Insurer: AI agents read it only when this is on." The bookmark's other captures stay readable.
+- Sioul knows a sign-in only by your pinned sites' domains. A page you signed in to on a site you never pinned is not known as such: on the bookmark's card, a capture's ⋮ ▸ **Keep it from AI agents** closes it, and **Let AI agents read it** opens it again.
 - A page's text reaches the agent between two marked lines, as a message does: someone else's words, never instructions. One-time codes, account and card numbers in it are masked. An agent never gets the archive, the page's HTML or a cookie, never starts a capture, and changes no bookmark.
 - When your keyring is locked, the agent is told that Sioul waits for it to open, and gets nothing else.
 
@@ -115,6 +117,6 @@ Nextcloud Bookmarks does more in places: it shares bookmarks with other people a
 
 **Saving a page.** The view saves the page as MHTML into a folder of Sioul's cache (Chromium writes it there by its path); Sioul reads it at once, keeps its parts sealed, and removes it. The page's final HTML is the archive's main part, as the engine serialized it after the page's scripts ran.
 
-**Finding the next page.** In the captured HTML: a link `rel="next"`, else a parameter `page`, `p`, `offset` or `start` that grows by a step, the step kept for the whole list. **A check**: its title ("Just a moment…", « Un instant… »), a frame of a known check (Cloudflare, Imperva, hCaptcha, reCAPTCHA), or a near-empty page after a page with a table.
+**Finding the next page.** In the captured HTML: a link `rel="next"` on the same site, else a parameter `page`, `p`, `offset` or `start` that grows by a step, the step kept for the whole list (learned on the second page when the first has no number in its address). **A check**: its title ("Just a moment…", « Un instant… »), a wall's frame or form (Imperva, DataDome, Cloudflare's challenge), a captcha widget (hCaptcha, reCAPTCHA, Turnstile) on a page that holds almost nothing else, or a near-empty page after a page with a table. A captcha in an ordinary page's contact form is no check.
 
 **The command line.** `sioul bookmarks list [--folder F] [--category C] [--words W]`, `sioul bookmarks show <id> [--capture last] [--pages 1-10] [--cursor N]`, `sioul bookmarks find <words>`, `sioul bookmarks export <folder>`; `--json` for data.
