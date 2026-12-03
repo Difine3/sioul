@@ -1979,6 +1979,7 @@ chain-kind-movement = Payment
 chain-kind-client = Client
 chain-kind-site = Site
 chain-kind-call = Call
+chain-kind-bookmark = Bookmark
 chain-kind-web = Web page
 chain-kind-file = File
 chain-kind-other = Link
@@ -2041,6 +2042,10 @@ chain-count-movement = { $n } { $n ->
 chain-count-client = { $n } { $n ->
         [one] client
        *[other] clients
+    }
+chain-count-bookmark = { $n } { $n ->
+        [one] bookmark
+       *[other] bookmarks
     }
 chain-count-site = { $n } { $n ->
         [one] site
@@ -12008,3 +12013,98 @@ clients-error-empty = Nothing was filled in, so nothing was kept.
 clients-error-not-here = This client's file is not on this device.
 clients-error-not-open = What Sioul keeps on this device is not open yet: it opens with your session.
 clients-error-other = It could not be done: { $why }
+
+## Bookmarks (docs/bookmarks.md): the store's sentences, the agents' and the command line's.
+bookmarks-error-not-open = What Sioul keeps on this device is not open yet: it opens with your session.
+bookmarks-error-no-store = Bookmarks live in Sioul's sealed store, which this device does not keep yet.
+bookmarks-error-not-found = This bookmark is no longer there.
+bookmarks-error-damaged = A file of this bookmark does not open: { $why }
+bookmarks-error-refused = This was refused: { $why }
+bookmarks-error-changed = It was changed elsewhere meanwhile: try again.
+bookmarks-error-io = It could not be done: { $why }
+bookmarks-agents-not-open = Sioul waits for your keyring to open: bookmarks live in its sealed store. Open your session (or Sioul's window), then ask again.
+bookmarks-agents-no-store = Bookmarks live in Sioul's sealed store, which this computer does not keep yet: nothing is bookmarked here.
+bookmarks-agents-not-found = No bookmark has this address. The bookmarks tool lists them.
+bookmarks-agents-none = No bookmark.
+bookmarks-agents-none-found = No bookmark holds these words.
+bookmarks-agents-kept = { $n ->
+        [one] One capture was made in a site's sign-in: it is kept from agents until the person opens it on its card in Sioul's Bookmarks.
+       *[other] { $n } captures were made in a site's sign-in: they are kept from agents until the person opens them on their cards in Sioul's Bookmarks.
+    }
+bookmarks-agents-unread = { $n ->
+        [one] One bookmark's file does not open: left out.
+       *[other] { $n } bookmarks' files do not open: left out.
+    }
+bookmarks-agents-no-capture = This bookmark has no capture “{ $which }”: read_bookmark without `capture` lists them.
+bookmarks-agents-signed-in = This capture was made in a site's sign-in: it is kept from agents until the person opens it on its card in Sioul's Bookmarks. Its bookmark's other captures can be read.
+bookmarks-exported = { $n ->
+        [one] One bookmark written
+       *[other] { $n } bookmarks written
+    } into { $folder } ({ $files } files).
+ui-bookmarks = Bookmarks
+bookmarks-help = Bookmarks keep what you know about the world: pages and files you want to find again. What is about you (your papers, your letters, your money, your health) goes in Papers and Letters.
+bookmarks-folders = Folders
+bookmarks-all = Every bookmark
+bookmarks-folder-new = New folder…
+bookmarks-folder-rename = Rename the folder…
+bookmarks-folder-remove = Remove the folder
+bookmarks-add = Add a bookmark
+bookmarks-add-address = A web address
+bookmarks-add-file = A file
+bookmarks-choose-file = Choose the file…
+bookmarks-field-address-hint = The page's address, https://…
+bookmarks-field-title = Title
+bookmarks-field-title-hint = Its title (the page's or the file's when left empty)
+bookmarks-field-folder = Folder
+bookmarks-field-folder-hint = A folder, such as Health/Hosts
+bookmarks-field-categories = Categories
+bookmarks-field-categories-hint = Words, separated by commas
+bookmarks-field-note-hint = A few words for yourself
+bookmarks-capture-now = Capture it now
+bookmarks-export = Write them out…
+bookmarks-filter-words = Words of a title, an address or a note
+bookmarks-filter-any = Any category
+bookmarks-not-an-address = This is not a web address: it starts with https:// or http://.
+bookmarks-open = Open
+bookmarks-open-browser = Open in the browser
+bookmarks-back = Back to the bookmarks
+bookmarks-read = Read
+bookmarks-remove = Remove this bookmark
+bookmarks-card-page = The page
+bookmarks-card-file = The file
+bookmarks-card-captures = Captures
+bookmarks-card-filed = Title, folder and categories
+bookmarks-card-note = Note
+bookmarks-card-ties = Ties
+bookmarks-no-capture = Not captured yet. Open the page, then capture it.
+bookmarks-kept = kept
+bookmarks-keep = Keep this one
+bookmarks-let-go = Do not keep it any more
+bookmarks-capture-remove = Remove this capture
+bookmarks-captured-line = Captured { $day } · { $pages ->
+        [one] 1 page
+       *[other] { $pages } pages
+    }
+bookmarks-capture-page = Capture this page
+bookmarks-capture-list = Capture the whole list
+bookmarks-capture-into = Kept in “{ $title }”.
+bookmarks-capture-running = Page { $n }. Sioul follows the list at a calm pace.
+bookmarks-capture-challenge = The site checks that a person is here. Do what the page asks; the capture goes on by itself.
+bookmarks-capture-limit = { $n } pages kept. Go on, or stop here.
+bookmarks-capture-go-on = Go on for 200 more
+bookmarks-capture-stop = Stop
+bookmarks-capture-ended = { $n ->
+        [one] 1 page kept in “{ $title }”.
+       *[other] { $n } pages kept in “{ $title }”.
+    }
+bookmarks-capture-signed = Made with your sign-in to { $site }: AI agents read it only when this is on.
+bookmarks-capture-not-saved = The page could not be saved.
+bookmarks-capture-gone = This capture has ended already.
+bookmarks-ended-end = There was no next page.
+bookmarks-ended-stop = It stopped when you pressed Stop.
+bookmarks-ended-repeat = It stopped because the site showed a page it had shown before.
+bookmarks-ended-limit = It stopped at the limit.
+bookmarks-ended-error = It stopped because a page did not load.
+bookmarks-ended-closed = It stopped when its view closed.
+bookmarks-ended-running = It is still running.
+bookmarks-capture-site = Capture this page…

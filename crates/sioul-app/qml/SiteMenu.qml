@@ -40,6 +40,8 @@ SioulMenu {
     signal removeAsked()
     signal devicesAsked()
     signal chooseAsked()
+    // The page shown captured into a bookmark (BookmarksPage.qml's view, the same web profile).
+    signal captureAsked()
 
     readonly property string siteId: menu.site !== null ? menu.site.id : ""
     readonly property var kinds: ["mailbox", "chat", "video", "social", "dating", "other"]
@@ -189,6 +191,13 @@ SioulMenu {
         height: visible ? implicitHeight : 0
         text: menu.sioul.text("bitwarden-choose")
         onTriggered: menu.chooseAsked()
+    }
+    // The page shown, kept as a bookmark and captured there (docs/bookmarks.md): computers only.
+    MenuItem {
+        visible: menu.canChoose && Qt.platform.os !== "android"
+        height: visible ? implicitHeight : 0
+        text: menu.sioul.text("bookmarks-capture-site")
+        onTriggered: menu.captureAsked()
     }
     MenuItem {
         text: menu.sioul.text("site-edit")

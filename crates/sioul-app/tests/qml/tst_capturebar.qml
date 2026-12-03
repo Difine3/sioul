@@ -1,0 +1,266 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright © 2026 Aurélien Pierre
+
+// The capture bar (CaptureBar.qml) on a stand-in web view and a stand-in
+// Sioul that plays Rust's capture (`capturePage`): a list of four pages with
+// a challenge before page 3. Each state shows its words and its buttons:
+// at rest, running ("Page N"), paused at the challenge (nothing kept while
+// it shows; the capture goes on by itself once a page without it loads),
+// the limit ("Go on for 200 more"), ended (how many pages, why, Read, and
+// the agents' switch for a sign-in's capture). Stop works in every running
+// state and keeps the pages before. The pace is shortened for the test:
+// the order of the steps is what is checked, never their times. The words
+// are the stand-in's in English and in French, each checked shown. Run by
+// tools/qml-test.sh.
+
+import QtQuick
+import QtQuick.Controls.Basic
+import QtTest
+import "../../qml"
+
+Item {
+    id: root
+
+    width: 1000
+    height: 200
+
+    Theme {
+        id: testTheme
+    }
+
+    // Sioul, standing in: its words in the language asked, and a capture of
+    // a list of `last` pages, a challenge in front of page `walled` until passed.
+    QtObject {
+        id: mock
+
+        property string language: "en"
+        readonly property var words: ({
+            "en": { "bookmarks-capture-page": "Capture this page", "bookmarks-capture-list": "Capture the whole list", "bookmarks-capture-into": "Kept in", "bookmarks-capture-running": "Page", "bookmarks-capture-challenge": "The site checks that a person is here. Do what the page asks; the capture goes on by itself.", "bookmarks-capture-limit": "pages kept. Go on, or stop here.", "bookmarks-capture-go-on": "Go on for 200 more", "bookmarks-capture-stop": "Stop", "bookmarks-capture-ended": "pages kept in", "bookmarks-read": "Read", "bookmarks-capture-signed": "Made with your sign-in to" },
+            "fr": { "bookmarks-capture-page": "Capturer cette page", "bookmarks-capture-list": "Capturer toute la liste", "bookmarks-capture-into": "Gardée dans", "bookmarks-capture-running": "Page", "bookmarks-capture-challenge": "Le site vérifie qu’une personne est là. Faites ce que la page demande ; la capture reprend d’elle-même.", "bookmarks-capture-limit": "pages gardées. Continuez, ou arrêtez ici.", "bookmarks-capture-go-on": "Continuer pour 200 de plus", "bookmarks-capture-stop": "Arrêter", "bookmarks-capture-ended": "pages gardées dans", "bookmarks-read": "Lire", "bookmarks-capture-signed": "Faite avec votre connexion à" }
+        })
+        property int last: 4
+        property int walled: 3
+        property bool passed: false
+        property int limit: 200
+        property bool signed: false
+        property var calls: []
+        property int kept: 0
+        property string how: "page"
+        // The address each saved archive was of, read by the stand-in "Rust".
+        property var archives: ({})
+
+        function text(key) {
+            return mock.words[mock.language][key] || key
+        }
+        function textWith(key, name, value) {
+            return mock.text(key) + " " + value
+        }
+        function textArgs(key, args) {
+            const a = JSON.parse(args)
+            return a.n + " " + mock.text(key) + " " + a.title
+        }
+        function captureHold() {
+            return "/stand-in/captures"
+        }
+        function captureStart(bookmark, how, address) {
+            mock.calls = mock.calls.concat(["start " + how])
+            mock.kept = 0
+            mock.how = how
+            return JSON.stringify({ run: bookmark + "/20261203-194012", problem: "", signed: mock.signed, site: "Insurer" })
+        }
+        function pageOf(address) {
+            const m = /page=(\d+)/.exec(address)
+            return m ? Number(m[1]) : 1
+        }
+        function ended(by) {
+            return { step: "ended", capture: "20261203-194012", pages: mock.kept, ended_by: by, ended: "(" + by + ")", signed: mock.signed, site: "Insurer", open: false }
+        }
+        function capturePage(run, path, shown) {
+            const address = mock.archives[path]
+            const n = mock.pageOf(address)
+            mock.calls = mock.calls.concat(["page " + n])
+            if (n === mock.walled && !mock.passed)
+                return JSON.stringify({ step: "challenge" })
+            mock.kept += 1
+            if (n >= mock.last || mock.how === "page")
+                return JSON.stringify(mock.ended("end"))
+            if (mock.kept >= mock.limit)
+                return JSON.stringify({ step: "limit", page: mock.kept })
+            return JSON.stringify({ step: "saved", page: mock.kept, next: "https://list.example/?page=" + (n + 1) })
+        }
+        function captureGoOn(run) {
+            mock.limit += 200
+            return "https://list.example/?page=" + (mock.kept + 1)
+        }
+        function captureEnd(run, by) {
+            mock.calls = mock.calls.concat(["end " + by])
+            return JSON.stringify(mock.ended(by))
+        }
+        function captureSet(bookmark, id, what) {
+            mock.calls = mock.calls.concat([what])
+            return ""
+        }
+    }
+
+    // The web view, standing in: loading an address ends a moment later
+    // (the bar is told), saving writes its archive a moment later.
+    QtObject {
+        id: view
+
+        property string url: "https://list.example/"
+        property var loads: []
+
+        onUrlChanged: {
+            view.loads = view.loads.concat([view.url])
+            loadTimer.restart()
+        }
+        function save(path, format) {
+            mock.archives[path] = view.url
+            saveTimer.path = path
+            saveTimer.restart()
+        }
+    }
+    Timer {
+        id: loadTimer
+
+        interval: 10
+        onTriggered: bar.loaded(true)
+    }
+    Timer {
+        id: saveTimer
+
+        property string path: ""
+
+        interval: 10
+        onTriggered: bar.saveDone(saveTimer.path, true)
+    }
+
+    CaptureBar {
+        id: bar
+
+        width: root.width
+        sioul: mock
+        theme: testTheme
+        view: view
+        bookmark: ({ id: "k3v9t0q2m8x4c7aa", title: "Liste" })
+        settleMs: 20
+        paceMs: 20
+        retryMs: 20
+        sameMs: 20
+        challengeMs: 40
+    }
+
+    TestCase {
+        name: "CaptureBar"
+        when: windowShown
+
+        function find(name) {
+            return findChild(bar, name)
+        }
+
+        function init() {
+            bar.leave()
+            bar.phase = "rest"
+            bar.problem = ""
+            bar.end = null
+            mock.language = "en"
+            mock.calls = []
+            mock.passed = false
+            mock.limit = 200
+            mock.signed = false
+            mock.walled = 3
+            loadTimer.stop()
+            saveTimer.stop()
+            view.url = "https://list.example/"
+            loadTimer.stop()
+            view.loads = []
+        }
+
+        function shown(name) {
+            const item = find(name)
+            return item !== null && item.visible
+        }
+
+        function test_at_rest_in_both_languages() {
+            for (const language of ["en", "fr"]) {
+                mock.language = language
+                compare(find("captureOne").text, mock.words[language]["bookmarks-capture-page"])
+                compare(find("captureList").text, mock.words[language]["bookmarks-capture-list"])
+                verify(find("captureLine").text.indexOf("Liste") >= 0)
+                verify(!shown("captureStop") && !shown("captureGoOn") && !shown("captureRead"))
+            }
+        }
+
+        function test_one_page() {
+            find("captureOne").clicked()
+            compare(bar.phase, "running")
+            verify(shown("captureStop") && !shown("captureOne"))
+            tryCompare(bar, "phase", "ended")
+            compare(mock.calls, ["start page", "page 1"])
+            compare(bar.end.pages, 1)
+            verify(shown("captureRead") && !shown("captureAgents"))
+        }
+
+        // The list followed page after page, paused at the challenge, going on once passed, ended at its end.
+        function test_a_list_through_a_challenge() {
+            mock.language = "fr"
+            find("captureList").clicked()
+            tryCompare(bar, "phase", "paused")
+            compare(find("captureLine").text, mock.words.fr["bookmarks-capture-challenge"])
+            compare(mock.kept, 2)
+            verify(shown("captureStop"))
+            // Still a check: saved again by itself, nothing kept.
+            wait(100)
+            compare(bar.phase, "paused")
+            compare(mock.kept, 2)
+            // The person passes it; the page loads again.
+            mock.passed = true
+            view.url = "https://list.example/?page=3#passed"
+            tryCompare(bar, "phase", "ended")
+            compare(mock.kept, 4)
+            compare(bar.end.ended_by, "end")
+            verify(find("captureLine").text.indexOf("4 pages gardées dans Liste") === 0, find("captureLine").text)
+            compare(view.loads.filter(u => u.indexOf("page=2") >= 0).length, 1, "each page loaded once")
+        }
+
+        function test_the_limit_goes_on() {
+            mock.limit = 2
+            mock.walled = 99
+            find("captureList").clicked()
+            tryCompare(bar, "phase", "limit")
+            verify(shown("captureGoOn") && shown("captureStop"))
+            compare(find("captureGoOn").text, "Go on for 200 more")
+            find("captureGoOn").clicked()
+            tryCompare(bar, "phase", "ended")
+            compare(mock.kept, 4)
+        }
+
+        // Stop in each running state keeps what was kept, and says so.
+        function test_stop_everywhere() {
+            for (const where of ["running", "paused", "limit"]) {
+                init()
+                mock.limit = where === "limit" ? 1 : 200
+                mock.walled = where === "paused" ? 2 : 99
+                find("captureList").clicked()
+                tryCompare(bar, "phase", where)
+                find("captureStop").clicked()
+                compare(bar.phase, "ended", where)
+                verify(mock.calls[mock.calls.length - 1] === "end stop", where + ": " + mock.calls)
+                verify(!shown("captureStop") && shown("captureOne"), where)
+            }
+        }
+
+        // A capture made in a site's sign-in: the switch, closed, and opened by one press.
+        function test_a_sign_in_capture() {
+            mock.signed = true
+            find("captureOne").clicked()
+            tryCompare(bar, "phase", "ended")
+            const agents = find("captureAgents")
+            verify(agents.visible && !agents.checked)
+            verify(agents.text.indexOf("Insurer") > 0)
+            agents.toggle()
+            agents.toggled()
+            compare(mock.calls[mock.calls.length - 1], "agents-open")
+        }
+    }
+}

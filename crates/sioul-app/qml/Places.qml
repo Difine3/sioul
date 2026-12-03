@@ -94,6 +94,7 @@ Item {
                 // page came after the others, its place is by the budgets, and
                 // the paper letters' by the papers.
                 // Supplies after Projects (SuppliesPage.qml): what is used or sold.
+                // Bookmarks after Sites, on computers (BookmarksPage.qml).
                 // texts: Texts, on a computer, under Mail (TextsPage.qml),
                 // which says how to turn texts on when they are not read here
                 // yet; a phone has its own SMS app.
@@ -103,6 +104,7 @@ Item {
                     { page: 2, name: "ui-mail", iconName: "mail-message" },
                     { page: 14, name: "texts-page-title", iconName: "sioul-texts" },
                     { page: 3, name: "ui-sites", iconName: "sioul-web" },
+                    { page: 18, name: "ui-bookmarks", iconName: "bookmarks-organize" },
                     { page: 4, name: "ui-agenda", iconName: "view-calendar" },
                     { page: 5, name: "ui-contacts", iconName: "user-properties" },
                     { page: 6, name: "ui-notes", iconName: "view-pim-notes" },
@@ -113,7 +115,7 @@ Item {
                     { page: 13, name: "ui-papers", iconName: "view-certificate" },
                     { page: 15, name: "ui-letters", iconName: "mail-read" },
                     { page: 10, name: "ui-health", iconName: "love" }
-                ].filter(place => place.page !== 14 || column.sioul.telephony !== true)
+                ].filter(place => (place.page !== 14 || column.sioul.telephony !== true) && (place.page !== 18 || Qt.platform.os !== "android"))
 
                 delegate: RailButton {
                     id: placeButton

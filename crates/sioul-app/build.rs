@@ -201,6 +201,11 @@ fn main() {
         "qml/PaperDialog.qml",
         // Supplies: the page, a supply's card, a task's lines of supplies, what a task done used.
         "qml/SuppliesPage.qml",
+        // Bookmarks (docs/bookmarks.md): the page and Sioul's view of a page, on computers only as the Sites page; the card and the capture bar.
+        "qml/BookmarksPage.qml",
+        "qml/BookmarkView.qml",
+        "qml/BookmarkCard.qml",
+        "qml/CaptureBar.qml",
         "qml/SupplyCard.qml",
         "qml/SupplyLines.qml",
         "qml/SuppliesUsed.qml",
@@ -315,7 +320,7 @@ fn main() {
     // tests that name "qml-test: android" (each file of qml/android/ in place of its
     // namesake, which must declare the same properties: tst_pdf.qml, tst_androidset.qml).
     // The screen before the window (storegate.rs): a phone keeps its files as they are (no sealed store there yet), so it never shows.
-    let desktop_only = ["qml/SitesPage.qml", "qml/SitesWeb.qml", "qml/SiteDownloads.qml", "qml/SitePopup.qml", "qml/WebAuthDialog.qml", "qml/PdfView.qml", "qml/SignInWindow.qml", "qml/SignInSite.qml", "qml/ColourEffect.qml", "qml/StoreGateWindow.qml"];
+    let desktop_only = ["qml/SitesPage.qml", "qml/SitesWeb.qml", "qml/SiteDownloads.qml", "qml/SitePopup.qml", "qml/WebAuthDialog.qml", "qml/PdfView.qml", "qml/SignInWindow.qml", "qml/SignInSite.qml", "qml/ColourEffect.qml", "qml/StoreGateWindow.qml", "qml/BookmarksPage.qml", "qml/BookmarkView.qml"];
     // The system tray (qml-desktop/Tray.qml), on desktops only, in a folder of its own: the
     // phone's build reads qml/ for the modules to carry (android/CMakeLists.txt,
     // QT_QML_ROOT_PATH), and Qt.labs.platform would bring Qt Widgets along.

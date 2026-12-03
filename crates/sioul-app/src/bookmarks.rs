@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright © 2026 Aurélien Pierre
+
+//! The Bookmarks page and the capture bar on a computer
+//! (BookmarksPage.qml, BookmarkView.qml, CaptureBar.qml; docs/bookmarks.md).
+//! Everything goes through the core (`sioul_core::bookmarks`) and the
+//! sealed store's door; the window only shows, asks, and drives the web
+//! view: it loads a page, saves it as an archive into the held folder
+//! (`cache/captures`, Chromium's file, in clear by rule while it is read),
+//! and hands it here, where it is read, kept sealed and removed.
+//!
+//! A capture under way lives in this process (`RUNS`), by a key the window
+//! keeps; one at a time per window, as the bar allows one.
+
+use crate::backend::{json, load_config, say, tr};
+use serde_json::{Value, json};
+use sioul_core::bookmarks::{self, Edit, Error, New, capture};
+use sioul_core::clients::door::Door;
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex};
+
+static RUNS: Mutex<Option<HashMap<String, capture::Run>>> = Mutex::new(None);
+
+fn words(e: &Error) -> String {
+    say(e.words(), &[("why", e.to_string())])
+}
+
+fn door() -> Result<Arc<dyn Door>, Error> {
+    bookmarks::opened()
+}
+
+/// The page's data: whether the store is open, the folders, every bookmark
+/// with its last capture in a line. JSON.
+pub(crate) fn page() -> String {
+    let door = match door() {
+        Ok(door) => door,
+        Err(e) => return json(&json!({ "store": if e == Error::NoStore { "none" } else { "wait" }, "problem": words(&e), "folders": [], "bookmarks": [], "categories": [], "unread": 0 })),
+    };
+    match bookmarks::list(door.as_ref()) {
+        Ok(listed) => {
+            let rows: Vec<Value> = listed
+                .bookmarks
+                .iter()
+                .map(|mark| {
+                    let captures = capture::list(door.as_ref(), &mark.id).unwrap_or_default();
+                    let last = captures.first().map(|c| capture_view(&c.record));
+                    json!({
+                        "id": mark.id, "uri": mark.uri(), "title": mark.title, "place": mark.place(),
+                        "address": mark.address.clone().unwrap_or_default(), "file": mark.file.clone().unwrap_or_default(),
+                        "folder": mark.folder, "categories": mark.categories, "note": mark.note, "links": mark.links,
+                        "changed": mark.changed, "last": last,
+                        "line": last.as_ref().map(|l| l["line"].as_str().unwrap_or_default().to_string()).unwrap_or_default(),
+                    })
+                })
+                .collect();
+            let categories: std::collections::BTreeSet<String> = listed.bookmarks.iter().flat_map(|b| b.categories.clone()).collect();
+            json(&json!({ "store": "open", "problem": "", "folders": listed.folders, "bookmarks": rows, "categories": categories, "unread": listed.unread }))
+        }
+        Err(e) => json(&json!({ "store": "wait", "problem": words(&e), "folders": [], "bookmarks": [], "categories": [], "unread": 0 })),
+    }
+}
+
+/// A capture as the window shows it: its line ("Captured 3 Dec · 35 pages"), its end, whether agents read it.
+fn capture_view(record: &capture::Record) -> Value {
+    let day = record.started.get(..10).unwrap_or_default().to_string();
+    let line = say("bookmarks-captured-line", &[("day", day.clone()), ("pages", record.pages.len().to_string())]);
+    let site = record.session.as_deref().and_then(|id| sioul_core::sites::sites(&load_config()).into_iter().find(|s| s.id == id).map(|s| s.name)).unwrap_or_default();
+    json!({
+        "id": record.id, "day": day, "started": record.started, "pages": record.pages.len(), "rows": record.rows(),
+        "ended_by": record.ended_by.as_str(), "ended": tr().text(&format!("bookmarks-ended-{}", record.ended_by.as_str()), None),
+        "signed": record.session.is_some(), "site": site, "open": record.open_to_agents(), "keep": record.keep,
+        "bytes": record.pages.iter().map(|p| p.bytes.html + p.bytes.mhtml + p.bytes.md).sum::<u64>(),
+        "line": line,
+    })
+}
+
+/// One bookmark's card: the bookmark and all its captures. JSON, with `problem`.
+pub(crate) fn card(id: &str) -> String {
+    let outcome = (|| -> Result<Value, Error> {
+        let door = door()?;
+        let mark = bookmarks::get(door.as_ref(), id)?;
+        let captures: Vec<Value> = capture::list(door.as_ref(), id)?.iter().map(|c| capture_view(&c.record)).collect();
+        let text = if mark.file.is_some() { door.read_text(&bookmarks::file_text_path(id)).ok().flatten().map(|(t, _)| t).unwrap_or_default() } else { String::new() };
+        Ok(json!({ "problem": "", "bookmark": mark, "uri": mark.uri(), "captures": captures, "file_text": text }))
+    })();
+    json(&outcome.unwrap_or_else(|e| json!({ "problem": words(&e) })))
+}
+
+/// A bookmark added from the form: `{title, address, folder, categories, note}` or `{file: path, …}`. JSON {id, problem}.
+pub(crate) fn add(asked: &str) -> String {
+    let asked: Value = serde_json::from_str(asked).unwrap_or(Value::Null);
+    let field = |name: &str| asked[name].as_str().unwrap_or_default().trim().to_string();
+    let categories: Vec<String> = field("categories").split(',').map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect();
+    let outcome = (|| -> Result<String, String> {
+        let door = door().map_err(|e| words(&e))?;
+        let mut new = New { title: field("title"), folder: field("folder"), categories, note: field("note"), ..New::default() };
+        let file = field("file");
+        if file.is_empty() {
+            let address = field("address");
+            let address = if address.contains("://") { address } else { format!("https://{address}") };
+            if !bookmarks::web_address(&address) {
+                return Err(tr().text("bookmarks-not-an-address", None));
+            }
+            new.address = Some(address);
+        } else {
+            let path = crate::backend::local_path(&file);
+            let bytes = crate::files::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+            let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_else(|| "file".into());
+            let work = sioul_core::config::cache_dir().join("ocr").join("bookmark");
+            let text = if name.to_ascii_lowercase().ends_with(".pdf") { sioul_sync::ocr::text_of(&path, &work, &[]).unwrap_or_default() } else { String::new() };
+            new.file = Some((name, bytes, text));
+        }
+        bookmarks::add(door.as_ref(), new).map(|m| m.id).map_err(|e| words(&e))
+    })();
+    match outcome {
+        Ok(id) => json(&json!({ "id": id, "problem": "" })),
+        Err(problem) => json(&json!({ "id": "", "problem": problem })),
+    }
+}
+
+/// A bookmark changed from its card: `{title, folder, categories, note}`, each given set. "" or what went wrong.
+pub(crate) fn change(id: &str, asked: &str) -> String {
+    let asked: Value = serde_json::from_str(asked).unwrap_or(Value::Null);
+    let text = |name: &str| asked.get(name).and_then(Value::as_str).map(str::to_string);
+    let edit = Edit {
+        title: text("title"),
+        folder: text("folder"),
+        categories: text("categories").map(|c| c.split(',').map(|w| w.trim().to_string()).filter(|w| !w.is_empty()).collect()),
+        note: text("note"),
+        links: None,
+    };
+    match door().and_then(|door| bookmarks::change(door.as_ref(), id, edit)) {
+        Ok(_) => String::new(),
+        Err(e) => words(&e),
+    }
+}
+
+/// A bookmark removed with its captures. "" or what went wrong.
+pub(crate) fn remove(id: &str) -> String {
+    door().and_then(|door| bookmarks::remove(door.as_ref(), id)).err().map(|e| words(&e)).unwrap_or_default()
+}
+
+/// A folder made, renamed, removed (with its bookmarks when `with`). "" or what went wrong.
+pub(crate) fn folder(action: &str, path: &str, to: &str, with: bool) -> String {
+    let outcome = door().and_then(|door| match action {
+        "add" => bookmarks::add_folder(door.as_ref(), path).map(|_| ()),
+        "rename" => bookmarks::rename_folder(door.as_ref(), path, to),
+        "remove" => bookmarks::remove_folder(door.as_ref(), path, with).map(|_| ()),
+        _ => Err(Error::Refused("an action")),
+    });
+    outcome.err().map(|e| words(&e)).unwrap_or_default()
+}
+
+/// The folder the web view saves each page into, made yours alone: Chromium writes it by its path.
+pub(crate) fn hold() -> String {
+    let folder = sioul_core::config::cache_dir().join("captures");
+    let mut builder = crate::files::DirBuilder::new();
+    builder.recursive(true);
+    #[cfg(unix)]
+    builder.mode(0o700);
+    let _ = builder.create(&folder);
+    folder.to_string_lossy().to_string()
+}
+
+/// A capture started: `how` "page" or "follow"; its run's key, or what went wrong. JSON {run, problem, signed, site}.
+pub(crate) fn start(bookmark: &str, how: &str, address: &str) -> String {
+    let how = if how == "follow" { capture::How::Follow } else { capture::How::Page };
+    let sites = sioul_core::sites::sites(&load_config());
+    let session = capture::session_of(&sites, address);
+    let site = session.as_deref().and_then(|id| sites.iter().find(|s| s.id == id)).map(|s| s.name.clone()).unwrap_or_default();
+    let engine = format!("Qt WebEngine {}", option_env!("QT_VERSION").unwrap_or("6"));
+    match door().and_then(|door| capture::Run::start(door, bookmark, how, session.clone(), &engine)) {
+        Ok(run) => {
+            let key = format!("{bookmark}/{}", run.record().id);
+            RUNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).get_or_insert_with(HashMap::new).insert(key.clone(), run);
+            json(&json!({ "run": key, "problem": "", "signed": session.is_some(), "site": site }))
+        }
+        Err(e) => json(&json!({ "run": "", "problem": words(&e) })),
+    }
+}
+
+fn with_run<T>(key: &str, work: impl FnOnce(&mut capture::Run) -> T) -> Option<T> {
+    let mut runs = RUNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    runs.get_or_insert_with(HashMap::new).get_mut(key).map(work)
+}
+
+fn ended(record: &capture::Record) -> Value {
+    let mut view = capture_view(record);
+    view["step"] = json!("ended");
+    view["capture"] = json!(record.id);
+    view
+}
+
+/// The page saved at `path` (the held folder's) given to the run, then
+/// removed. JSON {step: saved|challenge|unchanged|limit|ended|error, page, next, …}.
+pub(crate) fn page_saved(key: &str, path: &str, shown: &str) -> String {
+    let held = std::path::Path::new(path);
+    let inside = held.parent().is_some_and(|p| p == std::path::Path::new(&hold()));
+    let bytes = if inside { crate::files::read(held).ok() } else { None };
+    if inside {
+        let _ = crate::files::remove_file(held);
+    }
+    let Some(bytes) = bytes else { return json(&json!({ "step": "error", "problem": tr().text("bookmarks-capture-not-saved", None) })) };
+    let outcome = with_run(key, |run| run.page(&bytes, shown));
+    let answer = match outcome {
+        None => json!({ "step": "error", "problem": tr().text("bookmarks-capture-gone", None) }),
+        Some(Err(e)) => json!({ "step": "error", "problem": words(&e) }),
+        Some(Ok(capture::Step::Saved { page, next })) => json!({ "step": "saved", "page": page, "next": next }),
+        Some(Ok(capture::Step::Challenge)) => json!({ "step": "challenge" }),
+        Some(Ok(capture::Step::Unchanged)) => json!({ "step": "unchanged" }),
+        Some(Ok(capture::Step::Limit { pages })) => json!({ "step": "limit", "page": pages }),
+        Some(Ok(capture::Step::Ended(record))) => {
+            forget(key);
+            ended(&record)
+        }
+    };
+    json(&answer)
+}
+
+fn forget(key: &str) {
+    if let Some(runs) = RUNS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).as_mut() {
+        runs.remove(key);
+    }
+}
+
+/// "Go on for 200 more": the next page's address ("" when there is none).
+pub(crate) fn go_on(key: &str) -> String {
+    with_run(key, capture::Run::go_on).flatten().unwrap_or_default()
+}
+
+/// The capture ended by the window (`by`: stop, limit, error, closed): what it kept. JSON as `page_saved`'s end.
+pub(crate) fn end(key: &str, by: &str) -> String {
+    let by = capture::EndedBy::parse(by).unwrap_or(capture::EndedBy::Closed);
+    let outcome = with_run(key, |run| run.finish(by));
+    forget(key);
+    match outcome {
+        Some(Ok(record)) => json(&ended(&record)),
+        Some(Err(e)) => json(&json!({ "step": "error", "problem": words(&e) })),
+        None => json(&json!({ "step": "error", "problem": tr().text("bookmarks-capture-gone", None) })),
+    }
+}
+
+/// A capture's switch, keep, or removal (`what`: agents-open, agents-closed, keep, let-go, remove). "" or what went wrong.
+pub(crate) fn capture_set(bookmark: &str, id: &str, what: &str) -> String {
+    let outcome = door().and_then(|door| match what {
+        "agents-open" => capture::set_agents(door.as_ref(), bookmark, id, true).map(|_| ()),
+        "agents-closed" => capture::set_agents(door.as_ref(), bookmark, id, false).map(|_| ()),
+        "keep" => capture::set_keep(door.as_ref(), bookmark, id, true).map(|_| ()),
+        "let-go" => capture::set_keep(door.as_ref(), bookmark, id, false).map(|_| ()),
+        "remove" => capture::remove(door.as_ref(), bookmark, id),
+        _ => Err(Error::Refused("an action")),
+    });
+    outcome.err().map(|e| words(&e)).unwrap_or_default()
+}
+
+/// A capture's text, every page, for Sioul's reader. JSON {text, problem}.
+pub(crate) fn capture_text(bookmark: &str, id: &str) -> String {
+    let outcome = door().and_then(|door| {
+        let found = capture::find(door.as_ref(), bookmark, id)?;
+        let mut text = String::new();
+        for n in 1..=found.record.pages.len() {
+            text.push_str(&capture::page_text(door.as_ref(), &found, n)?);
+            text.push('\n');
+        }
+        Ok(text)
+    });
+    match outcome {
+        Ok(text) => json(&json!({ "text": text, "problem": "" })),
+        Err(e) => json(&json!({ "text": "", "problem": words(&e) })),
+    }
+}
+
+/// Every bookmark written in clear into `folder` (a path or a file:// address). JSON {line, problem}.
+pub(crate) fn export(folder: &str) -> String {
+    let folder = crate::backend::local_path(folder);
+    match door().and_then(|door| bookmarks::export(door.as_ref(), &folder)) {
+        Ok(done) => json(&json!({ "line": say("bookmarks-exported", &[("n", done.bookmarks.to_string()), ("files", done.files.to_string()), ("folder", folder.display().to_string())]), "problem": "" })),
+        Err(e) => json(&json!({ "line": "", "problem": words(&e) })),
+    }
+}

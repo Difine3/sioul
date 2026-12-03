@@ -226,6 +226,62 @@ pub mod qobject {
         #[qinvokable]
         fn plan_renewal(self: Pin<&mut Sioul>, id: &QString) -> QString;
 
+        /// The Bookmarks page, as JSON (`bookmarks::page`): the store's state, the folders, every bookmark.
+        #[qinvokable]
+        fn bookmarks_page(self: &Sioul) -> QString;
+
+        /// A bookmark's card, as JSON (`bookmarks::card`), with its captures.
+        #[qinvokable]
+        fn bookmark_card(self: &Sioul, id: &QString) -> QString;
+
+        /// A bookmark added (`bookmarks::add`): JSON in ({title, address | file, folder, categories, note}), JSON {id, problem} out.
+        #[qinvokable]
+        fn bookmark_add(self: &Sioul, asked: &QString) -> QString;
+
+        /// A bookmark changed from its card (JSON of the fields set); "" or what went wrong.
+        #[qinvokable]
+        fn bookmark_change(self: &Sioul, id: &QString, asked: &QString) -> QString;
+
+        /// A bookmark removed with its captures; "" or what went wrong.
+        #[qinvokable]
+        fn bookmark_remove(self: &Sioul, id: &QString) -> QString;
+
+        /// A bookmarks' folder made ("add"), renamed ("rename", to `to`), removed ("remove", with its bookmarks when `with`).
+        #[qinvokable]
+        fn bookmark_folder(self: &Sioul, action: &QString, path: &QString, to: &QString, with: bool) -> QString;
+
+        /// The folder the web view saves each captured page into (Chromium writes it by its path).
+        #[qinvokable]
+        fn capture_hold(self: &Sioul) -> QString;
+
+        /// A capture started ("page" or "follow"): JSON {run, problem, signed, site}.
+        #[qinvokable]
+        fn capture_start(self: &Sioul, bookmark: &QString, how: &QString, address: &QString) -> QString;
+
+        /// A page saved into the held folder, given to the run: JSON {step, page, next, …}.
+        #[qinvokable]
+        fn capture_page(self: &Sioul, run: &QString, path: &QString, shown: &QString) -> QString;
+
+        /// "Go on for 200 more": the next page's address.
+        #[qinvokable]
+        fn capture_go_on(self: &Sioul, run: &QString) -> QString;
+
+        /// A capture ended by the window (stop, limit, error, closed): JSON of what it kept.
+        #[qinvokable]
+        fn capture_end(self: &Sioul, run: &QString, by: &QString) -> QString;
+
+        /// A capture's agents' switch, keep, or removal; "" or what went wrong.
+        #[qinvokable]
+        fn capture_set(self: &Sioul, bookmark: &QString, id: &QString, what: &QString) -> QString;
+
+        /// A capture's text, for Sioul's reader: JSON {text, problem}.
+        #[qinvokable]
+        fn capture_text(self: &Sioul, bookmark: &QString, id: &QString) -> QString;
+
+        /// Every bookmark written in clear into a folder: JSON {line, problem}.
+        #[qinvokable]
+        fn bookmarks_export(self: &Sioul, folder: &QString) -> QString;
+
         /// The Supplies page, as JSON (`supplies::page`): its calm view, every supply, the archived.
         #[qinvokable]
         fn supplies_page(self: &Sioul) -> QString;
@@ -5876,6 +5932,62 @@ impl qobject::Sioul {
         QString::from(&crate::papers::plan_renewal(&self.qt_thread(), &self.shared(), &id.to_string()))
     }
 
+    fn bookmarks_page(&self) -> QString {
+        QString::from(&crate::bookmarks::page())
+    }
+
+    fn bookmark_card(&self, id: &QString) -> QString {
+        QString::from(&crate::bookmarks::card(&id.to_string()))
+    }
+
+    fn bookmark_add(&self, asked: &QString) -> QString {
+        QString::from(&crate::bookmarks::add(&asked.to_string()))
+    }
+
+    fn bookmark_change(&self, id: &QString, asked: &QString) -> QString {
+        QString::from(&crate::bookmarks::change(&id.to_string(), &asked.to_string()))
+    }
+
+    fn bookmark_remove(&self, id: &QString) -> QString {
+        QString::from(&crate::bookmarks::remove(&id.to_string()))
+    }
+
+    fn bookmark_folder(&self, action: &QString, path: &QString, to: &QString, with: bool) -> QString {
+        QString::from(&crate::bookmarks::folder(&action.to_string(), &path.to_string(), &to.to_string(), with))
+    }
+
+    fn capture_hold(&self) -> QString {
+        QString::from(&crate::bookmarks::hold())
+    }
+
+    fn capture_start(&self, bookmark: &QString, how: &QString, address: &QString) -> QString {
+        QString::from(&crate::bookmarks::start(&bookmark.to_string(), &how.to_string(), &address.to_string()))
+    }
+
+    fn capture_page(&self, run: &QString, path: &QString, shown: &QString) -> QString {
+        QString::from(&crate::bookmarks::page_saved(&run.to_string(), &path.to_string(), &shown.to_string()))
+    }
+
+    fn capture_go_on(&self, run: &QString) -> QString {
+        QString::from(&crate::bookmarks::go_on(&run.to_string()))
+    }
+
+    fn capture_end(&self, run: &QString, by: &QString) -> QString {
+        QString::from(&crate::bookmarks::end(&run.to_string(), &by.to_string()))
+    }
+
+    fn capture_set(&self, bookmark: &QString, id: &QString, what: &QString) -> QString {
+        QString::from(&crate::bookmarks::capture_set(&bookmark.to_string(), &id.to_string(), &what.to_string()))
+    }
+
+    fn capture_text(&self, bookmark: &QString, id: &QString) -> QString {
+        QString::from(&crate::bookmarks::capture_text(&bookmark.to_string(), &id.to_string()))
+    }
+
+    fn bookmarks_export(&self, folder: &QString) -> QString {
+        QString::from(&crate::bookmarks::export(&folder.to_string()))
+    }
+
     fn supplies_page(&self) -> QString {
         QString::from(&crate::supplies::page(&self.shared()))
     }
@@ -10101,8 +10213,9 @@ impl qobject::Sioul {
         // "search-tabs" Tasks ▸ List and Search, the Agenda's Search and a calendar unticked there
         // (pictures alone; docs/tasks.md, "Search"), "extension-log" an extension's card with its last
         // problem's detail and its Details… (make-demo.py --extension; pictures alone; docs/extensions.md),
+        // "bookmarks" the Bookmarks page and its add form (pictures alone; docs/bookmarks.md),
         // "extension-tasks" Settings ▸ Extensions with the GitHub extension's sets of tasks and a task it brought (make-demo.py --github; pictures alone; docs/extensions.md), on a demo profile only.
-        if cfg!(feature = "insecure-test-tls") || steps == "demo" || steps == "phone" || steps == "drag" || (["extension-tasks", "porch-notices", "taskform", "review", "site-open", "site-quit", "site-during", "site-share", "site-devices", "site-colour", "rail", "pauses", "blocks", "unsubscribe", "leave-spam", "attention", "line", "share-panel", "join", "share-send", "spam", "mail-search", "mail-filters", "rules", "security-key", "health-gpg", "calls", "words", "movetask", "compose", "texts", "ai", "health", "tiles", "attachments", "projects-file", "memory", "bitwarden-wait", "tray", "notes-shared", "microsoft", "reach", "steps", "checklist", "composed", "pair", "agenda", "cards", "taskviews", "mail-open", "safe-area", "mailbox", "mailbox-measure", "speed", "window-reads", "budgets-page", "money-tabs", "chain", "letters-page", "persons", "crud", "availability", "topics", "timeline", "eventcard", "invite", "contact-address", "contact-card", "hours", "ties", "rest", "rest-shared", "invoices", "shell", "views", "address-books", "phones", "calendars", "storage", "downloads", "household", "notes-find", "search-tabs", "extension-log"].contains(&steps.as_str()) && offline()) {
+        if cfg!(feature = "insecure-test-tls") || steps == "demo" || steps == "phone" || steps == "drag" || (["extension-tasks", "porch-notices", "taskform", "review", "site-open", "site-quit", "site-during", "site-share", "site-devices", "site-colour", "rail", "pauses", "blocks", "unsubscribe", "leave-spam", "attention", "line", "share-panel", "join", "share-send", "spam", "mail-search", "mail-filters", "rules", "security-key", "health-gpg", "calls", "words", "movetask", "compose", "texts", "ai", "health", "tiles", "attachments", "projects-file", "memory", "bitwarden-wait", "tray", "notes-shared", "microsoft", "reach", "steps", "checklist", "composed", "pair", "agenda", "cards", "taskviews", "mail-open", "safe-area", "mailbox", "mailbox-measure", "speed", "window-reads", "budgets-page", "money-tabs", "chain", "letters-page", "persons", "crud", "availability", "topics", "timeline", "eventcard", "invite", "contact-address", "contact-card", "hours", "ties", "rest", "rest-shared", "invoices", "shell", "views", "address-books", "phones", "calendars", "storage", "downloads", "household", "notes-find", "search-tabs", "extension-log", "bookmarks"].contains(&steps.as_str()) && offline()) {
             return QString::from(&steps);
         }
         QString::from("pages")

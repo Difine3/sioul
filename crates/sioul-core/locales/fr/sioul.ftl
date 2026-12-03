@@ -2003,6 +2003,7 @@ chain-kind-movement = Paiement
 chain-kind-client = Client
 chain-kind-site = Site
 chain-kind-call = Appel
+chain-kind-bookmark = Signet
 chain-kind-web = Page web
 chain-kind-file = Fichier
 chain-kind-other = Lien
@@ -2065,6 +2066,10 @@ chain-count-movement = { $n } { $n ->
 chain-count-client = { $n } { $n ->
         [one] client
        *[other] clients
+    }
+chain-count-bookmark = { $n } { $n ->
+        [one] signet
+       *[other] signets
     }
 chain-count-site = { $n } { $n ->
         [one] site
@@ -12439,3 +12444,98 @@ clients-error-empty = Rien n’a été rempli, donc rien n’a été gardé.
 clients-error-not-here = Le dossier de ce client n’est pas sur cet appareil.
 clients-error-not-open = Ce que Sioul garde sur cet appareil n’est pas encore ouvert : cela s’ouvre avec votre session.
 clients-error-other = Cela n’a pas pu être fait : { $why }
+
+## Signets (docs/bookmarks.md) : les phrases du coffre, des agents et de la ligne de commande.
+bookmarks-error-not-open = Ce que Sioul garde sur cet appareil n’est pas encore ouvert : il s’ouvre avec votre session.
+bookmarks-error-no-store = Les signets vivent dans le coffre scellé de Sioul, que cet appareil ne garde pas encore.
+bookmarks-error-not-found = Ce signet n’est plus là.
+bookmarks-error-damaged = Un fichier de ce signet ne s’ouvre pas : { $why }
+bookmarks-error-refused = Cela a été refusé : { $why }
+bookmarks-error-changed = Il a été changé ailleurs entre-temps : réessayez.
+bookmarks-error-io = Cela n’a pas pu être fait : { $why }
+bookmarks-agents-not-open = Sioul attend que votre trousseau s’ouvre : les signets vivent dans son coffre scellé. Ouvrez votre session (ou la fenêtre de Sioul), puis demandez à nouveau.
+bookmarks-agents-no-store = Les signets vivent dans le coffre scellé de Sioul, que cet ordinateur ne garde pas encore : rien n’y est mis en signet.
+bookmarks-agents-not-found = Aucun signet n’a cette adresse. L’outil bookmarks les liste.
+bookmarks-agents-none = Aucun signet.
+bookmarks-agents-none-found = Aucun signet ne contient ces mots.
+bookmarks-agents-kept = { $n ->
+        [one] Une capture a été faite dans la connexion d’un site : elle reste fermée aux agents jusqu’à ce que la personne l’ouvre sur sa fiche, dans les Signets de Sioul.
+       *[other] { $n } captures ont été faites dans la connexion d’un site : elles restent fermées aux agents jusqu’à ce que la personne les ouvre sur leurs fiches, dans les Signets de Sioul.
+    }
+bookmarks-agents-unread = { $n ->
+        [one] Le fichier d’un signet ne s’ouvre pas : laissé de côté.
+       *[other] Les fichiers de { $n } signets ne s’ouvrent pas : laissés de côté.
+    }
+bookmarks-agents-no-capture = Ce signet n’a pas de capture « { $which } » : read_bookmark sans `capture` les liste.
+bookmarks-agents-signed-in = Cette capture a été faite dans la connexion d’un site : elle reste fermée aux agents jusqu’à ce que la personne l’ouvre sur sa fiche, dans les Signets de Sioul. Les autres captures du signet peuvent être lues.
+bookmarks-exported = { $n ->
+        [one] Un signet écrit
+       *[other] { $n } signets écrits
+    } dans { $folder } ({ $files } fichiers).
+ui-bookmarks = Signets
+bookmarks-help = Les signets gardent ce que vous savez du monde : des pages et des fichiers à retrouver. Ce qui vous concerne (vos papiers, vos courriers, votre argent, votre santé) va dans Papiers et Courrier.
+bookmarks-folders = Dossiers
+bookmarks-all = Tous les signets
+bookmarks-folder-new = Nouveau dossier…
+bookmarks-folder-rename = Renommer le dossier…
+bookmarks-folder-remove = Retirer le dossier
+bookmarks-add = Ajouter un signet
+bookmarks-add-address = Une adresse web
+bookmarks-add-file = Un fichier
+bookmarks-choose-file = Choisir le fichier…
+bookmarks-field-address-hint = L’adresse de la page, https://…
+bookmarks-field-title = Titre
+bookmarks-field-title-hint = Son titre (celui de la page ou du fichier s’il reste vide)
+bookmarks-field-folder = Dossier
+bookmarks-field-folder-hint = Un dossier, par exemple Santé/Hébergeurs
+bookmarks-field-categories = Catégories
+bookmarks-field-categories-hint = Des mots, séparés par des virgules
+bookmarks-field-note-hint = Quelques mots pour vous
+bookmarks-capture-now = La capturer maintenant
+bookmarks-export = Les écrire dans un dossier…
+bookmarks-filter-words = Des mots d’un titre, d’une adresse ou d’une note
+bookmarks-filter-any = Toutes les catégories
+bookmarks-not-an-address = Ce n’est pas une adresse web : elle commence par https:// ou http://.
+bookmarks-open = Ouvrir
+bookmarks-open-browser = Ouvrir dans le navigateur
+bookmarks-back = Revenir aux signets
+bookmarks-read = Lire
+bookmarks-remove = Retirer ce signet
+bookmarks-card-page = La page
+bookmarks-card-file = Le fichier
+bookmarks-card-captures = Captures
+bookmarks-card-filed = Titre, dossier et catégories
+bookmarks-card-note = Note
+bookmarks-card-ties = Liens
+bookmarks-no-capture = Pas encore capturée. Ouvrez la page, puis capturez-la.
+bookmarks-kept = gardée
+bookmarks-keep = Garder celle-ci
+bookmarks-let-go = Ne plus la garder
+bookmarks-capture-remove = Retirer cette capture
+bookmarks-captured-line = Capturée le { $day } · { $pages ->
+        [one] 1 page
+       *[other] { $pages } pages
+    }
+bookmarks-capture-page = Capturer cette page
+bookmarks-capture-list = Capturer toute la liste
+bookmarks-capture-into = Gardée dans « { $title } ».
+bookmarks-capture-running = Page { $n }. Sioul suit la liste à un rythme calme.
+bookmarks-capture-challenge = Le site vérifie qu’une personne est là. Faites ce que la page demande ; la capture reprend d’elle-même.
+bookmarks-capture-limit = { $n } pages gardées. Continuez, ou arrêtez ici.
+bookmarks-capture-go-on = Continuer pour 200 de plus
+bookmarks-capture-stop = Arrêter
+bookmarks-capture-ended = { $n ->
+        [one] 1 page gardée dans « { $title } ».
+       *[other] { $n } pages gardées dans « { $title } ».
+    }
+bookmarks-capture-signed = Faite avec votre connexion à { $site } : les agents d’IA ne la lisent que si ceci est activé.
+bookmarks-capture-not-saved = La page n’a pas pu être enregistrée.
+bookmarks-capture-gone = Cette capture est déjà terminée.
+bookmarks-ended-end = Il n’y avait pas de page suivante.
+bookmarks-ended-stop = Elle s’est arrêtée quand vous avez appuyé sur Arrêter.
+bookmarks-ended-repeat = Elle s’est arrêtée parce que le site a montré une page déjà vue.
+bookmarks-ended-limit = Elle s’est arrêtée à la limite.
+bookmarks-ended-error = Elle s’est arrêtée parce qu’une page ne s’est pas chargée.
+bookmarks-ended-closed = Elle s’est arrêtée quand sa vue s’est fermée.
+bookmarks-ended-running = Elle est encore en cours.
+bookmarks-capture-site = Capturer cette page…

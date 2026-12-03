@@ -561,6 +561,9 @@ Item {
         // waits for you to say where (SiteDownloads.qml). Its view read here, once:
         // Qt leaves it dangling once the page is gone.
         function onDownloadRequested(download) {
+            // A page saved as an archive is a bookmark's capture (BookmarkView.qml): never a file offered.
+            if (download.isSavePageDownload)
+                return
             const view = download.view
             const from = page.siteOfView(view)
             siteFiles.offer(download, from.site, view && view.url ? String(view.url) : "", from.popup)
@@ -983,6 +986,16 @@ Item {
         onChanged: page.reload()
         onDevicesAsked: devicesDialog.open()
         onChooseAsked: page.chooseLogin()
+        onCaptureAsked: {
+            const view = page.viewOf(page.openId)
+            if (view === null)
+                return
+            const address = String(view.url)
+            const title = view.title
+            page.window.page = 18
+            if (page.window.bookmarksPage)
+                page.window.bookmarksPage.captureFromSite(address, title)
+        }
         onEditAsked: editing.begin(page.menuSite)
         onRemoveAsked: siteRemove.ask(page.menuSite ? page.menuSite.name : "", page.sioul.text("site-remove-ask"), page.sioul.text("site-remove"))
     }
