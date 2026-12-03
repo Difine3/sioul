@@ -1225,6 +1225,8 @@ sioul-sync/src/plain.rs	remove_here	1	crate::files::rename(&path, &to)
 
 # sioul-app/src/bookmarks.rs: a page the web view saved into Sioul's held folder (cache, Chromium's file), removed once read into the store: no item.
 sioul-app/src/bookmarks.rs	page_saved	1	crate::files::remove_file(held)
+sioul-app/src/bookmarks.rs	drop_held	1	crate::files::remove_file(held)
+sioul-app/src/bookmarks.rs	empty_held	1	crate::files::remove_file(&path)
 
 # sioul-cli/src/spam/jobs.rs: a spam job's log, written through the store's door (state): no item.
 sioul-cli/src/spam/jobs.rs	log	1	crate::files::write_whole(&path, &file(id, "log.new"), text)

@@ -24,6 +24,10 @@
 // calls `loaded(ok)` when a load ends and `saveDone(path, ok)` once the
 // archive is written (BookmarkView.qml). This file imports no Qt WebEngine,
 // so that its test runs on a stand-in view (tst_capturebar.qml).
+//
+// Every call to Rust (`bookmarksCall`) is made on the bookmarks' own
+// thread, never the window's (each opens the sealed store), and answers by
+// `bookmarksAnswered`: the bar acts in the answer (review of the bookmarks, B1).
 
 pragma ComponentBehavior: Bound
 
@@ -43,7 +47,7 @@ Rectangle {
     // The bookmark it files into: {id, title}.
     property var bookmark: null
 
-    // "rest", "running", "paused" (a challenge), "limit", "ended".
+    // "rest", "starting" (asked, not answered yet), "running", "paused" (a challenge), "limit", "ending" (its end asked), "ended".
     property string phase: "rest"
     // The capture's run (`captureStart`) and how it was asked ("page", "follow").
     property string run: ""
@@ -58,6 +62,14 @@ Rectangle {
     property int saves: 0
     // A load that failed is tried once more, 10 s later.
     property bool retried: false
+    // Paused because the view left the list's site (a link clicked, a sign-in's detour), not at a check.
+    property bool away: false
+    // The run whose end was asked, until its answer comes.
+    property string ending: ""
+    // A page given to Rust, its answer not come yet: no other save meanwhile (one page at a time).
+    property bool giving: false
+    // The calls to Rust waiting for their answers, by ticket.
+    property var waiting: ({})
 
     // The pace (ms): calm after a load, between a save and the next page, a
     // failed load's second try, an unchanged page, a challenge's look. Tests shorten them.
@@ -74,28 +86,50 @@ Rectangle {
 
     readonly property bool busy: bar.phase === "running" || bar.phase === "paused" || bar.phase === "limit"
 
+    // A call to Rust, on the bookmarks' thread; `then(answer)` once answered.
+    function call(action, args, then) {
+        const ticket = bar.sioul.bookmarksCall(action, JSON.stringify(args))
+        if (then)
+            bar.waiting[ticket] = then
+    }
+
+    // Back at rest, for another bookmark: an answer still coming for the capture before is let go.
+    function reset() {
+        bar.ending = ""
+        bar.phase = "rest"
+        bar.problem = ""
+    }
+
     implicitHeight: row.implicitHeight + 12
     color: bar.theme.surface
     border.color: bar.theme.line
 
     // Starts a capture of the page shown: "page" or "follow".
     function start(how) {
-        if (bar.busy || bar.view === null || bar.bookmark === null)
+        if (bar.busy || bar.phase === "starting" || bar.phase === "ending" || bar.view === null || bar.bookmark === null)
             return
-        const started = JSON.parse(bar.sioul.captureStart(bar.bookmark.id, how, String(bar.view.url)))
-        if (started.problem !== "") {
-            bar.problem = started.problem
-            return
-        }
-        bar.problem = ""
-        bar.end = null
-        bar.run = started.run
-        bar.how = how
-        bar.pages = 0
-        bar.retried = false
-        bar.phase = "running"
-        // The page shown has loaded already: calm, then saved.
-        settle.restart()
+        bar.phase = "starting"
+        bar.call("capture-start", { bookmark: bar.bookmark.id, how: how, address: String(bar.view.url) }, answer => {
+            if (bar.phase !== "starting")
+                return
+            const started = JSON.parse(answer)
+            if (started.problem !== "") {
+                bar.phase = "rest"
+                bar.problem = started.problem
+                return
+            }
+            bar.problem = ""
+            bar.end = null
+            bar.run = started.run
+            bar.how = how
+            bar.pages = 0
+            bar.retried = false
+            bar.away = false
+            bar.giving = false
+            bar.phase = "running"
+            // The page shown has loaded already: calm, then saved.
+            settle.restart()
+        })
     }
 
     // Stop: the page under way dropped, the pages before kept.
@@ -111,11 +145,18 @@ Rectangle {
         retry.stop()
         look.stop()
         bar.saving = ""
-        const over = JSON.parse(bar.sioul.captureEnd(bar.run, by))
-        bar.over(over)
+        const run = bar.run
+        bar.ending = run
+        bar.run = ""
+        bar.phase = "ending"
+        bar.call("capture-end", { run: run, by: by }, answer => {
+            if (bar.ending === run)
+                bar.over(JSON.parse(answer))
+        })
     }
 
     function over(end) {
+        bar.ending = ""
         bar.phase = "ended"
         bar.problem = end.step === "error" ? end.problem : ""
         bar.end = end.step === "error" ? null : end
@@ -145,7 +186,7 @@ Rectangle {
 
     // The view asked to save the page shown into the held folder.
     function save() {
-        if (!bar.busy || bar.view === null)
+        if (!bar.busy || bar.view === null || bar.giving)
             return
         bar.saves += 1
         bar.saving = bar.sioul.captureHold() + "/" + bar.run.replace(/[^0-9a-z-]/g, "-") + "-" + bar.saves + ".mhtml"
@@ -154,24 +195,47 @@ Rectangle {
 
     // The host: the archive asked is written (`ok`), or not; `written`, where the engine wrote it when it named it its own way.
     function saveDone(path, ok, written) {
-        if (path !== bar.saving || !bar.busy)
+        // A save no longer waited for (after Stop, a run ended) or one that failed: its file goes at once (review S5).
+        if (path !== bar.saving || !bar.busy) {
+            bar.call("capture-drop", { path: written || path }, null)
             return
+        }
         bar.saving = ""
         if (!ok) {
+            bar.call("capture-drop", { path: written || path }, null)
             bar.finish("error")
             return
         }
-        const step = JSON.parse(bar.sioul.capturePage(bar.run, written || path, String(bar.view.url)))
+        const run = bar.run
+        bar.giving = true
+        bar.call("capture-page", { run: run, path: written || path, shown: String(bar.view.url) }, answer => {
+            bar.giving = false
+            bar.stepped(run, JSON.parse(answer))
+        })
+    }
+
+    // What Rust said of a page given (`saveDone`), once answered.
+    function stepped(run, step) {
+        if (run !== bar.run) {
+            // Stop asked meanwhile: the page that ended the run is its end.
+            if (run === bar.ending && step.step === "ended")
+                bar.over(step)
+            return
+        }
+        if (!bar.busy)
+            return
         if (step.step === "saved") {
             bar.pages = step.page
+            bar.away = false
             bar.phase = "running"
             look.stop()
             if (step.next) {
                 pace.next = step.next
                 pace.restart()
             }
-        } else if (step.step === "challenge") {
+        } else if (step.step === "challenge" || step.step === "elsewhere") {
             bar.phase = "paused"
+            bar.away = step.step === "elsewhere"
             look.restart()
         } else if (step.step === "unchanged") {
             same.restart()
@@ -190,14 +254,18 @@ Rectangle {
     function goOn() {
         if (bar.phase !== "limit")
             return
-        const next = bar.sioul.captureGoOn(bar.run)
-        if (next === "") {
-            bar.finish("end")
-            return
-        }
-        bar.phase = "running"
-        pace.next = next
-        pace.restart()
+        const run = bar.run
+        bar.call("capture-go-on", { run: run }, next => {
+            if (run !== bar.run || bar.phase !== "limit")
+                return
+            if (next === "") {
+                bar.finish("end")
+                return
+            }
+            bar.phase = "running"
+            pace.next = next
+            pace.restart()
+        })
     }
 
     // The view leaves (closed, another bookmark): a capture under way ends there, its pages kept.
@@ -286,7 +354,7 @@ Rectangle {
                 if (bar.phase === "running")
                     return bar.sioul.textWith("bookmarks-capture-running", "n", String(Math.max(1, bar.pages + 1)))
                 if (bar.phase === "paused")
-                    return bar.sioul.text("bookmarks-capture-challenge")
+                    return bar.sioul.text(bar.away ? "bookmarks-capture-elsewhere" : "bookmarks-capture-challenge")
                 if (bar.phase === "limit")
                     return bar.sioul.textWith("bookmarks-capture-limit", "n", String(bar.pages))
                 if (bar.phase === "ended" && bar.end !== null)
@@ -314,17 +382,33 @@ Rectangle {
         }
         // A capture made in a site's sign-in: agents cannot read it until it is opened, here, once.
         Switch {
+            id: agentsSwitch
+
             objectName: "captureAgents"
             visible: bar.phase === "ended" && bar.end !== null && bar.end.signed === true
             text: bar.theme.plain(bar.sioul.textWith("bookmarks-capture-signed", "site", bar.end && bar.end.site ? bar.end.site : ""))
             checked: bar.end !== null && bar.end.open === true
             onToggled: {
-                const problem = bar.sioul.captureSet(bar.bookmark.id, bar.end.capture, checked ? "agents-open" : "agents-closed")
-                if (problem !== "") {
-                    bar.problem = problem
-                    checked = !checked
-                }
+                const asked = checked
+                bar.call("capture-set", { bookmark: bar.bookmark.id, id: bar.end.capture, what: asked ? "agents-open" : "agents-closed" }, problem => {
+                    if (problem !== "") {
+                        bar.problem = problem
+                        agentsSwitch.checked = !asked
+                    }
+                })
             }
+        }
+    }
+
+    Connections {
+        target: bar.sioul
+
+        function onBookmarksAnswered(ticket, answer) {
+            const then = bar.waiting[ticket]
+            if (then === undefined)
+                return
+            delete bar.waiting[ticket]
+            then(answer)
         }
     }
 }

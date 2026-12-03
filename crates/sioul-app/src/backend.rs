@@ -226,61 +226,18 @@ pub mod qobject {
         #[qinvokable]
         fn plan_renewal(self: Pin<&mut Sioul>, id: &QString) -> QString;
 
-        /// The Bookmarks page, as JSON (`bookmarks::page`): the store's state, the folders, every bookmark.
+        /// A bookmarks' call (`bookmarks::call`), made on the bookmarks' own
+        /// thread, never on the window's (everything it does opens the sealed
+        /// store): its ticket now, its answer by `bookmarks_answered`. Actions:
+        /// "page", "card", "add", "change", "remove", "folder",
+        /// "capture-start", "capture-page", "capture-go-on", "capture-end",
+        /// "capture-set", "capture-text", "capture-drop", "export"; `args` a JSON object.
         #[qinvokable]
-        fn bookmarks_page(self: &Sioul) -> QString;
-
-        /// A bookmark's card, as JSON (`bookmarks::card`), with its captures.
-        #[qinvokable]
-        fn bookmark_card(self: &Sioul, id: &QString) -> QString;
-
-        /// A bookmark added (`bookmarks::add`): JSON in ({title, address | file, folder, categories, note}), JSON {id, problem} out.
-        #[qinvokable]
-        fn bookmark_add(self: &Sioul, asked: &QString) -> QString;
-
-        /// A bookmark changed from its card (JSON of the fields set); "" or what went wrong.
-        #[qinvokable]
-        fn bookmark_change(self: &Sioul, id: &QString, asked: &QString) -> QString;
-
-        /// A bookmark removed with its captures; "" or what went wrong.
-        #[qinvokable]
-        fn bookmark_remove(self: &Sioul, id: &QString) -> QString;
-
-        /// A bookmarks' folder made ("add"), renamed ("rename", to `to`), removed ("remove", with its bookmarks when `with`).
-        #[qinvokable]
-        fn bookmark_folder(self: &Sioul, action: &QString, path: &QString, to: &QString, with: bool) -> QString;
+        fn bookmarks_call(self: &Sioul, action: &QString, args: &QString) -> i32;
 
         /// The folder the web view saves each captured page into (Chromium writes it by its path).
         #[qinvokable]
         fn capture_hold(self: &Sioul) -> QString;
-
-        /// A capture started ("page" or "follow"): JSON {run, problem, signed, site}.
-        #[qinvokable]
-        fn capture_start(self: &Sioul, bookmark: &QString, how: &QString, address: &QString) -> QString;
-
-        /// A page saved into the held folder, given to the run: JSON {step, page, next, …}.
-        #[qinvokable]
-        fn capture_page(self: &Sioul, run: &QString, path: &QString, shown: &QString) -> QString;
-
-        /// "Go on for 200 more": the next page's address.
-        #[qinvokable]
-        fn capture_go_on(self: &Sioul, run: &QString) -> QString;
-
-        /// A capture ended by the window (stop, limit, error, closed): JSON of what it kept.
-        #[qinvokable]
-        fn capture_end(self: &Sioul, run: &QString, by: &QString) -> QString;
-
-        /// A capture's agents' switch, keep, or removal; "" or what went wrong.
-        #[qinvokable]
-        fn capture_set(self: &Sioul, bookmark: &QString, id: &QString, what: &QString) -> QString;
-
-        /// A capture's text, for Sioul's reader: JSON {text, problem}.
-        #[qinvokable]
-        fn capture_text(self: &Sioul, bookmark: &QString, id: &QString) -> QString;
-
-        /// Every bookmark written in clear into a folder: JSON {line, problem}.
-        #[qinvokable]
-        fn bookmarks_export(self: &Sioul, folder: &QString) -> QString;
 
         /// The Supplies page, as JSON (`supplies::page`): its calm view, every supply, the archived.
         #[qinvokable]
@@ -3616,6 +3573,10 @@ pub mod qobject {
         #[qsignal]
         fn answered(self: Pin<&mut Sioul>, key: QString, answer: QString);
 
+        /// A bookmarks' call answered (`bookmarks_call`): its ticket and its answer.
+        #[qsignal]
+        fn bookmarks_answered(self: Pin<&mut Sioul>, ticket: i32, answer: QString);
+
         /// One page of the mailbox, as JSON (`mail::page_texts`): its rows from
         /// `start`, whether more follow; sent only when it changed (§6).
         #[qsignal]
@@ -5932,60 +5893,12 @@ impl qobject::Sioul {
         QString::from(&crate::papers::plan_renewal(&self.qt_thread(), &self.shared(), &id.to_string()))
     }
 
-    fn bookmarks_page(&self) -> QString {
-        QString::from(&crate::bookmarks::page())
-    }
-
-    fn bookmark_card(&self, id: &QString) -> QString {
-        QString::from(&crate::bookmarks::card(&id.to_string()))
-    }
-
-    fn bookmark_add(&self, asked: &QString) -> QString {
-        QString::from(&crate::bookmarks::add(&asked.to_string()))
-    }
-
-    fn bookmark_change(&self, id: &QString, asked: &QString) -> QString {
-        QString::from(&crate::bookmarks::change(&id.to_string(), &asked.to_string()))
-    }
-
-    fn bookmark_remove(&self, id: &QString) -> QString {
-        QString::from(&crate::bookmarks::remove(&id.to_string()))
-    }
-
-    fn bookmark_folder(&self, action: &QString, path: &QString, to: &QString, with: bool) -> QString {
-        QString::from(&crate::bookmarks::folder(&action.to_string(), &path.to_string(), &to.to_string(), with))
+    fn bookmarks_call(&self, action: &QString, args: &QString) -> i32 {
+        crate::bookmarks::call(&self.qt_thread(), &action.to_string(), &args.to_string())
     }
 
     fn capture_hold(&self) -> QString {
         QString::from(&crate::bookmarks::hold())
-    }
-
-    fn capture_start(&self, bookmark: &QString, how: &QString, address: &QString) -> QString {
-        QString::from(&crate::bookmarks::start(&bookmark.to_string(), &how.to_string(), &address.to_string()))
-    }
-
-    fn capture_page(&self, run: &QString, path: &QString, shown: &QString) -> QString {
-        QString::from(&crate::bookmarks::page_saved(&run.to_string(), &path.to_string(), &shown.to_string()))
-    }
-
-    fn capture_go_on(&self, run: &QString) -> QString {
-        QString::from(&crate::bookmarks::go_on(&run.to_string()))
-    }
-
-    fn capture_end(&self, run: &QString, by: &QString) -> QString {
-        QString::from(&crate::bookmarks::end(&run.to_string(), &by.to_string()))
-    }
-
-    fn capture_set(&self, bookmark: &QString, id: &QString, what: &QString) -> QString {
-        QString::from(&crate::bookmarks::capture_set(&bookmark.to_string(), &id.to_string(), &what.to_string()))
-    }
-
-    fn capture_text(&self, bookmark: &QString, id: &QString) -> QString {
-        QString::from(&crate::bookmarks::capture_text(&bookmark.to_string(), &id.to_string()))
-    }
-
-    fn bookmarks_export(&self, folder: &QString) -> QString {
-        QString::from(&crate::bookmarks::export(&folder.to_string()))
     }
 
     fn supplies_page(&self) -> QString {

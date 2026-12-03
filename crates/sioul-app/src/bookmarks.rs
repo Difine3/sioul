@@ -12,14 +12,82 @@
 //! A capture under way lives in this process (`RUNS`), by a key the window
 //! keeps; one at a time per window, as the bar allows one.
 
-use crate::backend::{json, load_config, say, tr};
+use crate::backend::{QtThread, json, load_config, say, tr};
+use cxx_qt_lib::QString;
 use serde_json::{Value, json};
 use sioul_core::bookmarks::{self, Edit, Error, New, capture};
 use sioul_core::clients::door::Door;
 use std::collections::HashMap;
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::{Arc, Mutex, mpsc};
 
 static RUNS: Mutex<Option<HashMap<String, capture::Run>>> = Mutex::new(None);
+
+/// One call waiting for the bookmarks' thread: its ticket, what, with what, where the answer goes.
+type Job = (i32, String, Value, QtThread);
+
+/// The bookmarks' own thread, made at the first call and kept: every call
+/// opens the sealed store (a list read, a page's archive gzipped and
+/// sealed, a PDF read by Tesseract, an export), never on the window's
+/// thread (docs/store.md, "Threads"; review of the bookmarks, B1). One
+/// thread, the calls in the order asked: a capture's pages and its end
+/// never cross.
+static WORKER: Mutex<Option<mpsc::Sender<Job>>> = Mutex::new(None);
+static TICKETS: AtomicI32 = AtomicI32::new(0);
+
+/// A call handed to the bookmarks' thread: its ticket, whose answer comes by
+/// `bookmarks_answered(ticket, answer)` once made.
+pub(crate) fn call(qt: &QtThread, action: &str, args: &str) -> i32 {
+    let ticket = TICKETS.fetch_add(1, Ordering::Relaxed) + 1;
+    let args: Value = serde_json::from_str(args).unwrap_or(Value::Null);
+    let mut worker = WORKER.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut job = Some((ticket, action.to_string(), args, qt.clone()));
+    if let Some(sender) = worker.as_ref() {
+        match sender.send(job.take().expect("a job")) {
+            Ok(()) => return ticket,
+            Err(mpsc::SendError(back)) => job = Some(back),
+        }
+    }
+    let (sender, jobs) = mpsc::channel::<Job>();
+    let _ = sender.send(job.take().expect("a job"));
+    if std::thread::Builder::new().name("bookmarks".into()).spawn(move || work(&jobs)).is_ok() {
+        *worker = Some(sender);
+    }
+    ticket
+}
+
+fn work(jobs: &mpsc::Receiver<Job>) {
+    while let Ok((ticket, action, args, qt)) = jobs.recv() {
+        // A panic on bad data still answers: the window never waits for nothing.
+        let answer = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| answer(&action, &args))).unwrap_or_else(|_| json(&json!({ "step": "error", "problem": tr().text("bookmarks-capture-not-saved", None) })));
+        let _ = qt.queue(move |mut sioul| sioul.as_mut().bookmarks_answered(ticket, QString::from(&answer)));
+    }
+}
+
+/// What one call answers, on the bookmarks' thread.
+fn answer(action: &str, args: &Value) -> String {
+    let text = |name: &str| args[name].as_str().unwrap_or_default().to_string();
+    match action {
+        "page" => page(),
+        "card" => card(&text("id")),
+        "add" => add(&text("asked")),
+        "change" => change(&text("id"), &text("asked")),
+        "remove" => remove(&text("id")),
+        "folder" => folder(&text("action"), &text("path"), &text("to"), args["with"].as_bool().unwrap_or(false)),
+        "capture-start" => start(&text("bookmark"), &text("how"), &text("address")),
+        "capture-page" => page_saved(&text("run"), &text("path"), &text("shown")),
+        "capture-go-on" => go_on(&text("run")),
+        "capture-end" => end(&text("run"), &text("by")),
+        "capture-set" => capture_set(&text("bookmark"), &text("id"), &text("what")),
+        "capture-text" => capture_text(&text("bookmark"), &text("id")),
+        "capture-drop" => {
+            drop_held(&text("path"));
+            String::new()
+        }
+        "export" => export(&text("folder")),
+        _ => String::new(),
+    }
+}
 
 fn words(e: &Error) -> String {
     say(e.words(), &[("why", e.to_string())])
@@ -162,8 +230,33 @@ pub(crate) fn hold() -> String {
     folder.to_string_lossy().to_string()
 }
 
+/// A page archive the bar no longer waits for (saved after Stop, or a save
+/// that failed) removed at once: the whole page, in clear in the cache, never
+/// left there (review of the bookmarks, S5). Only a file of the held folder.
+pub(crate) fn drop_held(path: &str) {
+    let held = std::path::Path::new(path);
+    if held.parent().is_some_and(|p| p == std::path::Path::new(&hold())) {
+        let _ = crate::files::remove_file(held);
+    }
+}
+
+/// The held folder emptied of earlier saves (one capture at a time per
+/// window: none of them is waited for), so that a page saved before Sioul
+/// ended, or one a stop left, never stays in clear.
+fn empty_held() {
+    use crate::files::Probe;
+    let folder = std::path::PathBuf::from(hold());
+    for entry in crate::files::read_dir(&folder).into_iter().flatten().filter_map(Result::ok) {
+        let path = entry.path();
+        if path.present_file() {
+            let _ = crate::files::remove_file(&path);
+        }
+    }
+}
+
 /// A capture started: `how` "page" or "follow"; its run's key, or what went wrong. JSON {run, problem, signed, site}.
 pub(crate) fn start(bookmark: &str, how: &str, address: &str) -> String {
+    empty_held();
     let how = if how == "follow" { capture::How::Follow } else { capture::How::Page };
     let sites = sioul_core::sites::sites(&load_config());
     let session = capture::session_of(&sites, address);

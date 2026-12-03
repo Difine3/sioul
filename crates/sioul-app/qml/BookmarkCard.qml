@@ -34,6 +34,17 @@ SafeDialog {
     // Open the bookmark's page in Sioul's view.
     signal openAsked(string id)
 
+    // The calls to Rust waiting for their answers, by ticket: each made on
+    // the bookmarks' own thread, never the window's (review of the bookmarks, B1).
+    property var waiting: ({})
+
+    // A call to Rust (`bookmarksCall`); `then(answer)` once answered.
+    function call(action, args, then) {
+        const ticket = card.sioul.bookmarksCall(action, JSON.stringify(args))
+        if (then)
+            card.waiting[ticket] = then
+    }
+
     function show(id) {
         card.bookmarkId = id
         card.reading = null
@@ -42,37 +53,48 @@ SafeDialog {
     }
 
     function reload() {
-        card.shown = JSON.parse(card.sioul.bookmarkCard(card.bookmarkId))
-        card.problem = card.shown.problem || ""
-        if (card.shown.bookmark) {
-            titleField.text = card.shown.bookmark.title
-            folderField.text = card.shown.bookmark.folder
-            categoriesField.text = card.shown.bookmark.categories.join(", ")
-            noteField.text = card.shown.bookmark.note
-        }
+        const id = card.bookmarkId
+        card.call("card", { id: id }, answer => {
+            if (id !== card.bookmarkId)
+                return
+            card.shown = JSON.parse(answer)
+            card.problem = card.shown.problem || ""
+            if (card.shown.bookmark) {
+                titleField.text = card.shown.bookmark.title
+                folderField.text = card.shown.bookmark.folder
+                categoriesField.text = card.shown.bookmark.categories.join(", ")
+                noteField.text = card.shown.bookmark.note
+            }
+        })
     }
 
     function change(field, value) {
         const asked = {}
         asked[field] = value
-        card.problem = card.sioul.bookmarkChange(card.bookmarkId, JSON.stringify(asked))
-        if (card.problem === "") {
-            card.reload()
-            card.saved()
-        }
+        card.call("change", { id: card.bookmarkId, asked: JSON.stringify(asked) }, problem => {
+            card.problem = problem
+            if (problem === "") {
+                card.reload()
+                card.saved()
+            }
+        })
     }
 
     // A capture's text, shown in the card ("Read").
     function read(capture) {
-        const answer = JSON.parse(card.sioul.captureText(card.bookmarkId, capture))
-        card.problem = answer.problem
-        card.reading = answer.problem === "" ? { id: capture, text: answer.text } : null
+        card.call("capture-text", { bookmark: card.bookmarkId, id: capture }, text => {
+            const answer = JSON.parse(text)
+            card.problem = answer.problem
+            card.reading = answer.problem === "" ? { id: capture, text: answer.text } : null
+        })
     }
 
     function captureSet(capture, what) {
-        card.problem = card.sioul.captureSet(card.bookmarkId, capture, what)
-        card.reload()
-        card.saved()
+        card.call("capture-set", { bookmark: card.bookmarkId, id: capture, what: what }, problem => {
+            card.problem = problem
+            card.reload()
+            card.saved()
+        })
     }
 
     readonly property var mark: card.shown && card.shown.bookmark ? card.shown.bookmark : null
@@ -333,11 +355,13 @@ SafeDialog {
                     flat: true
                     text: card.sioul.text("bookmarks-remove")
                     onClicked: {
-                        card.problem = card.sioul.bookmarkRemove(card.bookmarkId)
-                        if (card.problem === "") {
-                            card.saved()
-                            card.close()
-                        }
+                        card.call("remove", { id: card.bookmarkId }, problem => {
+                            card.problem = problem
+                            if (problem === "") {
+                                card.saved()
+                                card.close()
+                            }
+                        })
                     }
                 }
                 Item {
@@ -348,6 +372,18 @@ SafeDialog {
                     onClicked: card.close()
                 }
             }
+        }
+    }
+
+    Connections {
+        target: card.sioul
+
+        function onBookmarksAnswered(ticket, answer) {
+            const then = card.waiting[ticket]
+            if (then === undefined)
+                return
+            delete card.waiting[ticket]
+            then(answer)
         }
     }
 }

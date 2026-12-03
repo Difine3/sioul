@@ -43,8 +43,24 @@ Item {
         return w === "" || (b.title + " " + b.address + " " + b.file + " " + b.note).toLowerCase().includes(w)
     })
 
-    function reload() {
-        page.shown = JSON.parse(page.sioul.bookmarksPage())
+    // The calls to Rust waiting for their answers, by ticket: each made on
+    // the bookmarks' own thread, never the window's (review of the bookmarks, B1).
+    property var waiting: ({})
+
+    // A call to Rust (`bookmarksCall`); `then(answer)` once answered.
+    function call(action, args, then) {
+        const ticket = page.sioul.bookmarksCall(action, JSON.stringify(args))
+        if (then)
+            page.waiting[ticket] = then
+    }
+
+    // The page's data again; `then()` once it came.
+    function reload(then) {
+        page.call("page", {}, answer => {
+            page.shown = JSON.parse(answer)
+            if (then)
+                then()
+        })
     }
 
     // A bookmark's card, by its id.
@@ -65,19 +81,22 @@ Item {
 
     // A pinned site's page, from its ⋮ (SiteMenu.qml): its bookmark found by its address, else made, then shown in the view, the capture bar ready.
     function captureFromSite(address, title) {
-        page.reload()
-        let mark = page.shown.bookmarks.find(b => b.address === address)
-        if (!mark) {
-            const answer = JSON.parse(page.sioul.bookmarkAdd(JSON.stringify({ title: title, address: address, folder: page.folder, categories: "", note: "" })))
-            if (answer.problem !== "") {
-                page.line = answer.problem
+        page.reload(() => {
+            const mark = page.shown.bookmarks.find(b => b.address === address)
+            if (mark) {
+                page.openView(mark.id, false)
                 return
             }
-            page.reload()
-            mark = page.shown.bookmarks.find(b => b.id === answer.id)
-        }
-        if (mark)
-            page.openView(mark.id, false)
+            const asked = { title: title, address: address, folder: page.folder, categories: "", note: "" }
+            page.call("add", { asked: JSON.stringify(asked) }, text => {
+                const answer = JSON.parse(text)
+                if (answer.problem !== "") {
+                    page.line = answer.problem
+                    return
+                }
+                page.reload(() => page.openView(answer.id, false))
+            })
+        })
     }
 
     // The add form, opened (the demo's pictures).
@@ -150,10 +169,12 @@ Item {
                 flat: true
                 text: page.sioul.text("bookmarks-folder-remove")
                 onClicked: {
-                    page.line = page.sioul.bookmarkFolder("remove", page.folder, "", false)
-                    if (page.line === "")
-                        page.folder = ""
-                    page.reload()
+                    page.call("folder", { action: "remove", path: page.folder, to: "", with: false }, problem => {
+                        page.line = problem
+                        if (problem === "")
+                            page.folder = ""
+                        page.reload()
+                    })
                 }
             }
         }
@@ -319,8 +340,11 @@ Item {
         property bool file: false
         property string chosen: ""
         property string problem: ""
+        // Asked, not answered yet (a PDF is read first): Add waits.
+        property bool busy: false
 
         function begin(folder) {
+            addForm.busy = false
             addForm.file = false
             addForm.chosen = ""
             addForm.problem = ""
@@ -334,19 +358,28 @@ Item {
         }
 
         function make() {
+            if (addForm.busy)
+                return
             const asked = { title: titleField.text, folder: folderField.text, categories: categoriesField.text, note: "" }
             if (addForm.file)
                 asked.file = addForm.chosen
             else
                 asked.address = addressField.text
-            const answer = JSON.parse(page.sioul.bookmarkAdd(JSON.stringify(asked)))
-            addForm.problem = answer.problem
-            if (answer.problem !== "")
-                return
-            addForm.close()
-            page.reload()
-            if (!addForm.file && captureNow.checked)
-                page.openView(answer.id, true)
+            const file = addForm.file
+            const now = captureNow.checked
+            addForm.busy = true
+            page.call("add", { asked: JSON.stringify(asked) }, text => {
+                addForm.busy = false
+                const answer = JSON.parse(text)
+                addForm.problem = answer.problem
+                if (answer.problem !== "")
+                    return
+                addForm.close()
+                page.reload(() => {
+                    if (!file && now)
+                        page.openView(answer.id, true)
+                })
+            })
         }
 
         parent: Overlay.overlay
@@ -450,7 +483,7 @@ Item {
                 Button {
                     objectName: "bookmarkAddSave"
                     text: page.sioul.text("ui-add")
-                    enabled: addForm.file ? addForm.chosen !== "" : addressField.text.trim() !== ""
+                    enabled: !addForm.busy && (addForm.file ? addForm.chosen !== "" : addressField.text.trim() !== "")
                     onClicked: addForm.make()
                 }
             }
@@ -473,11 +506,15 @@ Item {
         }
 
         function done() {
-            page.line = page.sioul.bookmarkFolder(folderAsk.action, folderAsk.action === "rename" ? folderAsk.from : folderName.text, folderName.text, false)
+            const action = folderAsk.action
+            const to = folderName.text
+            page.call("folder", { action: action, path: action === "rename" ? folderAsk.from : to, to: to, with: false }, problem => {
+                page.line = problem
+                if (problem === "" && action === "rename")
+                    page.folder = to
+                page.reload()
+            })
             folderAsk.close()
-            if (page.line === "" && folderAsk.action === "rename")
-                page.folder = folderName.text
-            page.reload()
         }
 
         parent: Overlay.overlay
@@ -522,8 +559,22 @@ Item {
         id: exportFolder
 
         onAccepted: {
-            const answer = JSON.parse(page.sioul.bookmarksExport(String(exportFolder.selectedFolder)))
-            page.line = answer.problem !== "" ? answer.problem : answer.line
+            page.call("export", { folder: String(exportFolder.selectedFolder) }, text => {
+                const answer = JSON.parse(text)
+                page.line = answer.problem !== "" ? answer.problem : answer.line
+            })
+        }
+    }
+
+    Connections {
+        target: page.sioul
+
+        function onBookmarksAnswered(ticket, answer) {
+            const then = page.waiting[ticket]
+            if (then === undefined)
+                return
+            delete page.waiting[ticket]
+            then(answer)
         }
     }
 }

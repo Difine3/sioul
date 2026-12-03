@@ -10,8 +10,9 @@
 // the agents' switch for a sign-in's capture). Stop works in every running
 // state and keeps the pages before. The pace is shortened for the test:
 // the order of the steps is what is checked, never their times. The words
-// are the stand-in's in English and in French, each checked shown. Run by
-// tools/qml-test.sh.
+// are the stand-in's in English and in French, each checked shown. Every
+// call goes through `bookmarksCall` and answers later by `bookmarksAnswered`,
+// as Rust answers from the bookmarks' own thread. Run by tools/qml-test.sh.
 
 import QtQuick
 import QtQuick.Controls.Basic
@@ -33,6 +34,10 @@ Item {
     QtObject {
         id: mock
 
+        // Rust's answer to a call, said later, as the bookmarks' thread says it.
+        signal bookmarksAnswered(int ticket, string answer)
+
+        property int tickets: 0
         property string language: "en"
         readonly property var words: ({
             "en": { "bookmarks-capture-page": "Capture this page", "bookmarks-capture-list": "Capture the whole list", "bookmarks-capture-into": "Kept in", "bookmarks-capture-running": "Page", "bookmarks-capture-challenge": "The site checks that a person is here. Do what the page asks; the capture goes on by itself.", "bookmarks-capture-limit": "pages kept. Go on, or stop here.", "bookmarks-capture-go-on": "Go on for 200 more", "bookmarks-capture-stop": "Stop", "bookmarks-capture-ended": "pages kept in", "bookmarks-read": "Read", "bookmarks-capture-signed": "Made with your sign-in to" },
@@ -59,6 +64,27 @@ Item {
             const a = JSON.parse(args)
             return a.n + " " + mock.text(key) + " " + a.title
         }
+        function bookmarksCall(action, args) {
+            const a = JSON.parse(args)
+            mock.tickets += 1
+            const ticket = mock.tickets
+            let answer = ""
+            if (action === "capture-start")
+                answer = mock.captureStart(a.bookmark, a.how, a.address)
+            else if (action === "capture-page")
+                answer = mock.capturePage(a.run, a.path, a.shown)
+            else if (action === "capture-go-on")
+                answer = mock.captureGoOn(a.run)
+            else if (action === "capture-end")
+                answer = mock.captureEnd(a.run, a.by)
+            else if (action === "capture-set")
+                answer = mock.captureSet(a.bookmark, a.id, a.what)
+            else if (action === "capture-drop")
+                mock.dropped = mock.dropped.concat([a.path])
+            Qt.callLater(() => mock.bookmarksAnswered(ticket, answer))
+            return ticket
+        }
+        property var dropped: []
         function captureHold() {
             return "/stand-in/captures"
         }
@@ -160,11 +186,12 @@ Item {
 
         function init() {
             bar.leave()
-            bar.phase = "rest"
+            bar.reset()
             bar.problem = ""
             bar.end = null
             mock.language = "en"
             mock.calls = []
+            mock.dropped = []
             mock.passed = false
             mock.limit = 200
             mock.signed = false
@@ -193,7 +220,7 @@ Item {
 
         function test_one_page() {
             find("captureOne").clicked()
-            compare(bar.phase, "running")
+            tryCompare(bar, "phase", "running")
             verify(shown("captureStop") && !shown("captureOne"))
             tryCompare(bar, "phase", "ended")
             compare(mock.calls, ["start page", "page 1"])
@@ -244,10 +271,24 @@ Item {
                 find("captureList").clicked()
                 tryCompare(bar, "phase", where)
                 find("captureStop").clicked()
-                compare(bar.phase, "ended", where)
+                tryCompare(bar, "phase", "ended", 5000, where)
                 verify(mock.calls[mock.calls.length - 1] === "end stop", where + ": " + mock.calls)
                 verify(!shown("captureStop") && shown("captureOne"), where)
             }
+        }
+
+        // A save that ends after Stop is not left in the held folder (review S5).
+        function test_a_save_after_stop_is_dropped() {
+            mock.walled = 99
+            find("captureList").clicked()
+            tryCompare(bar, "phase", "running")
+            tryVerify(() => bar.saving !== "", 5000)
+            const late = bar.saving
+            saveTimer.stop()
+            find("captureStop").clicked()
+            bar.saveDone(late, true)
+            tryVerify(() => mock.dropped.indexOf(late) >= 0, 5000)
+            tryCompare(bar, "phase", "ended")
         }
 
         // A capture made in a site's sign-in: the switch, closed, and opened by one press.

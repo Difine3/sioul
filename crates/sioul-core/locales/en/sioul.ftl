@@ -12093,6 +12093,7 @@ bookmarks-capture-list = Capture the whole list
 bookmarks-capture-into = Kept in “{ $title }”.
 bookmarks-capture-running = Page { $n }. Sioul follows the list at a calm pace.
 bookmarks-capture-challenge = The site checks that a person is here. Do what the page asks; the capture goes on by itself.
+bookmarks-capture-elsewhere = The view left the list's site. Go back to it, or press Stop; the capture goes on by itself once the list's page shows again.
 bookmarks-capture-limit = { $n } pages kept. Go on, or stop here.
 bookmarks-capture-go-on = Go on for 200 more
 bookmarks-capture-stop = Stop

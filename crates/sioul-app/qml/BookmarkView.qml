@@ -42,8 +42,7 @@ Item {
         captureBar.leave()
         holder.bookmark = mark
         holder.captureAtLoad = captureNow === true
-        captureBar.phase = "rest"
-        captureBar.problem = ""
+        captureBar.reset()
         view.url = mark.address
     }
 
@@ -120,8 +119,12 @@ Item {
                     captureBar.loaded(false)
                 }
             }
-            // A page that opens another window: shown here, in the same view.
-            onNewWindowRequested: request => view.url = request.requestedUrl
+            // A page that opens another window: shown here, in the same view; never
+            // while a capture runs, which keeps the list's page (review of the bookmarks, S1).
+            onNewWindowRequested: request => {
+                if (!captureBar.busy)
+                    view.url = request.requestedUrl
+            }
         }
     }
 
