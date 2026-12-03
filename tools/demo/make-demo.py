@@ -4,7 +4,7 @@
 """A demo profile for Sioul: an invented, calm and lived-in life, in English
 or in French, for trying Sioul and for the documentation's screenshots.
 
-    make-demo.py --into DIR [--now 2026-10-05T14:00+02:00] [--language en|fr] [--no-hours] [--notes-at PATH] [--spam] [--calls]
+    make-demo.py --into DIR [--now 2026-10-05T14:00+02:00] [--language en|fr] [--no-hours] [--notes-at PATH] [--no-spam] [--calls]
 
 Writes DIR/config, DIR/data, DIR/state and DIR/cache (the four XDG folders:
 run Sioul with XDG_CONFIG_HOME=DIR/config, XDG_DATA_HOME=DIR/data,
@@ -25,9 +25,10 @@ tasks, notes and money), with Sioul in French.
 --no-hours leaves the working hours out, so the Porch asks for them.
 --notes-at says where Sioul will find DIR/notes when it runs in a sandbox that
 mounts it elsewhere (tools/demo/screenshots.sh mounts it at /home/demo/Notes).
---spam (or SIOUL_DEMO_SPAM=1 in the environment) adds Sioul's own spam filter:
-a table made by hand, two strangers' messages it flags and one it moved into
-the Junk folder, waiting in the Porch's review queue (docs/spam-filter.md).
+Sioul's own spam filter is on, as in use: a table made by hand, two
+strangers' messages it flags and one it moved into the Junk folder, waiting in
+the Porch's review queue (docs/spam-filter.md). --no-spam (or SIOUL_DEMO_SPAM=0
+in the environment) leaves it out.
 --leave-spam (or SIOUL_DEMO_LEAVE_SPAM=1) adds two letters from proven senders
 offering one click, in the Junk folder, that you said are spam, with the label
 log that says it: Mail's ⚙ offers to leave their lists (docs/client.md, "Unsubscribing").
@@ -3579,8 +3580,9 @@ def main():
     parser.add_argument("--notes-at", help="where Sioul finds DIR/notes when it runs (default: DIR/notes)")
     parser.add_argument("--bulk", type=int, default=int(os.environ.get("SIOUL_DEMO_BULK") or 0),
                         help="that many invented messages more, over 20 folders of the two addresses: the mailbox measured on a large profile")
-    parser.add_argument("--spam", action="store_true", default=bool(os.environ.get("SIOUL_DEMO_SPAM")),
-                        help="Sioul's own spam filter: a table made by hand, strangers' messages in its review queue (SIOUL_DEMO_SPAM=1 too)")
+    # On by default (decision 51 of 26 November 2026): the demo shows Sioul as it is used, its filter at work.
+    parser.add_argument("--spam", action=argparse.BooleanOptionalAction, default=os.environ.get("SIOUL_DEMO_SPAM", "1") != "0",
+                        help="Sioul's own spam filter: a table made by hand, strangers' messages in its review queue; on unless --no-spam (or SIOUL_DEMO_SPAM=0)")
     parser.add_argument("--calls", action="store_true", default=bool(os.environ.get("SIOUL_DEMO_CALLS")),
                         help="the calls a phone of yours screened, as the sharing brings them: the Porch lists those it declined (SIOUL_DEMO_CALLS=1 too)")
     parser.add_argument("--phone-messages", action="store_true", default=bool(os.environ.get("SIOUL_DEMO_PHONE_MESSAGES")),
