@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-//! Sioul's spam filter, learned on the desktop from your own mail.
+//! Sioul's spam filter, learned on each of your devices from your own mail.
 //!
-//! Nothing here runs on the phone: sioul-cli and sioul-app depend on this crate
-//! on desktops only. Nothing here shows a message to an AI agent: the numbers
+//! Every device trains its own, phones and tablets included: sioul-cli and
+//! sioul-app depend on this crate on every system, and on Android the
+//! background service trains by itself (sioul-app's `spam::background_step`).
+//! Nothing here shows a message to an AI agent: the numbers
 //! it gives are aggregates; `sioul spam why` is for you, in your terminal.
 //!
 //! What every device runs (the tokenizer, the header features, the reduced
