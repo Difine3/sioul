@@ -23,12 +23,16 @@ Une lettre des impôts, la tâche qu’elle demande, le rendez-vous, le document
 
 ## À l’envers {#the-other-way-round}
 
+<div class="sioul-wide-table" markdown>
+
 | La plupart des logiciels | Sioul |
 |---|---|
 | Vos obligations remplissent la journée ; vos besoins se logent où ils peuvent. | Vos besoins dessinent la journée ; le travail s’ajuste autour d’eux. |
 | Chaque application décide quand elle peut vous interrompre. | Vous décidez de ce qui peut vous joindre, et quand ; le reste attend son moment. |
 | Chaque type de chose a son programme, et c’est à vous de garder les liens. | Chaque pièce est reliée aux autres, et c’est Sioul qui garde les liens. |
 | Une date manquée devient du travail en retard. | Le plan repart d’aujourd’hui. Rien ne devient une dette. |
+
+</div>
 
 **Ce ne sont pas quatre choix d’interface. Ce sont les quatre règles dont découle tout le reste de Sioul.** Les courriels, les appels, l’agenda, les tâches, la santé, les budgets et le téléphone ne sont pas des modules posés côte à côte : ce sont les quatre mêmes règles, appliquées chaque fois à un type de choses. Ils vont ensemble parce que chacun réclame la même attention, limitée : la vôtre.
 

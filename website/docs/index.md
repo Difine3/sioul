@@ -23,12 +23,16 @@ A letter from the tax office, the task it asks for, the appointment, the documen
 
 ## The other way round
 
+<div class="sioul-wide-table" markdown>
+
 | Most software | Sioul |
 |---|---|
 | Your obligations fill the day; your needs fit around them. | Your needs shape the day; the work fits around them. |
 | Every app decides when it may interrupt you. | You decide what may reach you, and when; the rest waits for its time. |
 | Each kind of thing has its own program, and you keep the links. | Each piece is tied to the others, and Sioul keeps the links. |
 | A missed date becomes overdue work. | The plan starts again from today. Nothing becomes a debt. |
+
+</div>
 
 **These are not four interface choices. They are the four rules from which the rest of Sioul follows.** Mail, calls, the agenda, tasks, health, budgets and the phone are not separate modules side by side: they are the same four rules, each time applied to one kind of thing. They belong together because each one makes demands on the same limited attention: yours.
 

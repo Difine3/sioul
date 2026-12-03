@@ -211,6 +211,12 @@
   background-color: var(--sioul-warm);
 }
 
+/* The homepage's table of the four rules, in the page's own size, not the
+   smaller one of reference tables (decision 50 of 26 November 2026). */
+.md-typeset .sioul-wide-table table:not([class]) {
+  font-size: inherit;
+}
+
 /* Paths in the first column of a table stay on one line. */
 .md-typeset td:first-child code {
   white-space: nowrap;
