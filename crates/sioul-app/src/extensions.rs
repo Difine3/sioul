@@ -1755,6 +1755,18 @@ fn forget_leaving(now: i64) {
     }
 }
 
+/// The collection of `account` already named `name` (its display name,
+/// trimmed, in any case) among `found`: what a "new" choice takes rather
+/// than making a second one of the same name. A choice made again, because
+/// the page had not shown the first yet or went back to its top meanwhile,
+/// made a second address book with the set's name on 3 December 2026; the
+/// book, calendar or list of that name, there already, is the one the choice
+/// asked for.
+fn same_named(found: impl IntoIterator<Item = sioul_core::vdir::Collection>, account: &str, name: &str) -> Option<sioul_core::vdir::Collection> {
+    let name = name.trim();
+    found.into_iter().find(|c| c.account == account && !name.is_empty() && c.name.trim().to_lowercase() == name.to_lowercase())
+}
+
 /// The calendar an agenda's lessons go into, chosen on the page. `choice`
 /// is `new:<account>`, a new calendar there named after the pupil (made as
 /// Agenda ⚙'s New agenda makes one, on its server by the next sync), or
@@ -1765,7 +1777,9 @@ fn forget_leaving(now: i64) {
 pub(crate) fn choose_calendar(qt: &QtThread, shared: &std::sync::Arc<crate::backend::Shared>, id: &str, agenda: &str, choice: &str) {
     let Some(installed) = state::load(&state::path()).get(id).cloned() else { return };
     let Some(brought) = installed.agendas.iter().find(|a| a.id == agenda).cloned() else { return };
-    let place = if let Some(account) = choice.strip_prefix("new:") {
+    let place = if let Some(made) = choice.strip_prefix("new:").and_then(|account| same_named(sioul_core::vdir::collections(sioul_core::vdir::Kind::Calendars).into_iter().filter(|c| c.holds("VEVENT") && door::writable(c)), account, &brought.name)) {
+        format!("{}/{}", made.account, made.id)
+    } else if let Some(account) = choice.strip_prefix("new:") {
         match crate::servers::make(qt, shared, &json!({ "account": account, "name": brought.name }).to_string()) {
             Ok(place) => place,
             Err(why) => {
@@ -1850,7 +1864,9 @@ pub(crate) fn choose_busy(qt: &QtThread, id: &str, agenda: &str, counts: bool) {
 pub(crate) fn choose_book(qt: &QtThread, shared: &std::sync::Arc<crate::backend::Shared>, id: &str, set: &str, choice: &str) {
     let Some(installed) = state::load(&state::path()).get(id).cloned() else { return };
     let Some(brought) = installed.contacts.iter().find(|s| s.id == set).cloned() else { return };
-    let place = if let Some(account) = choice.strip_prefix("new:") {
+    let place = if let Some(made) = choice.strip_prefix("new:").and_then(|account| same_named(sioul_core::vdir::collections(sioul_core::vdir::Kind::Contacts).into_iter().filter(cards::writable), account, &brought.name)) {
+        format!("{}/{}", made.account, made.id)
+    } else if let Some(account) = choice.strip_prefix("new:") {
         match sioul_core::addressbooks::make(&load_config(), account, &brought.name, tr()) {
             Ok(made) => {
                 crate::pim::nudge(shared, &made.account);
@@ -1908,6 +1924,11 @@ pub(crate) fn choose_list(qt: &QtThread, shared: &std::sync::Arc<crate::backend:
     let Some(brought) = installed.tasks.iter().find(|s| s.id == set).cloned() else { return };
     let place = if choice.is_empty() {
         String::new()
+    } else if let Some(made) = choice.strip_prefix("new:").and_then(|account| {
+        let config = load_config();
+        same_named(sioul_core::tasks::lists().into_iter().filter(|l| listed_tasks::writable(l, &config)), account, &brought.name)
+    }) {
+        format!("{}/{}", made.account, made.id)
     } else if let Some(account) = choice.strip_prefix("new:") {
         match crate::servers::make(qt, shared, &json!({ "account": account, "name": brought.name, "events": false, "tasks": true }).to_string()) {
             Ok(place) => place,
@@ -2845,6 +2866,21 @@ pub unsafe extern "C" fn sioul_sign_in_returned(json: *const std::ffi::c_char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A "new" choice made again takes the collection of that name on that
+    /// account rather than making a second one (two address books of one
+    /// name, 3 December 2026): its display name, trimmed, in any case; never
+    /// one of another account, nor a name only alike; nothing for no name.
+    #[test]
+    fn a_new_choice_made_again_takes_the_one_of_that_name() {
+        use sioul_core::vdir::{Collection, Kind};
+        let book = |account: &str, id: &str, name: &str| Collection { kind: Kind::Contacts, account: account.into(), id: id.into(), dir: std::path::PathBuf::from(id), name: name.into(), color: None, read_only: false, components: Vec::new() };
+        let found = || vec![book("cloud", "clients", "Clients"), book("cloud", "les-personnes", "Les personnes de vos fils de discussion "), book("other", "people", "People in your threads")];
+        assert_eq!(same_named(found(), "cloud", "les personnes de vos fils de discussion").map(|c| c.id), Some("les-personnes".to_string()));
+        assert_eq!(same_named(found(), "other", "Les personnes de vos fils de discussion"), None, "another account's: a new one made");
+        assert_eq!(same_named(found(), "cloud", "Les personnes"), None, "a name only alike: a new one made");
+        assert_eq!(same_named(found(), "cloud", "  "), None);
+    }
     use sioul_core::extensions::reply::refresh_reply;
     use std::cell::RefCell;
 
