@@ -132,6 +132,15 @@ SioulMenu {
         checked: menu.site !== null && menu.site.screen === true
         onTriggered: menu.set("screen", String(checked))
     }
+    // Whether the page may read the clipboard (and copy into it: Qt asks one
+    // permission for both): on unless you say otherwise, for every site.
+    MenuItem {
+        objectName: "siteClipboard"
+        text: menu.sioul.text("site-clipboard")
+        checkable: true
+        checked: menu.site !== null && menu.site.clipboard !== false
+        onTriggered: menu.set("clipboard", String(checked))
+    }
     // Which camera, microphone and speaker calls use: the same for every site.
     MenuItem {
         visible: menu.calls

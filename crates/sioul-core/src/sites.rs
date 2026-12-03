@@ -55,6 +55,9 @@ pub struct Site {
     pub microphone: bool,
     pub camera: bool,
     pub screen: bool,
+    /// The page may read the clipboard (and copy into it: one permission):
+    /// yes unless you said otherwise (⋮).
+    pub clipboard: bool,
     /// The domains whose mail announces it.
     pub announced_by: Vec<String>,
     /// What it is for: as you said, else as its category goes (`usual_area`).
@@ -110,6 +113,7 @@ impl Site {
             microphone: account.microphone.unwrap_or(calls),
             camera: account.camera.unwrap_or(calls),
             screen: account.screen.unwrap_or(calls),
+            clipboard: account.clipboard.unwrap_or(true),
             realtime: account.realtime,
             muted: account.muted,
             personal: area.admin || area.leisure,
@@ -288,10 +292,12 @@ mod tests {
         assert_eq!(usual_area("social"), Area::LEISURE);
         assert_eq!(usual_area("mailbox"), Area::ADMIN);
         assert_eq!(usual_area("video"), Area::PERSONAL);
-        let config: Config = toml::from_str("[[account]]\nid = \"chat\"\nkind = \"portal\"\nurl = \"https://chat.example.org\"\nsite = \"chat\"\ncamera = false\n\n[[account]]\nid = \"bank\"\nkind = \"portal\"\nurl = \"https://bank.example.org\"\nsite = \"bank\"\n").unwrap();
+        let config: Config = toml::from_str("[[account]]\nid = \"chat\"\nkind = \"portal\"\nurl = \"https://chat.example.org\"\nsite = \"chat\"\ncamera = false\n\n[[account]]\nid = \"bank\"\nkind = \"portal\"\nurl = \"https://bank.example.org\"\nsite = \"bank\"\nclipboard = false\n").unwrap();
         let all = sites(&config);
         assert_eq!((all[0].microphone, all[0].camera, all[0].screen), (true, false, true), "a chat has them, the camera said no");
         assert_eq!((all[1].microphone, all[1].camera, all[1].screen), (false, false, false), "a bank has none");
+        // The clipboard (decision 40): on unless said, off where said, whatever the type.
+        assert!(all[0].clipboard && !all[1].clipboard);
     }
 
     #[test]

@@ -909,7 +909,8 @@ Item {
                                 // Notifications always (Sioul keeps them); the microphone, the camera
                                 // and the screen as the site's switches say (⋮); never where you are,
                                 // nor the fonts of this computer (they tell it apart) or the pointer.
-                                // The clipboard: Qt asks the same for a page's "Copy" as for reading.
+                                // The clipboard as its switch says (on unless said): Qt asks the same
+                                // for a page's "Copy" as for reading (decision 40).
                                 onPermissionRequested: permission => {
                                     const type = permission.permissionType
                                     const kinds = WebEnginePermission.PermissionType
@@ -918,6 +919,7 @@ Item {
                                         : type === kinds.MediaVideoCapture ? (site.camera ? "" : "camera")
                                         : type === kinds.MediaAudioVideoCapture ? (!site.microphone ? "microphone" : !site.camera ? "camera" : "")
                                         : (type === kinds.DesktopVideoCapture || type === kinds.DesktopAudioVideoCapture) ? (site.screen ? "" : "screen")
+                                        : type === kinds.ClipboardReadWrite ? (site.clipboard !== false ? "" : "clipboard")
                                         : ""
                                     const allowed = [kinds.Notifications, kinds.ClipboardReadWrite, kinds.MediaAudioCapture, kinds.MediaVideoCapture,
                                                      kinds.MediaAudioVideoCapture, kinds.DesktopVideoCapture, kinds.DesktopAudioVideoCapture]

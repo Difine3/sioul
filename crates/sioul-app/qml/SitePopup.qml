@@ -120,11 +120,12 @@ SioulWindow {
         onDesktopMediaRequested: request => popup.screenAsked(request)
         onPermissionRequested: permission => {
             // A call's window: as the site that opened it allows; notifications
-            // and the clipboard (a page's "Copy" asks it) as its page; nothing else.
+            // as its page; the clipboard (a page's "Copy" asks it) as the site's switch says; nothing else.
             const site = popup.site
             const kinds = WebEnginePermission.PermissionType
             const type = permission.permissionType
-            const allowed = type === kinds.Notifications || type === kinds.ClipboardReadWrite ? true
+            const allowed = type === kinds.Notifications ? true
+                : type === kinds.ClipboardReadWrite ? site === null || site.clipboard !== false
                 : type === kinds.MediaAudioCapture ? site !== null && site.microphone
                 : type === kinds.MediaVideoCapture ? site !== null && site.camera
                 : type === kinds.MediaAudioVideoCapture ? site !== null && site.microphone && site.camera

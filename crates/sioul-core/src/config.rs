@@ -1764,6 +1764,11 @@ pub struct Account {
     pub camera: Option<bool>,
     #[serde(default)]
     pub screen: Option<bool>,
+    /// For portals: the page may read the clipboard (Qt gives a page's "Copy"
+    /// and reading by one permission); unsaid, yes, as before (decision 40 of
+    /// 26 November 2026: a switch per site). An older Sioul passes over it.
+    #[serde(default)]
+    pub clipboard: Option<bool>,
     /// For portals: your own categories, any words ("Banque", "Santé"): the list filters by them.
     #[serde(default)]
     pub categories: Vec<String>,
@@ -1866,6 +1871,7 @@ impl Account {
             microphone: None,
             camera: None,
             screen: None,
+            clipboard: None,
             categories: Vec::new(),
             announced_by: Vec::new(),
             area: None,
