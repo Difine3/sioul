@@ -1154,8 +1154,8 @@ pub(crate) fn create_fresh(kind: Kind, account: &str, name: &str, color: Option<
     crate::config::stand_ins_only();
     let base = folder_id(&crate::config::slug(name));
     for id in std::iter::once(base.clone()).chain((2..100).map(|n| format!("{base}-{n}"))) {
-        let _ = std::fs::remove_dir_all(kind.root().join(account).join(&id));
-        let _ = std::fs::remove_file(state_path(account, kind, &id));
+        let _ = crate::files::remove_dir_all(kind.root().join(account).join(&id));
+        let _ = crate::files::remove_file(state_path(account, kind, &id));
     }
     create(kind, account, name, color, components)
 }

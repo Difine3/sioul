@@ -4,7 +4,7 @@
 //! A country's national public holidays, for the days a deadline counts
 //! (the books' due days: decision 34 of 26 November 2026, "Monday to Friday
 //! plus your country's national holidays"). National only: a regional day
-//! (Alsace-Moselle's Good Friday and 26 December) or a day off of your own
+//! (Good Friday and 26 December, kept in three départements alone) or a day off of your own
 //! never moves a national deadline. Countries without a list here: none,
 //! so that a day said comes at worst a day before the law's, never after.
 //!
@@ -89,8 +89,8 @@ mod tests {
         }
         assert!(is_national("FR", date(2027, 5, 6)), "Ascension 2027");
         assert!(is_national("FR", date(2027, 5, 17)), "Whit Monday 2027");
-        assert!(!is_national("FR", date(2026, 4, 3)), "Good Friday: Alsace-Moselle's alone");
-        assert!(!is_national("FR", date(2026, 12, 26)), "26 December: Alsace-Moselle's alone");
+        assert!(!is_national("FR", date(2026, 4, 3)), "Good Friday: regional alone");
+        assert!(!is_national("FR", date(2026, 12, 26)), "26 December: regional alone");
         assert!(national("XX", 2026).is_empty());
     }
 }
