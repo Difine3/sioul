@@ -12,7 +12,10 @@
 //!   (killed, the computer stopped), and is said so.
 //! - `<id>.stop`, made by `spam_job` with `stop` (or `sioul spam job <id>
 //!   --stop`), stops it at its next step; what was downloaded stays.
-//! - What it printed goes to `<id>.log` (its errors; never a message).
+//! - Its errors go to `<id>.log` (never a message), which its own process
+//!   writes through the store's door: sealed in a sealed profile, as the job's
+//!   file is (review of 4 December 2026, M8). A process ends without a word only
+//!   when it is killed; a panic writes its words there first.
 //! - The folder and its files are yours alone (0700, 0600); a job's files go
 //!   a week after it ended. A training's result names its worst errors by
 //!   their senders and subjects, masked: kept no longer than that.
@@ -180,6 +183,30 @@ fn held(id: &str) -> bool {
     }
 }
 
+/// A line added to the job's log, through the store's door (sealed in a
+/// sealed profile): the log read, the line added, written whole. Best effort:
+/// the job's file says its end in any case.
+pub(crate) fn log(id: &str, line: &str) {
+    if !valid(id) || private_folder().is_err() {
+        return;
+    }
+    let path = file(id, "log");
+    let mut text = crate::files::read_to_string(&path).unwrap_or_default();
+    text.push_str(line.trim_end());
+    text.push('\n');
+    let _ = crate::files::write_whole(&path, &file(id, "log.new"), text);
+}
+
+/// In the job's own process: a panic's words go to its log before the
+/// process ends (its error output goes nowhere, `spawn`).
+pub(crate) fn log_panics(id: &str) {
+    let (logged, before) = (id.to_string(), std::panic::take_hook());
+    std::panic::set_hook(Box::new(move |info| {
+        log(&logged, &info.to_string());
+        before(info);
+    }));
+}
+
 /// The last lines its process printed, on one line each (an error's words).
 fn log_tail(id: &str) -> String {
     let text = crate::files::read_to_string(file(id, "log")).unwrap_or_default();
@@ -227,7 +254,7 @@ pub(crate) fn running(kind: &str) -> Option<Job> {
 fn prune() {
     let before = now() - KEPT_DAYS * 86_400;
     for job in list().into_iter().filter(|j| j.state.ended() && j.ended.unwrap_or(j.updated) < before) {
-        for extension in ["json", "lock", "log", "stop", "json.new"] {
+        for extension in ["json", "lock", "log", "stop", "json.new", "log.new"] {
             let _ = crate::files::remove_file(file(&job.id, extension));
         }
     }
@@ -292,9 +319,9 @@ pub(crate) fn spawn(s: &Session, job: Job) -> Result<Job, String> {
         let program = std::env::current_exe().map_err(|e| e.to_string())?;
         let mut command = std::process::Command::new(program);
         command.arg("--config").arg(&s.config_path).arg("--language").arg(s.tr.language()).args(["spam", job.kind.as_str(), "--job", job.id.as_str()]).args(&job.args);
-        // The child's error output goes to this file itself: one of the system's (a log stays in clear by rule, `files::stays_plain`).
-        let log = private_file(&file(&job.id, "log"), true)?.into_plain().map_err(|_| "the job's log is not a file of the system".to_string())?;
-        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(log);
+        // Its errors go to its log through the store's door, written by its own process (`log`, `log_panics`):
+        // a file the system writes by itself would be in clear beside a sealed store.
+        command.stdin(std::process::Stdio::null()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null());
         detach(&mut command);
         command.spawn().map_err(|e| e.to_string())
     })();
@@ -400,7 +427,10 @@ impl Running {
         (self.job.ended, self.job.updated) = (Some(ended), ended);
         match outcome {
             Ok((lines, data)) => (self.job.state, self.job.lines, self.job.result) = (State::Done, lines, Some(data)),
-            Err(e) => (self.job.state, self.job.error) = (if self.cancel.cancelled() { State::Stopped } else { State::Failed }, Some(e)),
+            Err(e) => {
+                log(&self.job.id, &e);
+                (self.job.state, self.job.error) = (if self.cancel.cancelled() { State::Stopped } else { State::Failed }, Some(e));
+            }
         }
         self.job.stop_asked |= self.cancel.cancelled();
         // The watcher of the stop file ends with it.

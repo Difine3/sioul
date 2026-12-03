@@ -180,10 +180,6 @@ pub fn stays_plain(root: Root, rest: &Path) -> bool {
     if first == "sealed" || first.starts_with("sealed-") || last.ends_with(".lock") || last.ends_with(".pid") || last.ends_with(".sock") || parts.iter().any(|p| p.is_empty()) {
         return true;
     }
-    // A job's error output, which its own process writes by the file itself (`sioul spam … --job`).
-    if root == Root::State && parts.starts_with(&["spam", "jobs"]) && last.ends_with(".log") {
-        return true;
-    }
     match root {
         Root::Config => matches!(first, "store.toml"),
         Root::Data => matches!(first, "clamav" | "QtWebEngine" | "qtwebengine" | "memos-recording"),

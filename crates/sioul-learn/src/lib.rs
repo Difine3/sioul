@@ -301,6 +301,22 @@ pub(crate) fn io_error(path: &std::path::Path, e: impl std::fmt::Display) -> Lea
     LearnError::Io(format!("{}: {e}", path.display()))
 }
 
+/// fastText's model written to `dirs.language()` through the store's door,
+/// whole or not at all. fastText writes by a path of the system's, so it
+/// writes into the cache's learning folder first (in clear by rule, as the
+/// tokenized corpus it learned from: `files::stays_plain`), and its bytes
+/// then go where they belong: sealed in a sealed profile, where the data
+/// folder has no folder in clear to write beside (review of 4 December 2026, M8).
+pub(crate) fn save_language(model: &fasttext::FastText, dirs: &Dirs) -> Result<(), LearnError> {
+    crate::files::create_dir_all(&dirs.cache).map_err(|e| io_error(&dirs.cache, e))?;
+    let plain = dirs.cache.join(format!("language-{}.bin", std::process::id()));
+    let saved = model.save_model(&plain).map_err(|e| io_error(&plain, e)).and_then(|()| crate::files::read(&plain).map_err(|e| io_error(&plain, e)));
+    let _ = crate::files::remove_file(&plain);
+    let target = dirs.language();
+    crate::files::create_dir_all(&dirs.data).map_err(|e| io_error(&dirs.data, e))?;
+    crate::files::write_whole(&target, &target.with_extension("bin.new"), saved?).map_err(|e| io_error(&target, e))
+}
+
 /// A small, seeded random number generator (splitmix64): the same seed gives
 /// the same visit order, so the same model.
 #[doc(hidden)]

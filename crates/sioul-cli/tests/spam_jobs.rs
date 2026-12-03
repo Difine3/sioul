@@ -47,7 +47,14 @@ fn sioul(root: &Path) -> Command {
     for (variable, folder) in FOLDERS {
         command.env(variable, root.join(folder));
     }
+    command.env_remove("SIOUL_TEST_STORE_KEY");
     command
+}
+
+/// The profile's four folders in a home, as the program finds them.
+#[cfg(unix)]
+fn profile(root: &Path) -> sioul_core::sealed::Folders {
+    sioul_core::sealed::Folders { config: root.join("config/sioul"), data: root.join("data/sioul"), state: root.join("state/sioul"), cache: root.join("cache/sioul") }
 }
 
 /// `sioul mcp`, served line by line.
@@ -60,7 +67,19 @@ struct Served {
 
 impl Served {
     fn start(root: &Path) -> Served {
-        let mut child = sioul(root).arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+        Served::spawn(sioul(root))
+    }
+
+    /// The server of a sealed home: the store's fixed test key, no session bus (no keyring reached).
+    #[cfg(unix)]
+    fn start_sealed(root: &Path) -> Served {
+        let mut command = sioul(root);
+        command.env("SIOUL_TEST_STORE_KEY", "1").env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}", root.join("no-bus").display())).env_remove("XDG_RUNTIME_DIR");
+        Served::spawn(command)
+    }
+
+    fn spawn(mut command: Command) -> Served {
+        let mut child = command.arg("mcp").stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
         let stdin = child.stdin.take().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         Served { child, stdin, stdout, id: 0 }
@@ -147,5 +166,84 @@ fn jobs_run_apart_and_say_their_end() {
     assert_eq!(ids.len(), 2, "{listed}");
     assert!(ids.contains(&id.as_str()) && ids.contains(&fetch_id.as_str()), "{listed}");
     drop(served);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A sealed profile (review of 4 December 2026, M8): the training reads its
+/// corpus and writes its model and table through the store's door, nothing
+/// of it in clear; a job's log and file are sealed too, and a job's error
+/// still reaches `spam_job`.
+#[cfg(unix)]
+#[test]
+fn jobs_in_a_sealed_profile_write_through_the_door() {
+    use sioul_core::sealed::{LogicalPath, Options, RootKey, Store};
+    let root = std::env::temp_dir().join(format!("sioul-spam-jobs-sealed-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for (_, folder) in FOLDERS {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    let config = root.join("config/sioul/config.toml");
+    std::fs::create_dir_all(config.parent().unwrap()).unwrap();
+    let maildir = root.join("mail/home");
+    for sub in ["cur", "new", "tmp"] {
+        std::fs::create_dir_all(maildir.join(sub)).unwrap();
+    }
+    std::fs::write(&config, format!("language = \"en\"\n\n[[account]]\nid = \"home\"\nkind = \"imap\"\naddress = \"owner@example.org\"\nmaildir = \"{}\"\n", maildir.display())).unwrap();
+    // The store made, the configuration moved into it, the corpus written through the door.
+    let store = std::sync::Arc::new(Store::create(&profile(&root), &RootKey::test(), Options::default()).unwrap());
+    store.write(&LogicalPath::new("config/config.toml").unwrap(), &std::fs::read(&config).unwrap(), Default::default()).unwrap();
+    std::fs::remove_file(&config).unwrap();
+    {
+        let _mounted = sioul_core::sealed::files::mount(store.clone());
+        let dirs = sioul_learn::Dirs { data: root.join("data/sioul/spam"), state: root.join("state/sioul/spam"), cache: root.join("cache/sioul/spam") };
+        let mail = sioul_learn::synthetic::mailbox(9, 300, 200);
+        let records: Vec<_> = mail.iter().enumerate().map(|(i, m)| sioul_learn::synthetic::record_of(m, 1, i as u32 + 1)).collect();
+        sioul_learn::corpus::store(&dirs, &records).unwrap();
+    }
+    drop(store);
+    assert!(!root.join("data/sioul/spam").exists(), "the corpus is sealed");
+
+    let mut served = Served::start_sealed(&root);
+    served.ask("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "jobs", "version": "1" } }));
+    // A training that replaces the table: the model and the table written, sealed.
+    let started = served.call("spam_train", json!({ "no_fetch": true, "replace": true, "dim": 8, "epochs": 2, "bucket": 2000, "threads": 2, "errors": 3 }));
+    assert_eq!(started["isError"], false, "{started}");
+    let id = started["structuredContent"]["id"].as_str().unwrap().to_string();
+    let job = served.until_ended(&id);
+    assert_eq!(job["structuredContent"]["state"], "done", "{job}");
+    assert_eq!(job["structuredContent"]["result"]["summary"]["replaced"], true, "{job}");
+    // A download with nothing to fetch: failed, its error said and logged.
+    let fetch = served.call("spam_fetch", json!({}));
+    let fetch_id = fetch["structuredContent"]["id"].as_str().unwrap().to_string();
+    let ended = served.until_ended(&fetch_id);
+    assert_eq!(ended["structuredContent"]["state"], "failed", "{ended}");
+    assert!(ended["structuredContent"]["error"].as_str().unwrap().contains("Nothing to fetch"), "{ended}");
+    drop(served);
+
+    // Nothing of the training or the jobs in clear: only the jobs' lock files, empty, by rule.
+    let mut plain = Vec::new();
+    for top in ["data/sioul", "state/sioul", "config/sioul"] {
+        let mut stack = vec![root.join(top)];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).into_iter().flatten().filter_map(Result::ok) {
+                let path = entry.path();
+                let name = path.file_name().unwrap().to_string_lossy().to_string();
+                if path.components().any(|c| c.as_os_str() == "sealed") || name == "store.toml" || name.ends_with(".lock") || name.ends_with(".pid") {
+                    continue;
+                }
+                if path.is_dir() { stack.push(path) } else { plain.push(path) }
+            }
+        }
+    }
+    assert!(plain.is_empty(), "files in clear beside the store: {plain:?}");
+    let store = Store::open(&profile(&root), &RootKey::test(), Options::default()).unwrap();
+    let sealed = |p: &str| store.read(&LogicalPath::new(p).unwrap()).unwrap().map(|o| o.bytes);
+    assert!(sealed("data/spam/language.bin").is_some_and(|b| b.len() > 100), "the model, sealed");
+    assert!(sealed("data/spam/table.bin").is_some_and(|b| !b.is_empty()), "the table, sealed");
+    assert!(sealed(&format!("state/spam/jobs/{id}.json")).is_some(), "the job's file, sealed");
+    let log = sealed(&format!("state/spam/jobs/{fetch_id}.log")).map(|b| String::from_utf8_lossy(&b).to_string()).unwrap_or_default();
+    assert!(log.contains("Nothing to fetch"), "the job's log, sealed: {log:?}");
+    assert!(!root.join("cache/sioul/spam").read_dir().is_ok_and(|mut d| d.any(|e| e.is_ok_and(|e| e.file_name().to_string_lossy().starts_with("language-")))), "no model left in the cache");
+    drop(store);
     let _ = std::fs::remove_dir_all(&root);
 }

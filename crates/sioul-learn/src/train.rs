@@ -716,9 +716,7 @@ pub fn train_with(dirs: &Dirs, trusted: &BTreeMap<String, Vec<String>>, options:
         // Written whole or not at all; the table it replaces is kept as table.prev.bin.
         written.write(&dirs.table()).map_err(|e| io_error(&dirs.table(), e))?;
         table_bytes = crate::files::metadata(dirs.table()).map_or(table_bytes, |m| m.len());
-        let fresh = dirs.language().with_extension("bin.new");
-        language.save_model(&fresh).map_err(|e| io_error(&fresh, e))?;
-        crate::files::rename(&fresh, dirs.language()).map_err(|e| io_error(&dirs.language(), e))?;
+        crate::save_language(&language, dirs)?;
         step("");
         Some(refit)
     } else {

@@ -335,7 +335,9 @@ pub(crate) fn say(report: Report, json: bool) -> Result<(), String> {
 pub(crate) fn long(s: &Session, json: bool, job: Option<&str>, work: impl FnOnce(&mut dyn FnMut(&Progress), &Cancel) -> Result<Report, String>) -> Result<(), String> {
     match job {
         Some(id) => {
-            let mut running = jobs::Running::open(id)?;
+            // Its error output goes nowhere (a job's log is written through the store's door): a job that cannot start says why there.
+            jobs::log_panics(id);
+            let mut running = jobs::Running::open(id).inspect_err(|e| jobs::log(id, e))?;
             let cancel = running.cancel();
             let outcome = {
                 let mut see = |p: &Progress| running.see(s, p);
