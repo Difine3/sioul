@@ -45,6 +45,7 @@
 /// Every file call goes through the sealed store's door through paths (docs/store.md, "Paths").
 pub(crate) use sioul_core::sealed::files;
 mod accounts;
+mod bookmarks;
 mod dav;
 mod devices;
 mod mail;
@@ -172,6 +173,11 @@ enum Command {
     Books {
         #[command(subcommand)]
         command: Option<books::BooksCommand>,
+    },
+    /// Bookmarks: web pages and files kept as knowledge about the world, and their captures, read as text with their tables.
+    Bookmarks {
+        #[command(subcommand)]
+        command: Option<bookmarks::BookmarksCommand>,
     },
     /// The invoices you issued and your drafts: list, show, export, draft, issue, credit, pay.
     Invoices {
@@ -479,6 +485,7 @@ fn main() -> ExitCode {
         Command::MoneyMail(args) => money::money_mail(&session, args),
         Command::Receipts(args) => money::receipts(&session, args),
         Command::Books { command } => books::run(&session, command),
+        Command::Bookmarks { command } => bookmarks::run(&session, command),
         Command::Invoices { command } => invoices::run(&session, command),
         Command::Devices { json, command } => devices::run(&session, json, command),
         Command::Account(command) => accounts::run(&session, command),

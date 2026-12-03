@@ -701,6 +701,8 @@ fn the_agents_texts_say_this_computer() {
 }
 
 const WRITING: &[&str] = &["add_task", "draft_invoice", "add_steps", "complete_task", "add_event", "update_event", "delete_event", "update_task", "move_step", "check_item", "set_checklist", "convert_item", "delete_task", "task_to_event", "attach_to_event", "detach_from_event", "event_to_task", "add_note", "draft_reply", "draft_message", "link", "add_movement", "update_movement", "delete_movement", "same_movement"];
+/// The bookmarks', read-only, listed after the general ones.
+const BOOKMARKS: &[&str] = &["bookmarks", "read_bookmark", "search_bookmarks"];
 /// The spam filter's, listed after the others; those that write, and the one that reads your servers.
 const SPAM: &[&str] = &["spam_status", "spam_eval", "spam_dry_run", "spam_review", "spam_job", "spam_label", "spam_fetch", "spam_train"];
 const SPAM_WRITING: &[&str] = &["spam_label", "spam_fetch", "spam_train"];
@@ -710,7 +712,7 @@ fn the_tools_listed() {
     let mut server = server();
     let tools = ask(&mut server, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().clone();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, READING.iter().chain(WRITING).chain(SPAM).copied().collect::<Vec<_>>());
+    assert_eq!(names, READING.iter().chain(WRITING).chain(BOOKMARKS).chain(SPAM).copied().collect::<Vec<_>>());
     for tool in &tools {
         let name = tool["name"].as_str().unwrap();
         let description = tool["description"].as_str().unwrap();
@@ -1510,6 +1512,10 @@ fn health_never_reaches_an_agent() {
         ("update_movement", json!({ "movement": "sioul:movement/line:none-such", "note": "x" }), Refused),
         ("delete_movement", json!({ "movement": "sioul:movement/line:none-such" }), Refused),
         ("same_movement", json!({ "movement": "sioul:movement/line:none-such", "other": "sioul:movement/line:none-either" }), Refused),
+        // Bookmarks live in the sealed store, which this home does not keep: refused, saying so (read whole in tests/bookmarks.rs).
+        ("bookmarks", json!({}), Refused),
+        ("read_bookmark", json!({ "bookmark": "sioul:bookmark/aaaaaaaaaaaaaaaa" }), Refused),
+        ("search_bookmarks", json!({ "words": "Ferngale" }), Refused),
     ];
     let listed = ask(&mut server, "tools/list", json!({}));
     let names: Vec<String> = listed["result"]["tools"].as_array().unwrap().iter().filter_map(|t| t["name"].as_str().map(str::to_string)).collect();
@@ -1560,6 +1566,8 @@ fn health_never_reaches_an_agent() {
         match template["uriTemplate"].as_str().unwrap() {
             "sioul:note/{path}" => uris.push("sioul:note/notes/letters.md".into()),
             "mid:{message_id}" => uris.push("mid:letter-1@housing.example".into()),
+            // In the sealed store alone, which this home does not keep: read in tests/bookmarks.rs.
+            "sioul:bookmark/{id}" => {}
             other => panic!("a template asked nowhere here: {other}"),
         }
     }
@@ -3122,7 +3130,7 @@ fn the_spam_tools_can_be_kept_from_agents() {
     let mut server = Server::new(&off, "en");
     let tools = ask(&mut server, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().clone();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
-    assert_eq!(names, READING.iter().chain(WRITING).copied().collect::<Vec<_>>());
+    assert_eq!(names, READING.iter().chain(WRITING).chain(BOOKMARKS).copied().collect::<Vec<_>>());
     let refused = ask(&mut server, "tools/call", json!({ "name": "spam_status", "arguments": {} }));
     assert!(refused["error"]["message"].as_str().unwrap().contains("[mcp] spam = false"), "{refused}");
     // On by default.

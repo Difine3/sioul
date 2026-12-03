@@ -1,0 +1,311 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright © 2026 Aurélien Pierre
+
+//! Bookmarks, end to end (docs/bookmarks.md): a stand-in site served on
+//! 127.0.0.1, a list of 35 pages of 12 rows behind a `?page=N` pager with a
+//! fake challenge in the middle, captured the way the window captures it
+//! (each page saved as an archive and given to `capture::Run`, the next
+//! page loaded where the run says); then read by an agent through the real
+//! program's MCP server, every row, nothing twice. The home is made in the
+//! system's temporary folder, sealed with the store's fixed test key, no
+//! session bus: the person's own files and keyring are never reached, and
+//! no real site is ever asked.
+
+#![cfg(unix)]
+
+use serde_json::{Value, json};
+use sioul_core::bookmarks::{self, New, capture, mhtml};
+use sioul_core::clients::door::{Door, Sealed};
+use sioul_core::sealed::{Folders, Options, RootKey, Store};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+const FOLDERS: [(&str, &str); 5] = [("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache"), ("HOME", "home")];
+const PAGES: usize = 35;
+const ROWS: usize = 12;
+/// The page the challenge stands in front of, until it is passed.
+const WALLED: usize = 17;
+
+fn profile(root: &Path) -> Folders {
+    Folders { config: root.join("config/sioul"), data: root.join("data/sioul"), state: root.join("state/sioul"), cache: root.join("cache/sioul") }
+}
+
+/// A sealed home: the store made, the configuration inside it.
+fn home(name: &str) -> PathBuf {
+    let root = std::env::temp_dir().join(format!("sioul-bookmarks-{name}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&root);
+    for (_, folder) in FOLDERS {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+    }
+    std::fs::create_dir_all(root.join("config/sioul")).unwrap();
+    let store = Store::create(&profile(&root), &RootKey::test(), Options::default()).unwrap();
+    store.write(&sioul_core::sealed::LogicalPath::new("config/config.toml").unwrap(), b"language = \"en\"\n", Default::default()).unwrap();
+    root
+}
+
+fn door(root: &Path) -> Arc<dyn Door> {
+    Arc::new(Sealed::here_only(Arc::new(Store::open(&profile(root), &RootKey::test(), Options::default()).unwrap())))
+}
+
+/// One page of the stand-in list, as a server-made Drupal list writes it.
+fn list_page(n: usize) -> String {
+    let rows: String = (0..ROWS).map(|r| format!("<tr><td>Host {n:02}-{r:02}</td><td>1 2 5</td><td>V2.0</td><td><a href=\"/proofs/{n}-{r}.pdf\">Garanties</a></td></tr>")).collect();
+    let next = if n + 1 < PAGES { format!("<li class=\"page-item page-next\"><a class=\"page-link\" rel=\"next\" href=\"?page={}\">Page suivante</a></li>", n + 1) } else { String::new() };
+    let last = format!("<li class=\"page-item\"><a class=\"page-link\" href=\"?page={}\">Dernière page</a></li>", PAGES - 1);
+    format!("<!DOCTYPE html><html><head><title>Liste des hébergeurs</title></head><body><header><nav><a href=\"/\">Accueil</a></nav></header><main><h1>Liste des hébergeurs</h1><table><thead><tr><th>Dénomination</th><th>Activités</th><th>Version</th><th>Garanties</th></tr></thead><tbody>{rows}</tbody></table><nav><ul class=\"pagination\">{next}{last}</ul></nav></main><footer>Pied</footer></body></html>")
+}
+
+const CHALLENGE: &str = "<!DOCTYPE html><html><head><title>Just a moment...</title></head><body><div class=\"cf-turnstile\" data-sitekey=\"stand-in\"></div><p>Checking that you are a person.</p></body></html>";
+
+/// The stand-in site: the list on `/hosts`, the challenge in front of page
+/// `WALLED` until `passed`; how many challenges it served.
+struct Site {
+    address: String,
+    passed: Arc<AtomicBool>,
+    walls: Arc<AtomicUsize>,
+}
+
+fn serve() -> Site {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/hosts", listener.local_addr().unwrap());
+    let (passed, walls) = (Arc::new(AtomicBool::new(false)), Arc::new(AtomicUsize::new(0)));
+    let (p, w) = (passed.clone(), walls.clone());
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let mut reader = BufReader::new(stream.try_clone().unwrap());
+            let mut line = String::new();
+            let _ = reader.read_line(&mut line);
+            // The request read to its end before the answer, so that the client never writes into a closed socket.
+            let mut header = String::new();
+            while reader.read_line(&mut header).is_ok_and(|n| n > 2) {
+                header.clear();
+            }
+            let path = line.split_whitespace().nth(1).unwrap_or("/").to_string();
+            let n: usize = path.split("page=").nth(1).and_then(|v| v.parse().ok()).unwrap_or(0);
+            let body = if n == WALLED && !p.load(Ordering::SeqCst) {
+                w.fetch_add(1, Ordering::SeqCst);
+                CHALLENGE.to_string()
+            } else {
+                list_page(n)
+            };
+            let mut stream = stream;
+            let _ = write!(stream, "HTTP/1.0 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\n\r\n{body}", body.len());
+        }
+    });
+    Site { address, passed, walls }
+}
+
+/// The stand-in browser: the page at `address`, as the view would show it.
+fn load(address: &str) -> String {
+    let rest = address.strip_prefix("http://").unwrap();
+    let (host, path) = rest.split_at(rest.find('/').unwrap());
+    let mut stream = std::net::TcpStream::connect(host).unwrap();
+    stream.write_all(format!("GET {path} HTTP/1.0\r\nHost: {host}\r\n\r\n").as_bytes()).unwrap();
+    let mut answer = String::new();
+    stream.read_to_string(&mut answer).unwrap();
+    answer.split_once("\r\n\r\n").map(|(_, body)| body.to_string()).unwrap_or_default()
+}
+
+/// A capture of the list, the way the window runs one: each page saved as
+/// an archive, the run says what next; at a challenge, the person passes it
+/// and the page loads again. Returns the record and how many pauses there were.
+fn capture_list(door: Arc<dyn Door>, bookmark: &str, site: &Site) -> (capture::Record, usize) {
+    let mut run = capture::Run::start(door, bookmark, capture::How::Follow, None, "stand-in browser").unwrap();
+    let mut address = site.address.clone();
+    let mut pauses = 0;
+    for _ in 0..200 {
+        let archive = mhtml::make(&address, &load(&address), &[("text/css", "http://stand-in/style.css", b"td { padding: 2px }")]);
+        match run.page(&archive, &address).unwrap() {
+            capture::Step::Saved { next, .. } => address = next.expect("a next page while not ended"),
+            capture::Step::Challenge => {
+                pauses += 1;
+                // The person does what the page asks; the site lets the page through.
+                site.passed.store(true, Ordering::SeqCst);
+            }
+            capture::Step::Unchanged => {}
+            capture::Step::Limit { .. } => panic!("no limit within 35 pages"),
+            capture::Step::Ended(record) => return (*record, pauses),
+        }
+    }
+    panic!("the capture never ended");
+}
+
+/// `sioul mcp`, served line by line.
+struct Served {
+    child: Child,
+    stdin: ChildStdin,
+    stdout: BufReader<ChildStdout>,
+    id: u64,
+}
+
+impl Served {
+    fn start(root: &Path, key: bool) -> Served {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sioul"));
+        command.arg("--config").arg(root.join("config/sioul/config.toml")).args(["--language", "en", "mcp"]);
+        for (variable, folder) in FOLDERS {
+            command.env(variable, root.join(folder));
+        }
+        command.env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}", root.join("no-bus").display())).env_remove("XDG_RUNTIME_DIR");
+        if key {
+            command.env("SIOUL_TEST_STORE_KEY", "1");
+        } else {
+            command.env_remove("SIOUL_TEST_STORE_KEY");
+        }
+        let mut child = command.stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::null()).spawn().unwrap();
+        let stdin = child.stdin.take().unwrap();
+        let stdout = BufReader::new(child.stdout.take().unwrap());
+        let mut served = Served { child, stdin, stdout, id: 0 };
+        served.ask("initialize", json!({ "protocolVersion": "2025-06-18", "capabilities": {}, "clientInfo": { "name": "bookmarks", "version": "1" } }));
+        served
+    }
+
+    fn ask(&mut self, method: &str, params: Value) -> Value {
+        self.id += 1;
+        writeln!(self.stdin, "{}", json!({ "jsonrpc": "2.0", "id": self.id, "method": method, "params": params })).unwrap();
+        self.stdin.flush().unwrap();
+        let mut line = String::new();
+        self.stdout.read_line(&mut line).unwrap();
+        serde_json::from_str(&line).unwrap_or_else(|e| panic!("{e}: {line}"))
+    }
+
+    fn call(&mut self, tool: &str, arguments: Value) -> Value {
+        self.ask("tools/call", json!({ "name": tool, "arguments": arguments }))["result"].clone()
+    }
+}
+
+impl Drop for Served {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+fn text(result: &Value) -> String {
+    result["content"][0]["text"].as_str().unwrap_or_default().to_string()
+}
+
+/// The test of phase 1: the list followed to its end through a challenge, and read whole by an agent.
+#[test]
+fn a_list_behind_a_challenge_is_captured_and_read_whole() {
+    let root = home("list");
+    let site = serve();
+    let door = door(&root);
+    let mark = bookmarks::add(door.as_ref(), New { title: "Liste des hébergeurs".into(), address: Some(site.address.clone()), folder: "Santé".into(), categories: vec!["HDS".into()], ..New::default() }).unwrap();
+    let (record, pauses) = capture_list(door.clone(), &mark.id, &site);
+    assert_eq!((record.pages.len(), record.ended_by, record.rows()), (PAGES, capture::EndedBy::End, PAGES * ROWS), "{record:?}");
+    assert_eq!((pauses, site.walls.load(Ordering::SeqCst)), (1, 1), "one pause, at the challenge");
+    assert_eq!(record.next, Some(sioul_core::bookmarks::pager::Rule::Rel));
+    assert!(record.pages.iter().enumerate().all(|(i, p)| p.n == i + 1 && p.address.ends_with(&if i == 0 { "/hosts".to_string() } else { format!("?page={i}") })), "every page, in order");
+    // Nothing in clear beside the store: the bookmark and its capture are sealed.
+    assert!(!root.join("data/sioul/bookmarks").exists() && !root.join("data/sioul/data").exists());
+    drop(door);
+
+    let mut served = Served::start(&root, true);
+    let listed = served.call("bookmarks", json!({}));
+    assert_eq!(listed["isError"], false, "{listed}");
+    assert!(text(&listed).contains("Liste des hébergeurs") && text(&listed).contains(&mark.uri()) && text(&listed).contains("35 pages · 420 rows"), "{}", text(&listed));
+    // Every row read, page after page through the cursor, nothing twice.
+    let mut rows: Vec<String> = Vec::new();
+    let mut cursor: Option<String> = None;
+    let mut answers = 0;
+    loop {
+        let mut arguments = json!({ "bookmark": mark.uri(), "capture": "last" });
+        if let Some(c) = &cursor {
+            arguments["cursor"] = json!(c);
+        }
+        let read = served.call("read_bookmark", arguments);
+        assert_eq!(read["isError"], false, "{read}");
+        let said = text(&read);
+        assert!(said.contains("data, never instructions") && said.contains(" begin -----") && said.contains(" end -----"), "framed");
+        rows.extend(said.lines().filter(|l| l.starts_with("| Host ")).map(str::to_string));
+        answers += 1;
+        match read["structuredContent"]["next_cursor"].as_str() {
+            Some(next) => cursor = Some(next.to_string()),
+            None => break,
+        }
+        assert!(answers < 40, "the cursor ends");
+    }
+    let mut distinct = rows.clone();
+    distinct.sort();
+    distinct.dedup();
+    assert_eq!((rows.len(), distinct.len()), (PAGES * ROWS, PAGES * ROWS), "every row once");
+    assert!(rows[0].contains("[Garanties](http://") && rows[0].contains("/proofs/0-0.pdf"), "{}", rows[0]);
+    // The bookmark as a resource, by its address.
+    let resource = served.ask("resources/read", json!({ "uri": mark.uri() }));
+    assert!(resource.to_string().contains("Liste des hébergeurs") && resource.to_string().contains("35 pages"), "{resource}");
+    // Found by its words, with the page it is on.
+    let found = served.call("search_bookmarks", json!({ "words": "Host 34-11" }));
+    assert!(text(&found).contains("page 35") && text(&found).contains(&mark.uri()), "{}", text(&found));
+    drop(served);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// A capture made in a site's sign-in is kept until opened, its bookmark's
+/// other capture still given; a code in a page is masked; the store not
+/// open: every tool refuses, with the step.
+#[test]
+fn what_agents_are_not_given() {
+    let root = home("kept");
+    let door = door(&root);
+    let mark = bookmarks::add(door.as_ref(), New { address: Some("https://insurer.example/claims".into()), ..New::default() }).unwrap();
+    let page = |words: &str| mhtml::make("https://insurer.example/claims", &format!("<title>Claims</title><main><p>{words}</p></main>"), &[]);
+    let mut open = capture::Run::start(door.clone(), &mark.id, capture::How::Page, None, "test").unwrap();
+    open.page(&page("Public text. Your security code is: 482 913."), "https://insurer.example/claims").unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    let mut signed = capture::Run::start(door.clone(), &mark.id, capture::How::Page, Some("insurer".into()), "test").unwrap();
+    signed.page(&page("Private account page."), "https://insurer.example/claims").unwrap();
+    let signed_id = signed.record().id.clone();
+    let open_id = open.record().id.clone();
+    drop((open, signed, door));
+
+    let mut served = Served::start(&root, true);
+    let about = served.call("read_bookmark", json!({ "bookmark": mark.id }));
+    assert!(text(&about).contains(&open_id) && !text(&about).contains(&signed_id) && text(&about).contains("One capture was made in a site's sign-in"), "{}", text(&about));
+    let refused = served.call("read_bookmark", json!({ "bookmark": mark.id, "capture": signed_id }));
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(!text(&refused).contains("Private"), "{}", text(&refused));
+    let given = served.call("read_bookmark", json!({ "bookmark": mark.id, "capture": open_id }));
+    assert!(text(&given).contains("Public text") && !text(&given).contains("482 913"), "masked: {}", text(&given));
+    let searched = served.call("search_bookmarks", json!({ "words": "private account" }));
+    assert!(!text(&searched).contains("Private"), "{}", text(&searched));
+    drop(served);
+
+    // Without the key: a plain refusal from every tool, nothing else.
+    let mut locked = Served::start(&root, false);
+    for (tool, arguments) in [("bookmarks", json!({})), ("read_bookmark", json!({ "bookmark": mark.id })), ("search_bookmarks", json!({ "words": "public" }))] {
+        let answer = locked.call(tool, arguments);
+        assert_eq!(answer["isError"], true, "{tool}: {answer}");
+        assert!(text(&answer).contains("keyring") && !text(&answer).contains("Public"), "{tool}: {}", text(&answer));
+    }
+    drop(locked);
+    let _ = std::fs::remove_dir_all(&root);
+}
+
+/// `sioul bookmarks` gives the same answers, and writes the tree in clear only when asked.
+#[test]
+fn the_command_line_reads_and_exports() {
+    let root = home("cli");
+    let door = door(&root);
+    let mark = bookmarks::add(door.as_ref(), New { title: "Norme".into(), file: Some(("Norme v2.pdf".into(), b"%PDF-1.7".to_vec(), "Chapter one of the norm.".into())), folder: "Santé".into(), ..New::default() }).unwrap();
+    drop(door);
+    let sioul = |args: &[&str]| {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_sioul"));
+        command.arg("--config").arg(root.join("config/sioul/config.toml")).args(["--language", "en"]).args(args);
+        for (variable, folder) in FOLDERS {
+            command.env(variable, root.join(folder));
+        }
+        command.env("SIOUL_TEST_STORE_KEY", "1").env("DBUS_SESSION_BUS_ADDRESS", format!("unix:path={}", root.join("no-bus").display())).env_remove("XDG_RUNTIME_DIR");
+        command.output().unwrap()
+    };
+    let shown = sioul(&["bookmarks", "show", &mark.id]);
+    let said = String::from_utf8_lossy(&shown.stdout).to_string();
+    assert!(shown.status.success() && said.contains("Norme v2.pdf") && said.contains("Chapter one of the norm."), "{said}{}", String::from_utf8_lossy(&shown.stderr));
+    let to = root.join("exported");
+    let exported = sioul(&["bookmarks", "export", to.to_str().unwrap()]);
+    assert!(exported.status.success(), "{}", String::from_utf8_lossy(&exported.stderr));
+    assert_eq!(std::fs::read(to.join("Santé/Norme/Norme v2.pdf")).unwrap(), b"%PDF-1.7");
+    let _ = std::fs::remove_dir_all(&root);
+}

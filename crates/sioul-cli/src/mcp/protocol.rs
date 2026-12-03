@@ -321,5 +321,6 @@ impl Template {
 
 const TEMPLATES: &[Template] = &[
     Template { uri_template: "sioul:note/{path}", prefix: "sioul:note/", name: "note", title: "A note", description: "A note of the notes folder, by its path there: its text between two marked lines, then what it is tied to.", mime: "text/plain", tool: "read_note", argument: "note" },
+    Template { uri_template: "sioul:bookmark/{id}", prefix: "sioul:bookmark/", name: "bookmark", title: "A bookmark", description: "A bookmark: its address or file, folder, categories, note and captures; read a capture's text with read_bookmark.", mime: "text/plain", tool: "read_bookmark", argument: "bookmark" },
     Template { uri_template: "mid:{message_id}", prefix: "mid:", name: "message", title: "A message", description: "A message by its Message-ID (RFC 2392).", mime: "text/plain", tool: "read_message", argument: "message" },
 ];
