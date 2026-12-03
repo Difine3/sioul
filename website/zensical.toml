@@ -22,6 +22,10 @@ extra_css = ["assets/stylesheets/extra.css"]
 nav = [
   { "User guide" = [
     { "Home" = "index.md" },
+    { "About Sioul" = [
+      { "Why Sioul works this way" = "guide/why.md" },
+      { "Built on research, and on refusals" = "guide/research.md" },
+    ] },
     { "Getting started" = [
       { "Getting started" = "guide/getting-started.md" },
       { "Install" = "guide/install.md" },
@@ -66,12 +70,19 @@ nav = [
       { "Ties: the chain from any thing" = "guide/ties.md" },
       { "Sharing between your devices" = "guide/sharing.md" },
       { "Using an AI agent" = "guide/ai-agent.md" },
+    ] },
+    # What Sioul is built to, apart from how to use it: what is built and
+    # tried, what it works with, its security and its formats, the technical
+    # summary, and the way into the developers' notes.
+    { "Reference" = [
+      { "What is built, and how far it was tried" = "guide/status.md" },
+      { "Works with" = "guide/compatibility.md" },
+      { "Your admin stays usable without Sioul" = "guide/without-sioul.md" },
       { "Privacy and security" = "guide/privacy-security.md" },
       { "A security plan you can live with" = "guide/security-plan.md" },
       { "Health data and a certified host" = "guide/health-data.md" },
-      { "Your admin stays usable without Sioul" = "guide/without-sioul.md" },
-      { "Works with" = "guide/compatibility.md" },
-      { "What is built, and how far it was tried" = "guide/status.md" },
+      { "For technical readers" = "guide/technical.md" },
+      { "For developers: the design notes" = "https://sioul.aurelienpierre.com/dev/index.html" },
     ] },
     { "Privacy policy" = "privacy.md" },
     { "Terms of use" = "terms.md" },
@@ -150,6 +161,7 @@ nav = [
       { "Mail topics" = "dev/topics.md" },
       { "Mail, contacts, calendars" = "dev/client.md" },
       { "Persons" = "dev/persons.md" },
+      { "Clients and their files" = "dev/clients.md" },
       { "The notes folder" = "dev/notes-folder.md" },
       { "Virtual Secretary" = "dev/virtual-secretary.md" },
     ] },
@@ -163,6 +175,7 @@ nav = [
       { "The end of the day" = "dev/reviews.md" },
       { "Areas and hours" = "dev/areas.md" },
       { "Reminders" = "dev/reminders.md" },
+      { "Rules" = "dev/rules.md" },
       { "Projects, time, invoices" = "dev/projects.md" },
       { "Sounds" = "dev/sounds.md" },
     ] },
@@ -183,6 +196,7 @@ nav = [
       { "Colours on the screen" = "dev/colour.md" },
       { "Health" = "dev/health.md" },
       { "Several devices" = "dev/database.md" },
+      { "The sealed store" = "dev/store.md" },
       # texts: SMS phase (b).
       { "Texts" = "dev/texts.md" },
       { "AI" = "dev/ai.md" },

@@ -23,6 +23,10 @@ extra_css = ["assets/stylesheets/extra.css"]
 nav = [
   { "Guide" = [
     { "Accueil" = "index.md" },
+    { "À propos de Sioul" = [
+      { "Pourquoi Sioul fonctionne ainsi" = "guide/why.md" },
+      { "Fondé sur la recherche, et sur des refus" = "guide/research.md" },
+    ] },
     { "Pour commencer" = [
       { "Pour commencer" = "guide/getting-started.md" },
       { "Installer" = "guide/install.md" },
@@ -67,12 +71,17 @@ nav = [
       { "Les liens : la chaîne de chaque chose" = "guide/ties.md" },
       { "Partager entre vos appareils" = "guide/sharing.md" },
       { "Avec un agent d’IA" = "guide/ai-agent.md" },
+    ] },
+    # Ce sur quoi Sioul est bâti, à part de la façon de s'en servir.
+    { "Référence" = [
+      { "Ce qui est construit, et jusqu’où c’est essayé" = "guide/status.md" },
+      { "Fonctionne avec" = "guide/compatibility.md" },
+      { "Votre administratif reste utilisable sans Sioul" = "guide/without-sioul.md" },
       { "Vie privée et sécurité" = "guide/privacy-security.md" },
       { "Un plan de sécurité qu’on peut tenir" = "guide/security-plan.md" },
       { "Données de santé et hébergeur certifié" = "guide/health-data.md" },
-      { "Votre administratif reste utilisable sans Sioul" = "guide/without-sioul.md" },
-      { "Fonctionne avec" = "guide/compatibility.md" },
-      { "Ce qui est construit, et jusqu’où c’est essayé" = "guide/status.md" },
+      { "Côté technique" = "guide/technical.md" },
+      { "Pour qui développe : les notes de conception (en anglais)" = "https://sioul.aurelienpierre.com/dev/index.html" },
     ] },
     { "Politique de confidentialité" = "privacy.md" },
     { "Conditions d’utilisation" = "terms.md" },
