@@ -196,6 +196,7 @@ Item {
             mock.limit = 200
             mock.signed = false
             mock.walled = 3
+            bar.challengeMs = 40
             loadTimer.stop()
             saveTimer.stop()
             view.url = "https://list.example/"
@@ -248,6 +249,24 @@ Item {
             compare(bar.end.ended_by, "end")
             verify(find("captureLine").text.indexOf("4 pages gardées dans Liste") === 0, find("captureLine").text)
             compare(view.loads.filter(u => u.indexOf("page=2") >= 0).length, 1, "each page loaded once")
+        }
+
+        // The page saved while it loads again once the check is passed (the
+        // look's save, every 5 s while paused) is kept once: the calm after
+        // that load saves it no more. Given twice, Rust answers "unchanged"
+        // and the bar would go on saving it beside the next page's load.
+        function test_a_save_during_the_reload_gives_the_page_once() {
+            bar.challengeMs = 60000
+            find("captureList").clicked()
+            tryCompare(bar, "phase", "paused")
+            mock.passed = true
+            mock.calls = []
+            view.url = "https://list.example/?page=3#passed"
+            // What the look does, between the change of address and the load's end.
+            bar.save()
+            tryCompare(bar, "phase", "ended")
+            compare(mock.calls, ["page 3", "page 4"])
+            compare(mock.kept, 4)
         }
 
         function test_the_limit_goes_on() {

@@ -228,7 +228,7 @@ Rectangle {
             bar.pages = step.page
             bar.away = false
             bar.phase = "running"
-            look.stop()
+            bar.pageKept()
             if (step.next) {
                 pace.next = step.next
                 pace.restart()
@@ -242,12 +242,22 @@ Rectangle {
         } else if (step.step === "limit") {
             bar.pages = step.page
             bar.phase = "limit"
+            bar.pageKept()
         } else if (step.step === "ended") {
             bar.over(step)
         } else {
             bar.problem = step.problem || ""
             bar.finish("error")
         }
+    }
+
+    // A page kept: a save still due of the page shown would give it twice
+    // (a load that ended while it was saved, as the reload after a check
+    // passed while the look saved it). The next save is the next page's.
+    function pageKept() {
+        settle.stop()
+        same.stop()
+        look.stop()
     }
 
     // "Go on for 200 more".
