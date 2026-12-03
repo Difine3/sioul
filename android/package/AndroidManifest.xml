@@ -45,6 +45,9 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SYSTEM_EXEMPTED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
+    <!-- The alarm at waking vibrates while it rings, when its setting asks
+         (WakeRinger; off unless set: Settings ▸ Hours). Granted at install. -->
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- The pauses' do-not-disturb (docs/android.md, "Pauses"): Sioul's own
          modes, which need "Do Not Disturb access", a switch you turn on in
          Android's settings (this line alone gives nothing). -->

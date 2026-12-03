@@ -578,6 +578,16 @@ final class WakeAlarms
         return context.createDeviceProtectedStorageContext().getSharedPreferences(KEPT, Context.MODE_PRIVATE);
     }
 
+    /**
+     * Whether the alarm at waking vibrates while it rings: the night's setting
+     * as Rust hands it ("vibrate", off unless set; decision 31 of 26 November
+     * 2026). A list from an older Sioul says nothing: it does not.
+     */
+    static boolean vibrates(Context context)
+    {
+        return list(context).optBoolean("vibrate", false);
+    }
+
     private static JSONObject list(Context context)
     {
         try {

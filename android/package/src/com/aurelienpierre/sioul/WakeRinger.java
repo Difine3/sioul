@@ -25,6 +25,10 @@ import android.os.IBinder;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.os.VibrationAttributes;
+import android.os.VibrationEffect;
+import android.os.Vibrator;
+import android.os.VibratorManager;
 import android.provider.Settings;
 import android.text.format.DateFormat;
 import android.util.Log;
@@ -42,7 +46,10 @@ import java.util.List;
  * Android's do-not-disturb, which lets alarms through unless set to total
  * silence), rising from very low to full over half a minute: a channel's
  * sound would be at one volume, and an insistent one stops as the shade
- * opens. It rings until Stop or 10 min later; never silent: another sound
+ * opens. It rings until Stop or 10 min later, ten minutes at most
+ * (RING_FOR_MS: then it stops as Stop does; decision 31 of 26 November
+ * 2026), and vibrates only when the night's setting asks
+ * (WakeAlarms.vibrates, off unless set); never silent: another sound
  * when the alarm's does not play, beeps when none does, and the ring without
  * this service when Android refuses it. From Android 14 the service is of
  * the type alarms keep ringing with ("systemExempted", allowed to apps that
@@ -63,6 +70,15 @@ public final class WakeRinger extends Service
     /** The sound rises over half a minute, from 40 dB under full, evenly to the ear. */
     private static final long RISE_MS = 30_000;
     private static final double QUIET_DB = -40;
+    /** It rings this long at most, then stops by itself, as Stop does. */
+    static final long RING_FOR_MS = 10 * 60_000L;
+    /** The vibration while it rings, when asked: half a second on, a second off, repeated. */
+    private static final long[] SHAKE = { 0, 500, 1000 };
+    /** The bare ring's own end (no service to post it on). */
+    private static final Handler BARE = new Handler(Looper.getMainLooper());
+    private static final Runnable BARE_ENOUGH = WakeRinger::bareEnough;
+    /** The context the bare ring was started from, to stop it. */
+    private static Context bareContext;
 
     /** The ring going on in this process: Stop and 10 min later reach it here. */
     private static volatile WakeRinger running;
@@ -77,6 +93,7 @@ public final class WakeRinger extends Service
     private final Handler handler = new Handler(Looper.getMainLooper());
     private MediaPlayer player;
     private ToneGenerator beeps;
+    private Vibrator shaking;
     private AudioFocusRequest focus;
     private long started;
 
@@ -213,6 +230,8 @@ public final class WakeRinger extends Service
             bare.stop();
             bare = null;
         }
+        BARE.removeCallbacks(BARE_ENOUGH);
+        bareContext = null;
         release();
         NotificationManager notifications = context.getSystemService(NotificationManager.class);
         notifications.cancel(NOTE);
@@ -289,6 +308,46 @@ public final class WakeRinger extends Service
             handler.post(rise);
         else
             beep();
+        if (WakeAlarms.vibrates(this))
+            shake();
+        handler.postDelayed(enough, RING_FOR_MS);
+    }
+
+    /** Ten minutes rung: stopped, as Stop does (the next waking stays as it is). */
+    private final Runnable enough = new Runnable() {
+        @Override
+        public void run()
+        {
+            if (running != WakeRinger.this)
+                return;
+            Log.i(DoseAlarms.TAG, "Waking: rung for ten minutes, stopped.");
+            end(false);
+        }
+    };
+
+    /** Before Android 13: the vibration said an alarm's by its sound's attributes. */
+    @SuppressWarnings("deprecation")
+    private static void vibrateAsAlarm(Vibrator vibrator, VibrationEffect effect)
+    {
+        vibrator.vibrate(effect, alarm());
+    }
+
+    /** The phone vibrates as an alarm, until the ring ends. */
+    private void shake()
+    {
+        try {
+            Vibrator vibrator = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? getSystemService(VibratorManager.class).getDefaultVibrator() : getSystemService(Vibrator.class);
+            if (vibrator == null || !vibrator.hasVibrator())
+                return;
+            VibrationEffect effect = VibrationEffect.createWaveform(SHAKE, 0);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU)
+                vibrator.vibrate(effect, VibrationAttributes.createForUsage(VibrationAttributes.USAGE_ALARM));
+            else
+                vibrateAsAlarm(vibrator, effect);
+            shaking = vibrator;
+        } catch (RuntimeException e) {
+            Log.w(DoseAlarms.TAG, "Waking: no vibration: " + e);
+        }
     }
 
     /** The gain at `t` of the rise (0 to 1): even steps in decibels, as the ear hears them. */
@@ -345,6 +404,11 @@ public final class WakeRinger extends Service
     {
         handler.removeCallbacks(rise);
         handler.removeCallbacks(beeping);
+        handler.removeCallbacks(enough);
+        if (shaking != null) {
+            shaking.cancel();
+            shaking = null;
+        }
         if (player != null) {
             try {
                 player.stop();
@@ -364,6 +428,16 @@ public final class WakeRinger extends Service
         }
     }
 
+    /** The bare ring's ten minutes rung: stopped, as Stop does. */
+    private static void bareEnough()
+    {
+        Context context = bareContext;
+        if (context != null && bare != null) {
+            Log.i(DoseAlarms.TAG, "Waking: rung for ten minutes, stopped.");
+            ended(context, false, trying, last);
+        }
+    }
+
     /** Android refused this service: the notification and the alarm sound from here, as long as Android lets the process be. */
     private static synchronized void ringBare(Context context, long at, boolean trial, boolean lastTry)
     {
@@ -378,6 +452,8 @@ public final class WakeRinger extends Service
             bare.setAudioAttributes(alarm());
             bare.setLooping(true);
             bare.play();
+            bareContext = context.getApplicationContext();
+            BARE.postDelayed(BARE_ENOUGH, RING_FOR_MS);
         }
     }
 

@@ -227,6 +227,16 @@ ColumnLayout {
                 }
             }
         }
+        // Whether it vibrates as it rings: off unless set (kept with the night, rung by a phone).
+        CheckBox {
+            objectName: "wakeVibrate"
+            text: section.sioul.text("wake-vibrate")
+            checked: section.shown.needs.sleep.vibrate === true
+            onToggled: {
+                const on = checked
+                section.edit(needs => needs.sleep.vibrate = on)
+            }
+        }
         Label {
             Layout.fillWidth: true
             text: section.sioul.text("wake-help") + (alarm.ticked && alarm.wake.next !== "" ? " " + alarm.wake.next : "")

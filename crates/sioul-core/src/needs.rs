@@ -100,6 +100,12 @@ pub struct Sleep {
     /// (Android) only; none by default (`Needs::alarm_of`).
     #[serde(default, skip_serializing_if = "none_ticked")]
     pub alarm: [bool; 7],
+    /// The alarm vibrates while it rings (decision 31 of 26 November 2026:
+    /// a setting, off by default). Kept with the night, so set from any
+    /// device. An older Sioul passes over it, and drops it when it writes
+    /// `health.toml` again: the alarm then rings without vibrating, as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub vibrate: bool,
 }
 
 fn none_ticked(days: &[bool; 7]) -> bool {
@@ -108,7 +114,7 @@ fn none_ticked(days: &[bool; 7]) -> bool {
 
 impl Default for Sleep {
     fn default() -> Sleep {
-        Sleep { bed: "23:00".into(), wake: "07:00".into(), wind_down: an_hour(), notices: true, alarm: [false; 7] }
+        Sleep { bed: "23:00".into(), wake: "07:00".into(), wind_down: an_hour(), notices: true, alarm: [false; 7], vibrate: false }
     }
 }
 

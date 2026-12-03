@@ -96,7 +96,8 @@ pub(crate) type Ringer<'a> = &'a dyn Fn(i64, Date) -> Option<String>;
 /// days ahead), the nights' and the naps'; `looks`, when to ask again (each
 /// night's or nap's start, and ten minutes before each ring); `week`, the
 /// usual mornings (Monday first, the waking or "" when it does not ring),
-/// repeated by Java should Sioul not answer (no nap in it); `zone`, the one
+/// repeated by Java should Sioul not answer (no nap in it); `vibrate`, whether
+/// the ring vibrates (the night's setting, off unless set); `zone`, the one
 /// the times were made in; `words`.
 pub(crate) fn coming(needs: &Needs, days: &Days, now: &Zoned, tr: &Translator) -> serde_json::Value {
     coming_with(needs, days, now, tr, &|_, _| None)
@@ -136,6 +137,7 @@ pub(crate) fn coming_with(needs: &Needs, days: &Days, now: &Zoned, tr: &Translat
         "quiet": quiet,
         "looks": looks,
         "week": week,
+        "vibrate": needs.sleep.vibrate,
         "zone": now.time_zone().iana_name().unwrap_or_default(),
         "words": words(tr),
     })
@@ -434,6 +436,12 @@ mod tests {
         // The usual week, for when Sioul cannot answer; the zone; the words.
         assert_eq!(handed["week"], serde_json::json!(["07:00", "07:00", "07:00", "07:00", "07:00", "", ""]));
         assert_eq!(handed["zone"], "Europe/Paris");
+        // It vibrates only when the night's setting says so (decision 31): off unless set.
+        assert_eq!(handed["vibrate"], false);
+        let shaking = Needs { sleep: Sleep { vibrate: true, ..needs.sleep.clone() }, ..needs.clone() };
+        assert_eq!(coming(&shaking, &Days::default(), &now, &english)["vibrate"], true);
+        assert!(!toml::to_string(&needs.sleep).unwrap().contains("vibrate"), "off writes nothing: an older Sioul reads the night as before");
+        assert!(toml::from_str::<Sleep>(&toml::to_string(&shaking.sleep).unwrap()).unwrap().vibrate);
         assert_eq!(handed["words"]["stop"], "Stop");
         assert_eq!(handed["words"]["later"], "10 min later");
         assert_eq!(handed["words"]["again"], "Rings again at {time}");
