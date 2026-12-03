@@ -28,8 +28,12 @@ SafeDialog {
     // The window's colours, sizes and fonts (Theme.qml).
     required property var theme
 
-    // What the backend asked: {id, name, fields:[{kind, label, help, masked}], french}.
+    // What the backend asked: {id, name, fields:[{kind, label, help, masked}], french,
+    // make}: `make` is {url, label} for a token's field, from the signed list alone
+    // (a page on one of the extension's own hosts), else null.
     property var asked: null
+    // How the page to make a token opens: in the system's browser, never in Sioul (a test puts its own).
+    property var opener: url => Qt.openUrlExternally(url)
     // The values typed, by field kind, gathered as each field changes.
     property var typed: ({})
     // Handed back once: the values on Sign in, or "" when cancelled; the
@@ -159,8 +163,23 @@ SafeDialog {
                         Component.onCompleted: form.record(field.modelData.kind, text)
                     }
                 }
+                // Under a token's field: where to make one, outlined (not the main action).
+                Button {
+                    objectName: "extensionMakeToken"
+                    visible: field.modelData.kind === "token" && form.asked !== null && !!form.asked.make
+                    text: visible ? form.theme.plain(form.asked.make.label) : ""
+                    onClicked: form.makeToken()
+                }
             }
         }
+    }
+
+    // Where to make the token: its site's page in the system's browser. An https
+    // address the signed list gave, checked by Sioul when it was read.
+    function makeToken() {
+        const url = form.asked && form.asked.make ? String(form.asked.make.url) : ""
+        if (/^https:\/\//i.test(url))
+            form.opener(url)
     }
 
     footer: DialogButtonBox {

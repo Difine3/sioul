@@ -705,7 +705,9 @@ impl TaskAreas {
             task.categories.iter().any(|c| list.contains(&fold(c)))
         };
         let mut area = Area::default();
-        if has(&self.work_categories) || task.list_id.starts_with("local/github") {
+        // A task Sioul's own GitHub connector made (`github:` UID) stays work until the move to
+        // the extension writes its area once (`github::with_work`): the list it was in no longer says it.
+        if has(&self.work_categories) || task.uid.starts_with("github:") {
             area = area.with(Area::WORK);
         }
         if has(&self.leisure_categories) {

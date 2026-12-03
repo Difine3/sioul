@@ -1179,6 +1179,42 @@ pub struct ExtensionSettings {
     /// (`ContactSet::clients`, docs/clients.md). Read leniently, as `busy`.
     #[serde(default, deserialize_with = "extension_busy")]
     pub clients: std::collections::BTreeMap<String, bool>,
+    /// The task list each set of tasks an extension brings goes into
+    /// (`[extensions.lists]`, `"<extension>/<set>" = "<account>/<id>"`): one
+    /// of the person's own that can be written and keeps Sioul's lines,
+    /// chosen in Settings ▸ Extensions as an agenda's calendar is; a set not
+    /// named here is not brought. An ordinary shared setting, so that every
+    /// device that runs the extension writes into the same list; a device
+    /// before it keeps the table as it is. Read leniently, as the calendars are.
+    #[serde(default, deserialize_with = "extension_calendars")]
+    pub lists: std::collections::BTreeMap<String, String>,
+    /// The people let go from the sets of contacts that let go of deleted
+    /// cards (`[extensions.let_go]`, `"<mark>" = true`, one key per person, so
+    /// that two devices letting go at once keep both): each the mark of a card
+    /// the person deleted in Sioul, a hash of the extension's id, the set's and
+    /// the person's (for GitHub, the account's number), never their name. The
+    /// door never makes or binds them again, on any device
+    /// (`cards::let_go_of_removed`, `cards::take_with`). A shared setting;
+    /// kept when the extension is removed. Read leniently: an entry that is
+    /// no `true` is passed over.
+    #[serde(default, deserialize_with = "extension_let_go")]
+    pub let_go: std::collections::BTreeSet<String>,
+}
+
+/// `[extensions.let_go]`, its keys whose value is `true`.
+fn extension_let_go<'de, D: serde::Deserializer<'de>>(d: D) -> Result<std::collections::BTreeSet<String>, D::Error> {
+    let found: toml::Value = serde::Deserialize::deserialize(d)?;
+    Ok(found.as_table().map(|t| t.iter().filter(|(_, v)| v.as_bool() == Some(true)).map(|(k, _)| k.clone()).collect()).unwrap_or_default())
+}
+
+/// A person let go (`mark`, their card's), kept in the shared settings: one
+/// key of its own, written whatever this device knows of the set. Under the file's lock.
+pub fn add_let_go(path: &Path, mark: &str) -> Result<(), String> {
+    edit_extension_map(path, "let_go", |marks| {
+        if !marks.contains_key(mark) {
+            marks.insert(mark, value(true));
+        }
+    })
 }
 
 /// `[extensions.calendars]` or `[extensions.addressbooks]`, its texts alone.
@@ -1251,19 +1287,33 @@ pub fn set_extension_clients(path: &Path, extension: &str, set: &str, clients: b
     })
 }
 
-/// Everything chosen for an extension taken out of the shared settings
-/// (Remove, its lessons taken out): its calendars, its busy choices and its
-/// address books. Another device that still runs it then writes nothing
-/// until a calendar or an address book is chosen again.
-pub fn forget_extension(path: &Path, extension: &str) -> Result<(), String> {
-    forget_extension_maps(path, extension, &["calendars", "busy", "addressbooks", "clients"])
+/// The task list an extension's set of tasks goes into (`place`,
+/// "account/id"), written in the shared settings (`[extensions.lists]`,
+/// keyed as a calendar is); "" takes it out: the set is not brought. Under the file's lock.
+pub fn set_extension_list(path: &Path, extension: &str, set: &str, place: &str) -> Result<(), String> {
+    edit_extension_map(path, "lists", |lists| {
+        let key = extension_calendar_key(extension, set);
+        if place.trim().is_empty() {
+            lists.remove(&key);
+        } else {
+            lists.insert(&key, value(place.trim()));
+        }
+    })
 }
 
-/// The address books chosen for an extension's sets of contacts taken out of
-/// the shared settings alone (Remove, whether or not its lessons stay: its
-/// contacts always stay where they are).
+/// Everything chosen for an extension taken out of the shared settings
+/// (Remove, its lessons taken out): its calendars, its busy choices, its
+/// address books and its task lists. Another device that still runs it then
+/// writes nothing until a calendar, an address book or a list is chosen again.
+pub fn forget_extension(path: &Path, extension: &str) -> Result<(), String> {
+    forget_extension_maps(path, extension, &["calendars", "busy", "addressbooks", "clients", "lists"])
+}
+
+/// The address books and task lists chosen for an extension's sets taken out
+/// of the shared settings alone (Remove, whether or not its lessons stay: its
+/// contacts and its tasks always stay where they are).
 pub fn forget_extension_books(path: &Path, extension: &str) -> Result<(), String> {
-    forget_extension_maps(path, extension, &["addressbooks"])
+    forget_extension_maps(path, extension, &["addressbooks", "lists"])
 }
 
 fn forget_extension_maps(path: &Path, extension: &str, maps: &[&str]) -> Result<(), String> {
@@ -1279,7 +1329,7 @@ fn forget_extension_maps(path: &Path, extension: &str, maps: &[&str]) -> Result<
     Ok(())
 }
 
-/// One sub-table of `[extensions]` (`calendars`, `busy` or `addressbooks`)
+/// One sub-table of `[extensions]` (`calendars`, `busy`, `addressbooks` or `lists`)
 /// changed in place, under the file's lock; an empty one taken out.
 fn edit_extension_map(path: &Path, which: &str, change: impl FnOnce(&mut Table)) -> Result<(), String> {
     crate::filelock::with_lock(path, || {
@@ -3946,6 +3996,29 @@ mod tests {
         assert!(settings.busy.get(&extension_calendar_key("skolengo", "alex")).is_none(), "its busy choice gone");
         assert!(settings.calendars.get(&extension_calendar_key("skolengo", "alex")).is_none(), "its calendar gone");
         assert_eq!(settings.busy.get(&extension_calendar_key("planity", "me")), Some(&false), "the other extension's choice stays");
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// A set of tasks' list (`[extensions.lists]`) round-trips; "" takes it
+    /// out (the set is not brought); Remove forgets it whether or not the
+    /// lessons stay, another extension's left; a device before it keeps the table.
+    #[test]
+    fn an_extension_s_task_list_round_trips_and_is_forgotten() {
+        let path = std::env::temp_dir().join(format!("sioul-extension-lists-{}.toml", std::process::id()));
+        let _ = std::fs::remove_file(&path);
+        let read = || toml::from_str::<Config>(&std::fs::read_to_string(&path).unwrap_or_default()).unwrap().extensions;
+        set_extension_list(&path, "github", "assigned", " local/github ").unwrap();
+        set_extension_list(&path, "github", "reviews", "local/github").unwrap();
+        set_extension_list(&path, "other", "assigned", "cloud/other").unwrap();
+        let settings = read();
+        assert_eq!(settings.lists.get(&extension_calendar_key("github", "assigned")).map(String::as_str), Some("local/github"), "trimmed");
+        set_extension_list(&path, "github", "reviews", "").unwrap();
+        assert!(read().lists.get(&extension_calendar_key("github", "reviews")).is_none(), "\"\" takes it out");
+        forget_extension_books(&path, "github").unwrap();
+        assert!(read().lists.get(&extension_calendar_key("github", "assigned")).is_none(), "Remove forgets its lists");
+        assert_eq!(read().lists.len(), 1, "the other extension's list stays");
+        forget_extension(&path, "other").unwrap();
+        assert!(read().lists.is_empty());
         let _ = std::fs::remove_file(&path);
     }
 

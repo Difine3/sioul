@@ -20,7 +20,7 @@ Un plan écrit en liste est un mur : chaque ligne est là d’un coup, et l’
 - Comment s’est passée chaque journée, le temps que vous avez passé et où vous en étiez restent dans des fichiers lisibles sur vos appareils. Entre vos appareils, ils voyagent scellés, par un dossier que votre propre synchronisation transporte : le dossier et son serveur voient que quelque chose a changé, jamais quoi ([Le partage](sharing.md)).
 - Une liste peut vivre sur cet appareil seulement. Elle ne rejoint alors vos autres appareils que par ce partage scellé.
 - Ce que vous notez sur une tâche (ce qu’elle demande, ce qu’elle apporte, comment ça s’est passé) fait partie de la tâche : c’est donc gardé sur votre serveur d’agenda, comme le reste de la tâche. Choisissez un serveur à qui vous le confiez, ou une liste gardée sur cet appareil.
-- GitHub, si vous l’activez, est seulement lu, avec un jeton à vous gardé dans votre trousseau : rien n’est écrit sur GitHub.
+- GitHub, par son extension (Paramètres ▸ Extensions), est seulement lu, avec un jeton à vous gardé dans votre trousseau : rien n’est écrit sur GitHub.
 - Il n’y a pas de serveur de Sioul. Rien de vos tâches ni de vos journées ne va ailleurs que là où vous l’avez réglé.
 
 ## Maintenant {#now}
@@ -385,7 +385,7 @@ Le ⚙ en haut de la page :
     - **Des journées égales** : désactivé sauf si vous l’activez ;
     - **Du temps pour vous** : activé sauf si vous le désactivez.
 - **Ce qui est du travail** et **Ce qui est à vous** : les catégories qui disent à quoi sert une tâche ([Heures](hours.md)).
-- **Code**, en dernier : **Tickets et pull requests GitHub en tâches**, désactivé sauf si vous l’activez. Les vôtres arrivent dans une liste « GitHub » gardée sur cet appareil, jamais sur un serveur d’agendas, toutes les trente minutes ; l’activer crée cette liste ici, la seule liste que Sioul crée sur cet appareil (supprimée, elle n’est recréée qu’en désactivant puis réactivant GitHub). Avec le partage entre vos appareils, sa partie **Listes gardées ici** porte cette liste à vos autres appareils, scellée, comme toute liste gardée sur un appareil ([Ce qui voyage depuis cet appareil](sharing.md#what-travels-from-this-device)). Rien n’est écrit sur GitHub.
+- **Code**, en dernier, seulement là où le connecteur GitHub propre à Sioul (Sioul 0.1.0 et avant) était activé : « GitHub vient désormais par une extension. », avec **Activer**, qui apporte les mêmes tâches dans la même liste, avec le jeton que Sioul garde déjà. D’ici là, ces tâches restent telles quelles et ne sont plus mises à jour. Les tickets et pull requests de GitHub viennent désormais par [son extension](settings.md#extensions), dans une liste que vous choisissez.
 
 ### Une date demandée et son heure {#a-date-asked-and-its-hour}
 
@@ -698,7 +698,7 @@ Vérifiés aussi, avec au plus des étapes et sans attentes : GNOME Evolution,
 - Google : OAuth 2.0 pour les applications natives (RFC 8252) avec PKCE (RFC 7636, S256), par une adresse de bouclage sur un port au hasard ; le jeton de rafraîchissement dans le trousseau, le jeton d’accès en mémoire seulement.
 - Le partage entre vos appareils : chaque enregistrement scellé avec XChaCha20-Poly1305 (un nonce aléatoire de 24 octets chacun, lié à sa place), sous une clé tirée de votre phrase de passe par Argon2id (64 Mio, 3 passes) et gardée dans le trousseau de chaque appareil. La partie **Temps** porte le temps noté, la séance en cours, les revues du jour, la météo du jour et où vous en étiez ; **Listes gardées ici** porte les listes de tâches gardées sur cet appareil ([Le partage](sharing.md#what-it-protects-and-what-it-cannot-hide)).
 - Les fichiers, sous Linux : les revues dans `~/.local/share/sioul/reviews/`, le temps dans `~/.local/share/sioul/time/`, en TOML lisible ; ailleurs, les dossiers de données du système.
-- GitHub, quand vous l’activez : son API REST, en lecture seule, avec un jeton à portée limitée gardé dans le trousseau ; les tickets arrivent dans une liste gardée sur cet appareil, que la partie « Listes gardées ici » du partage porte à vos autres appareils, scellée.
+- GitHub, par son extension : son API REST, en lecture seule, avec un jeton à portée limitée gardé dans l’entrée du trousseau de l’extension ; les tickets arrivent dans une liste que vous choisissez, liés par leur lien aux tâches que vous avez déjà, jamais en double.
 
 ### En ligne de commande {#from-the-command-line}
 

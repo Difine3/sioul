@@ -259,6 +259,8 @@ pub(crate) fn start(qt: &QtThread, shared: &Arc<Shared>, kind: &'static str, ste
     shown(&qt, serde_json::json!({ "running": true, "done": 0, "total": total, "line": say("batch-running", &[("done", "0".into()), ("total", total.to_string())]), "failed": [] }));
     std::thread::spawn(move || {
         let accounts = accounts_of(&steps);
+        // The cards a Delete takes out, as they were: a set's that lets go of deleted cards lets them go.
+        let removing: Vec<(PathBuf, String)> = steps.iter().filter_map(|(_, step)| match step { Step::Remove { path, before } => Some((path.clone(), before.clone())), _ => None }).collect();
         let now = jiff::Timestamp::now().as_second();
         let dir = contactbatch::records_dir();
         contactbatch::forget_old(&dir, now);
@@ -271,6 +273,9 @@ pub(crate) fn start(qt: &QtThread, shared: &Arc<Shared>, kind: &'static str, ste
             }
         });
         end();
+        for (_, before) in removing.iter().filter(|(path, _)| !crate::files::exists(path)) {
+            crate::extensions::let_go_removed(before);
+        }
         for account in &accounts {
             crate::pim::nudge(&shared, account);
         }

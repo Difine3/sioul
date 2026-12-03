@@ -30,6 +30,10 @@ pub enum CredField {
     /// A link the person pastes, such as a calendar's private feed: shown
     /// plain, hidden from the log as every value is.
     WebAddress,
+    /// An access token the person makes on the service's own site and pastes
+    /// (GitHub's fine-grained token): masked as a password. Added in version
+    /// 1; a Sioul before it leaves out an offer that asks for one.
+    Token,
 }
 
 impl CredField {
@@ -42,17 +46,20 @@ impl CredField {
             Self::Server => "server",
             Self::OneTimeCode => "one-time-code",
             Self::WebAddress => "web-address",
+            Self::Token => "token",
         }
     }
 
-    /// Whether Sioul masks this field as it is typed: the password alone.
+    /// Whether Sioul masks this field as it is typed: a password or a token.
     pub fn masked(self) -> bool {
-        matches!(self, Self::Password)
+        matches!(self, Self::Password | Self::Token)
     }
 }
 
 /// The most credential fields a sign-in may ask for.
 const MOST_CREDS: usize = 4;
+/// The most senders whose mail wakes an extension.
+const MOST_WOKEN_BY: usize = 4;
 
 /// Words in both of Sioul's languages (either may be left out: the other shows).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default)]
@@ -98,6 +105,19 @@ pub struct Offer {
     /// shows its own words.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty", deserialize_with = "fields_read")]
     pub fields: BTreeMap<String, FieldWords>,
+    /// Where the person makes the access token a `token` field asks for: an
+    /// `https` address on a host of `hosts` or a domain one is under
+    /// (`github.com` for `api.github.com`), opened in the system's browser by
+    /// a button of Sioul's form. Only with a `token` field. A Sioul before it
+    /// passes it over.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub make_token: Option<String>,
+    /// The senders whose mail, proven by its signature, makes Sioul refresh
+    /// the extension soon (`notifications@github.com`): nothing of the
+    /// message is handed over. Each on a host of `hosts` or a domain one is
+    /// under; four at most. A Sioul before it passes it over.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub woken_by: Vec<String>,
     /// An `https` address, or a name beside the manifest.
     pub file: String,
     pub sha256: String,
@@ -282,10 +302,18 @@ pub fn check(offer: &Offer) -> Result<(), String> {
                 return fault("a credential field asked for twice");
             }
         }
-        // A password is always among them: Sioul shows no credentials form without one.
-        if !offer.credentials.contains(&CredField::Password) {
-            return fault("a credentials sign-in without a password");
+        // A password or a token is always among them: Sioul shows no credentials form without one.
+        if !offer.credentials.iter().any(|c| matches!(c, CredField::Password | CredField::Token)) {
+            return fault("a credentials sign-in without a password or a token");
         }
+    }
+    if let Some(make) = &offer.make_token
+        && (!offer.credentials.contains(&CredField::Token) || !make_token_named(make, &offer.hosts))
+    {
+        return fault("a page to make a token that is not one of its hosts', or no token asked");
+    }
+    if offer.woken_by.len() > MOST_WOKEN_BY || !offer.woken_by.iter().all(|address| sender_named(address, &offer.hosts)) {
+        return fault("a sender to wake it that is not one of its hosts'");
     }
     if offer.sha256.len() != 64 || !offer.sha256.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b)) {
         return fault("a SHA-256 that is not 64 lower-case hexadecimal digits");
@@ -294,6 +322,38 @@ pub fn check(offer: &Offer) -> Result<(), String> {
         return fault("a file that is neither an https address nor a name beside the manifest");
     }
     Ok(())
+}
+
+/// Whether `domain` is one of `hosts`, or the organisational domain one of
+/// them is under (`github.com` for `api.github.com`): never a public suffix
+/// (`com`, `co.uk`, `github.io` for `x.github.io`), whose names belong to
+/// whoever registered them (`trust::organisational`).
+fn under_hosts(domain: &str, hosts: &[String]) -> bool {
+    let domain = domain.to_ascii_lowercase();
+    host_name(&domain) && hosts.iter().any(|host| {
+        let host = host.to_ascii_lowercase();
+        host == domain || (host.ends_with(&format!(".{domain}")) && crate::trust::organisational(&host).as_deref() == Some(domain.as_str()))
+    })
+}
+
+/// A page to make a token: `https`, 1,024 characters at most, no user name,
+/// no space, its host one of `hosts` or a domain one of them is under.
+pub fn make_token_named(address: &str, hosts: &[String]) -> bool {
+    let Some(rest) = address.strip_prefix("https://") else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    address.len() <= 1024 && !authority.contains('@') && !authority.contains(':') && !address.bytes().any(|b| b.is_ascii_whitespace() || b.is_ascii_control()) && under_hosts(authority, hosts)
+}
+
+/// The host of a page to make a token, as Sioul's button says it ("github.com").
+pub fn make_token_site(address: &str) -> String {
+    address.strip_prefix("https://").and_then(|rest| rest.split(['/', '?', '#']).next()).unwrap_or("").to_ascii_lowercase()
+}
+
+/// A sender whose mail wakes an extension: `local@domain` in lower case, the
+/// domain one of `hosts` or a domain one of them is under.
+fn sender_named(address: &str, hosts: &[String]) -> bool {
+    let Some((local, domain)) = address.split_once('@') else { return false };
+    address.len() <= 254 && !local.is_empty() && address == address.to_ascii_lowercase() && local.bytes().all(|b| b.is_ascii_alphanumeric() || b"._+-".contains(&b)) && under_hosts(domain, hosts)
 }
 
 /// A host's name, exactly: labels of letters, digits and `-`, a dot between
@@ -524,7 +584,7 @@ mod tests {
         // Unknown kind, no password, a field twice, more than four, and both a
         // redirect sign-in and credentials: each leaves the offer out. A link counts in the four.
         for credentials in [
-            r#""token", "password""#,
+            r#""api-key", "password""#,
             r#""web_address", "password""#,
             r#""email", "username""#,
             r#""password", "password""#,
@@ -538,6 +598,53 @@ mod tests {
         // SAMPLE keeps its redirect sign_in; adding credentials beside it is a fault.
         let both = SAMPLE.replace(r#"file = "timetable-0.1.0.wasm""#, "credentials = [\"password\"]\nfile = \"timetable-0.1.0.wasm\"");
         assert!(parse(&both).unwrap().offers.is_empty(), "a redirect sign-in and credentials together");
+    }
+
+    /// A token sign-in: `token` alone is enough, masked; its page to make one
+    /// is on a host of the list or a domain one is under, and only beside a
+    /// token; the senders that wake it likewise.
+    #[test]
+    fn a_token_its_page_and_its_senders_are_read_and_checked() {
+        let github = |more: &str| {
+            SAMPLE
+                .replace(r#"sign_in = "example-app://sign-in-callback""#, &format!("credentials = [\"token\"]\n{more}"))
+                .replace(r#"hosts = ["api.example.org", "sso.example.org"]"#, r#"hosts = ["api.example.org"]"#)
+                .replace(r#"brings = ["agenda"]"#, r#"brings = ["tasks"]"#)
+        };
+        let read = parse(&github(r#"make_token = "https://example.org/settings/tokens/new?name=Sioul&issues=read"
+woken_by = ["notifications@example.org"]"#))
+        .unwrap();
+        let offer = &read.offers[0];
+        assert_eq!(offer.credentials, vec![CredField::Token]);
+        assert!(CredField::Token.masked() && CredField::Token.tag() == "token");
+        assert_eq!(serde_json::to_value(CredField::Token).unwrap(), "token");
+        assert!(offer.usable(), "tasks are a kind this Sioul takes");
+        assert_eq!(make_token_site(offer.make_token.as_deref().unwrap()), "example.org");
+        assert_eq!(offer.woken_by, vec!["notifications@example.org".to_string()]);
+        assert!(parse(&github("")).unwrap().offers.len() == 1, "neither is needed");
+        for (more, why) in [
+            (r#"make_token = "https://elsewhere.example.com/new""#, "another host"),
+            (r#"make_token = "https://org/new""#, "a top-level domain alone"),
+            (r#"make_token = "https://example.org.uk/new""#, "not the host's own domain"),
+            (r#"make_token = "http://example.org/new""#, "not https"),
+            (r#"make_token = "https://user@example.org/new""#, "a user name"),
+            (r#"make_token = "https://example.org:8443/new""#, "a port"),
+            (r#"woken_by = ["notifications@elsewhere.example.com"]"#, "a sender of another host"),
+            (r#"woken_by = ["Notifications@example.org"]"#, "not in lower case"),
+            (r#"woken_by = ["a@example.org", "b@example.org", "c@example.org", "d@example.org", "e@example.org"]"#, "five senders"),
+        ] {
+            let read = parse(&github(more)).unwrap();
+            assert!(read.offers.is_empty() && read.left_out.len() == 1, "{why}");
+        }
+        // A page to make a token without a token field: a fault.
+        let password = SAMPLE.replace(r#"sign_in = "example-app://sign-in-callback""#, "credentials = [\"password\"]\nmake_token = \"https://api.example.org/new\"");
+        assert!(parse(&password).unwrap().offers.is_empty());
+        // A public suffix is never a domain the hosts are under.
+        assert!(!make_token_named("https://github.io/new", &["octo--x.github.io".to_string()]));
+        assert!(!make_token_named("https://co.uk/new", &["api.example.co.uk".to_string()]));
+        assert!(make_token_named("https://example.co.uk/new", &["api.example.co.uk".to_string()]));
+        // A token beside a password is fine.
+        assert_eq!(parse(&credentials_sample(r#""username", "token""#)).unwrap().offers.len(), 1);
     }
 
     #[test]

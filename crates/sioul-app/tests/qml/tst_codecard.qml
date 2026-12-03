@@ -25,6 +25,12 @@ Item {
     QtObject {
         id: mock
 
+        function githubInvite() {
+
+            return ""
+
+        }
+
         function text(key) {
             return key
         }

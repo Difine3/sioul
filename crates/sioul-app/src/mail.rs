@@ -1693,11 +1693,10 @@ pub(crate) fn finish_all(qt: &QtThread, shared: &Arc<Shared>) {
     }
 }
 
-/// Every watcher: mail, calendars and contacts, GitHub.
+/// Every watcher: mail, calendars and contacts.
 fn every_watcher(shared: &Shared) -> Vec<Arc<sioul_sync::Control>> {
     let mut all: Vec<Arc<sioul_sync::Control>> = shared.watchers.lock().map(|w| w.values().cloned().collect()).unwrap_or_default();
     all.extend(shared.dav_watchers.lock().map(|w| w.values().cloned().collect::<Vec<_>>()).unwrap_or_default());
-    all.extend(shared.github.lock().ok().and_then(|g| g.clone()));
     all
 }
 
@@ -1857,7 +1856,12 @@ fn perform_moving(work: &Work, shared: &Shared, moved: &mut Vec<(PathBuf, PathBu
             match sioul_core::vdir::remove_item(file) {
                 Ok(()) => {
                     crate::pim::nudge(shared, account);
-                    if let (Some(text), Some(root)) = (before, load_config().records_root()) {
+                    let config = load_config();
+                    // A card of a set that lets go of deleted cards (GitHub's people): never made again.
+                    if let Some(text) = &before {
+                        crate::extensions::let_go_removed(text);
+                    }
+                    if let (Some(text), Some(root)) = (before, config.records_root()) {
                         crate::letters::untie_removed(&root, &text);
                     }
                     None

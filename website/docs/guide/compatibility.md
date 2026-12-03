@@ -27,7 +27,7 @@ Nothing here goes beyond what is built. The standards behind each line, and wher
 | [Logins and keys](#logins-and-keys) | Bitwarden (its cloud, your own server, Vaultwarden); OpenPGP with GnuPG and other mail programs | GnuPG **tested** both ways; Bitwarden **tested** with a real vault, in daily use (6 October 2026) |
 | [Antivirus and scanned letters](#antivirus-and-scanned-letters) | ClamAV, Microsoft Defender, Tesseract and Poppler | **Tested** on Linux; Defender **expected** |
 | [AI agents](#ai-agents) | Claude Code, Claude Desktop, other MCP clients that start a program | **Tested** on its own, and inside Claude Code (10 November 2026); not yet inside Claude Desktop |
-| [GitHub](#github) | your issues and pull requests, read with a token | **Tested** against a stand-in of GitHub |
+| [GitHub](#github) | your issues and pull requests, read with a token, through its extension | **Not tested** with GitHub itself |
 | [Systems](#systems) | Linux (AppImage, Flatpak), Windows 10 and 11, macOS 13 and later; Android 9 and later (an APK) | Linux in daily use; Windows and macOS built and tested by GitHub, not yet run by a person; Android in daily use on one phone |
 
 ## Mail
@@ -200,7 +200,7 @@ How to connect one, and what it may see: [Using an AI agent](ai-agent.md).
 
 | Feature | What it needs | Tested with | Expected with | Limits |
 |---|---|---|---|---|
-| Your issues and pull requests as tasks | a fine-grained token, read only | a stand-in of GitHub | github.com | GitHub refused the searches of fine-grained tokens until Sioul's fix of 6 October 2026, not tried with GitHub since. Nothing is written to GitHub. GitHub Enterprise Server, GitLab, Codeberg: not supported |
+| Your issues and pull requests as tasks, through the GitHub extension | a fine-grained token, read only | the tasks' door with invented issues | github.com | not tried with GitHub itself. Nothing is written to GitHub. GitHub Enterprise Server, GitLab, Codeberg: not supported |
 
 ## Systems
 
@@ -229,7 +229,7 @@ Worth trying, and welcome in [GitHub issues](https://github.com/aurelienpierre/s
 - Inviting people from a calendar on Nextcloud, and on Google: who sent the invitation, and that it came once.
 - Sharing an agenda and your availability on a real Nextcloud (two users, and a second Nextcloud) and at Google, Google's public free/busy link included.
 - A child's event taken: its copy at Google and on Nextcloud, and the invitation answered from Google Calendar, Outlook and Nextcloud.
-- Google itself, and GitHub itself since the fix of 6 October 2026.
+- Google itself, and GitHub itself (through its extension).
 - A security key on GitHub, Google and Proton in Sites; a call with the microphone and the camera, and changing them during a real call on Jitsi, Google Meet or Teams; a PDF a site shows.
 - A site that keeps its login inside its page, such as Discord, staying logged in after Sioul quits.
 - Bitwarden on your own server or Vaultwarden.

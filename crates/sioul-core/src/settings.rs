@@ -640,15 +640,12 @@ pub fn for_view(view: &str, config: &Config, tr: &Translator, lists: &[(String, 
             let tasks = &crate::words::Words::of(config).tasks;
             b.push("quiet.work", "quiet-work", Kind::Words, SettingValue::Texts(tasks.work.clone()));
             b.push("quiet.personal", "quiet-personal", Kind::Words, SettingValue::Texts(tasks.personal.clone()));
-            // GitHub, last and off: its issues and reviews as tasks, once asked.
-            b.group = tr.text("set-code-group", None);
-            b.push("github.enabled", "github", Kind::Bool, SettingValue::Bool(config.github.enabled));
+            // GitHub's issues come through its extension now (Settings ▸ Extensions):
+            // where Sioul's own connector was on, one line that invites, with Enable,
+            // which moves its list, its switches and its token there (docs/github.md).
             if config.github.enabled {
-                b.push("github_token", "github-token", Kind::Secret, SettingValue::Bool(false));
-                b.push("github.assigned", "github-assigned", Kind::Bool, SettingValue::Bool(config.github.assigned));
-                b.push("github.reviews", "github-reviews", Kind::Bool, SettingValue::Bool(config.github.reviews));
-                b.push("github.created", "github-created", Kind::Bool, SettingValue::Bool(config.github.created));
-                b.push("github.mentioned", "github-mentioned", Kind::Bool, SettingValue::Bool(config.github.mentioned));
+                b.group = tr.text("set-code-group", None);
+                b.push("github.move", "github-move", Kind::Action, SettingValue::Bool(false));
             }
         }
         // The Notes page's own: the notes folder first (this device's own, `case_store`),
@@ -1813,7 +1810,7 @@ mod tests {
         // beside how far back) and under them (the AI's key).
         assert_eq!(keys("account:a"), vec!["account.a.area", "account.a.history_weeks", "account.a.fetch_minutes", "account.a.shield", "account.a.shield_ai"]);
         assert_eq!(keys("accounts"), vec!["fetch_minutes", "ai_key"]);
-        assert_eq!(keys("tasks"), vec!["office_hours", "tasks.kind", "tasks.estimate", "tasks.list", "tasks.new_area", "tasks.blocks", "tasks.block_alarms", "reminders.waits", "planning.start", "planning.window_days", "planning.even_days", "planning.gain_slots", "quiet.work", "quiet.personal", "github.enabled"]);
+        assert_eq!(keys("tasks"), vec!["office_hours", "tasks.kind", "tasks.estimate", "tasks.list", "tasks.new_area", "tasks.blocks", "tasks.block_alarms", "reminders.waits", "planning.start", "planning.window_days", "planning.even_days", "planning.gain_slots", "quiet.work", "quiet.personal"]);
         assert_eq!(for_view("tasks", &config, &tr, &[("acct/plan".into(), "Plan".into())], None).iter().find(|s| s.key == "tasks.list").unwrap().choices.len(), 2);
         // A lane's help holds no setting: the senders you know are Porch ⚙'s alone, the
         // automatic senders' words Settings ▸ Words'.

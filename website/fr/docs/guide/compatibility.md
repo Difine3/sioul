@@ -27,7 +27,7 @@ Rien ici ne va au-delà de ce qui est construit. Les normes derrière chaque lig
 | [Identifiants et clés](#logins-and-keys) | Bitwarden (son cloud, votre propre serveur, Vaultwarden) ; OpenPGP avec GnuPG et les autres logiciels de courriel | GnuPG **testé** dans les deux sens ; Bitwarden **testé** avec un vrai coffre, utilisé chaque jour (6 octobre 2026) |
 | [Antivirus et courrier scanné](#antivirus-and-scanned-letters) | ClamAV, Microsoft Defender, Tesseract et Poppler | **Testé** sur Linux ; Defender **attendu** |
 | [Agents d’IA](#ai-agents) | Claude Code, Claude Desktop, les autres clients MCP qui lancent un programme | **Testé** seul, et dans Claude Code (10 novembre 2026) ; pas encore dans Claude Desktop |
-| [GitHub](#github) | vos tickets et pull requests, lus avec un jeton | **Testé** face à une imitation de GitHub |
+| [GitHub](#github) | vos tickets et pull requests, lus avec un jeton, par son extension | **Pas testé** avec GitHub lui-même |
 | [Systèmes](#systems) | Linux (AppImage, Flatpak), Windows 10 et 11, macOS 13 et suivants ; Android 9 et suivants (un APK) | Linux utilisé chaque jour ; Windows et macOS construits et testés par GitHub, pas encore lancés par une personne ; Android utilisé chaque jour sur un téléphone |
 
 ## Courriels {#mail}
@@ -200,7 +200,7 @@ Comment en connecter un, et ce qu’il peut voir : [Avec un agent d’IA](ai-a
 
 | Fonction | Ce qu’il faut | Testé avec | Attendu avec | Limites |
 |---|---|---|---|---|
-| Vos tickets et vos pull requests comme tâches | un jeton à droits fins, en lecture seule | une imitation de GitHub | github.com | GitHub refusait les recherches faites avec un jeton à droits fins jusqu’à la correction de Sioul du 6 octobre 2026, pas essayée avec GitHub depuis. Rien n’est écrit sur GitHub. GitHub Enterprise Server, GitLab, Codeberg : non pris en charge |
+| Vos tickets et vos pull requests comme tâches, par l’extension GitHub | un jeton à droits fins, en lecture seule | la porte des tâches avec des tickets inventés | github.com | pas essayé avec GitHub lui-même. Rien n’est écrit sur GitHub. GitHub Enterprise Server, GitLab, Codeberg : non pris en charge |
 
 ## Systèmes {#systems}
 
@@ -229,7 +229,7 @@ Sur Ubuntu 24.04 et suivants, l’AppImage fait tourner les sites sans le bac à
 - Inviter des personnes depuis un agenda sur Nextcloud, et sur Google : qui a envoyé l’invitation, et qu’elle est arrivée une fois.
 - Partager un agenda et vos disponibilités sur un vrai Nextcloud (deux utilisateurs, et un second Nextcloud) et chez Google, le lien public des heures prises de Google compris.
 - L’événement d’un enfant dont on se charge : sa copie chez Google et sur Nextcloud, et l’invitation à laquelle on répond depuis Google Agenda, Outlook et Nextcloud.
-- Google lui-même, et GitHub lui-même depuis la correction du 6 octobre 2026.
+- Google lui-même, et GitHub lui-même (par son extension).
 - Une clé de sécurité sur GitHub, Google et Proton dans les sites ; un appel avec le micro et la caméra, et leur changement pendant un vrai appel sur Jitsi, Google Meet ou Teams ; un PDF montré par un site.
 - Un site qui garde sa connexion dans sa page, comme Discord, qui reste connecté après la fermeture de Sioul.
 - Bitwarden sur votre propre serveur ou Vaultwarden.

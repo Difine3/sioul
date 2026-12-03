@@ -969,6 +969,71 @@ Item {
                     }
                 }
 
+                // Sioul's own GitHub connector was on here: GitHub now comes as an extension,
+                // said until Enable has moved it or you put it away (docs/github.md, "The move").
+                // Looked at again each time the Porch shows: what it needs is read meanwhile.
+                Panel {
+                    id: githubCard
+
+                    property string text: ""
+
+                    function look() {
+                        githubCard.text = page.sioul.viewFlag("github-invite-left") ? "" : page.sioul.githubInvite()
+                    }
+
+                    objectName: "githubInvite"
+                    visible: githubCard.text !== ""
+                    Layout.fillWidth: true
+                    theme: page.theme
+                    Component.onCompleted: githubCard.look()
+
+                    Connections {
+                        target: page
+
+                        function onVisibleChanged() {
+                            if (page.visible)
+                                githubCard.look()
+                        }
+                    }
+
+                    ColumnLayout {
+                        anchors.fill: parent
+                        spacing: 6
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: githubCard.text
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: page.theme.text
+                        }
+                        Flow {
+                            Layout.fillWidth: true
+                            spacing: 8
+
+                            // Enable: the card goes for now, and comes back at the next look
+                            // unless the move was made (the extension enabled here).
+                            Button {
+                                objectName: "githubInviteEnable"
+                                text: page.sioul.text("github-invite-enable")
+                                highlighted: true
+                                onClicked: {
+                                    page.sioul.setSetting("github.move", "true")
+                                    githubCard.text = ""
+                                }
+                            }
+                            Button {
+                                flat: true
+                                text: page.sioul.text("porch-hours-leave")
+                                onClicked: {
+                                    page.sioul.setViewFlag("github-invite-left", true)
+                                    githubCard.text = ""
+                                }
+                            }
+                        }
+                    }
+                }
+
                 // Day one of mail's topics: the topics Sioul started from the senders it
                 // knows, said once, until you put it away (docs/topics.md, "Topic presets").
                 Panel {

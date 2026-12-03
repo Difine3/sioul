@@ -2454,6 +2454,50 @@ Panel {
                 wrapMode: Text.Wrap
                 color: panel.theme.muted
             }
+            // Where it comes from, when an extension brought it (GitHub's issue): "From GitHub",
+            // its labels, who it is assigned to and why it is yours, the service's words as plain
+            // text. Its link is among its ties below. Made only when it shows.
+            Loader {
+                id: brought
+
+                readonly property var view: panel.detail && panel.detail.brought ? panel.detail.brought : null
+
+                objectName: "taskBrought"
+                active: !panel.form && brought.view !== null
+                visible: brought.active
+                Layout.fillWidth: true
+                Layout.topMargin: 6
+
+                sourceComponent: Section {
+                    theme: panel.theme
+                    title: brought.view ? brought.view.title : ""
+
+                    GridLayout {
+                        Layout.fillWidth: true
+                        columns: 2
+                        columnSpacing: 12
+                        rowSpacing: 4
+
+                        Repeater {
+                            model: brought.view ? brought.view.rows.length * 2 : 0
+
+                            delegate: Label {
+                                required property int index
+
+                                readonly property var row: brought.view.rows[Math.floor(index / 2)]
+                                readonly property bool isLabel: index % 2 === 0
+
+                                Layout.fillWidth: !isLabel
+                                Layout.alignment: Qt.AlignTop
+                                text: isLabel ? row[0] : row[1]
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                color: isLabel ? panel.theme.muted : panel.theme.text
+                            }
+                        }
+                    }
+                }
+            }
             RelatedList {
                 Layout.fillWidth: true
                 Layout.topMargin: 6

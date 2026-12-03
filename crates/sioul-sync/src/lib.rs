@@ -69,7 +69,6 @@
 //! - [`dav`]: contacts and calendars on a server (CardDAV, CalDAV), synced both ways with the folders on disk.
 //! - [`google`]: Google's calendars and contacts, signed in with OAuth 2.0.
 //! - [`google_tasks`]: Google Tasks, over its REST API.
-//! - [`github`]: GitHub's REST API, read only: the issues and pull requests that are yours.
 //! - [`bitwarden`]: a Bitwarden vault, read only: logins and their one-time codes, to fill a site's form.
 //! - [`favicon`]: a site's own icon, asked of the site itself.
 //! - [`geocode`]: where an address is, asked of OpenStreetMap's geocoder.
@@ -139,7 +138,6 @@ pub mod filters;
 pub mod geocode;
 // hours: an office's opening hours looked up because you pressed Look up (`sioul_core::hourslookup`).
 pub mod hours;
-pub mod github;
 pub mod google;
 pub mod google_tasks;
 pub mod history;
@@ -480,7 +478,6 @@ impl SyncError {
             SyncError::TlsName { .. } => "sync-error-tls-names",
             SyncError::Login(d) if d == google::SIGN_IN_AGAIN => "sync-error-google-again",
             SyncError::Login(d) if d == google::IN_TESTING => "sync-error-google-testing",
-            SyncError::Login(d) if d == github::TOKEN_REFUSED => "sync-error-github-token",
             // Microsoft's refusals, each with what to do (microsoft.rs).
             SyncError::Login(d) if microsoft::message_of(d).is_some() => microsoft::message_of(d).unwrap_or("sync-error-login"),
             SyncError::Login(_) => "sync-error-login",

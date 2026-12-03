@@ -90,7 +90,9 @@ impl Default for Limits {
             request_time: Duration::from_secs(30),
             request_body: 256 * 1024,
             answer_body: 4 * MIB,
-            call: 64 * 1024,
+            // Twice the memo's bound (`reply::MOST_MEMO`, measured escaped), which a
+            // refresh hands back, with room for the rest of the call.
+            call: 2 * sioul_core::extensions::reply::MOST_MEMO,
             ask: MIB,
             answer: 5 * MIB,
             reply: 8 * MIB,

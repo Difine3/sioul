@@ -225,7 +225,7 @@ Relever ne change rien sur le serveur : aucun courriel n’est marqué lu parc
 | Le serveur que la fiche d’un contact donne pour sa photo | une demande de l’image, sans rien de vous | seulement quand vous appuyez sur **Charger la photo** sur cette fiche, une fois |
 | Anthropic | l’objet et les 4 000 premiers caractères du texte de chaque courriel d’une adresse que vous protégez, codes et numéros de compte masqués | seulement avec **Laisser l’IA le lire d’abord**, et votre propre clé |
 | L’agent d’IA que vous connectez, et son fournisseur | ce qu’il lit | seulement si vous en connectez un ([Avec un agent d’IA](ai-agent.md)) |
-| GitHub | votre jeton ; des recherches de vos tickets et pull requests | seulement si vous activez GitHub |
+| GitHub, par son extension | votre jeton ; des recherches de vos tickets et pull requests | seulement si vous activez l’extension GitHub |
 | Votre serveur Bitwarden, et sa propre page de clé de sécurité quand votre clé est votre deuxième étape | votre connexion, pour ouvrir votre coffre | quand vous déverrouillez votre coffre |
 | Votre Nextcloud (celui de Murena compris) | les fichiers scellés du dossier de partage ; pour rejoindre vos appareils par sa connexion, les questions de sa procédure de connexion, puis le mot de passe d’application qu’il a donné, rendu quand vous annulez ou arrêtez le partage | seulement si Sioul tient ce dossier à jour lui-même, ou va l’y chercher en secours ; quand vous choisissez **Se connecter à Murena** ou **Se connecter à un autre Nextcloud** |
 | Les serveurs de mise à jour de ClamAV | une demande de signatures de virus | une fois par jour, seulement quand votre système n’en garde aucune lui-même |

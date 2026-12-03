@@ -192,10 +192,9 @@ Code and details: [microsoft.md](microsoft.md).
 
 ## GitHub
 Code and details: [github.md](github.md).
-- The REST API at `https://api.github.com` only (GitHub Enterprise Server: not supported), `X-GitHub-Api-Version: 2022-11-28`, answers asked with their ETag (`If-None-Match`; a 304 costs nothing on the limits).
-- `GET /search/issues`, each search with `is:issue` or `is:pr`: a fine-grained token's search that could return both is refused with 422 ("Query must include 'is:issue' or 'is:pull-request'"). Sioul asked both at once until 098a9d5 (6 October 2026), and the whole sync stopped there.
-- A fine-grained personal access token, read only (Issues, Pull requests, Metadata), in the system keyring. Nothing is written to GitHub.
-- **Tested** against `tools/github-stand-in.py`, which refuses a mixed search as GitHub does; not against GitHub itself since the fix.
+- Through the GitHub extension (the extensions' repository, `github/`), on the tasks' door ([extensions.md](extensions.md#where-tasks-go-a-task-list-of-the-persons-own)): the REST API at `https://api.github.com` only (GitHub Enterprise Server: not supported), with a fine-grained personal access token, read only (Issues, Pull requests, Metadata), kept in the extension's keyring entry. Nothing is written to GitHub. Sioul's own connector (0.1.0 and before) left the code; what someone had with it moves to the extension on Enable ([github.md](github.md#the-move)).
+- GitHub's notification mail stays the core's: tied to the task whose link is its issue's address.
+- **Tested**: the tasks' door with invented issues, the move's parts, the mail's thread reading. **Not against GitHub itself.**
 
 ## Notes
 Code: `crates/sioul-core/src/notes.rs`; the guide: [Notes](https://sioul.aurelienpierre.com/guide/notes.html#the-same-folder-as-obsidian-and-nextcloud-notes).
@@ -287,7 +286,7 @@ Open-Meteo (weather), OpenStreetMap's Nominatim and map tiles, keys.openpgp.org 
 | Microsoft's sign-in, IMAP and SMTP | stand-ins of its token endpoint and of Exchange's IMAP and SMTP answers; Windows' Credential Manager in the Windows CI job, for a 4 KB refresh token | [microsoft.md](microsoft.md), "What was tested" |
 | Yahoo's mail: its servers found, its refusal of a password said with where to make an app password | Thunderbird's entry for yahoo.com as a fixture; a stand-in sending server on the computer; no Yahoo account, no login sent to Yahoo | [client.md](client.md), "Signing in to the servers" |
 | Finding the server of a domain kept at a host | Thunderbird's entry for ovh.net as a fixture; stand-ins for the settings files, the MX, the SRV records; a TLS server on the computer with a certificate made for the tests | [client.md](client.md), "Accounts: finding the servers" |
-| GitHub | `tools/github-stand-in.py` | [github.md](github.md), "What was tested" |
+| GitHub | the tasks' door with invented issues (`extensions::tasks`'s tests) | [github.md](github.md), "What was tested" |
 | OpenPGP | GnuPG 2.4, both ways | [client.md](client.md), "As built" |
 | Bitwarden | its key-derivation vectors; the live cloud with a made-up account; a real vault, in daily use | [sites.md](sites.md), "Bitwarden"; 6 October 2026 |
 | Sharing | a simulator of five sync behaviours; eDrive 1.9.2 on a phone | [database.md](database.md), "Tested"; [android.md](android.md) |

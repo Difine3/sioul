@@ -69,6 +69,12 @@ Item {
         signal lettersChanged()
         signal messageRead(string key, string reading, string invitation)
 
+        function githubInvite() {
+
+            return ""
+
+        }
+
         function text(key) {
             return ({ "notice-dismiss": "Dismiss", "notice-read": "Mark read", "ui-undo": "Undo" })[key] || key
         }

@@ -1341,8 +1341,8 @@ ColumnLayout {
             ColumnLayout {
                 id: secretBox
 
-                // Its words: the AI's key, GitHub's token.
-                readonly property string words: field.setting.key === "github_token" ? "set-github-token" : "set-ai-key"
+                // Its words: the AI's key.
+                readonly property string words: "set-ai-key"
 
                 spacing: 4
 
@@ -1381,14 +1381,6 @@ ColumnLayout {
                     flat: true
                     text: field.sioul.text(secretBox.words + "-forget")
                     onClicked: field.save(field.setting.key, "", field.setting.value)
-                }
-                // GitHub's page for a token, its rights filled in: read issues and pull requests.
-                Button {
-                    visible: field.setting.key === "github_token" && field.setting.value !== true
-                    implicitWidth: implicitContentWidth + leftPadding + rightPadding
-                    flat: true
-                    text: field.sioul.text("set-github-token-make")
-                    onClicked: Qt.openUrlExternally("https://github.com/settings/personal-access-tokens/new?name=Sioul&description=Read+issues+and+pull+requests&expires_in=366&issues=read&pull_requests=read&metadata=read")
                 }
             }
         }

@@ -11,7 +11,8 @@
 // timetable) with the calendar of yours its lessons go into, chosen here
 // (`extensionCalendar`), each set of contacts it brought (a business's
 // clients) with the address book of yours they go into (`extensionBook`),
-// Disable, Remove (which asks whether to take its lessons out of your
+// each set of tasks it brought (issues assigned to you) with the task list of
+// yours they go into or "Not brought" (`extensionList`), Disable, Remove (which asks whether to take its lessons out of your
 // calendars, and says its contacts stay), and the yes an update asks when it
 // wants more.
 // At its foot, the list in use (its number, when it was read, its signature
@@ -74,6 +75,13 @@ Item {
     function chooseBook(id, contactSet, choice) {
         if (choice !== "" && choice !== "place:" + contactSet.place)
             tab.sioul.extensionBook(id, contactSet.id, choice)
+    }
+
+    // A task list chosen for a set of tasks, or "" for not brought: kept, unless it is the one already chosen.
+    function chooseList(id, taskSet, choice) {
+        const now = taskSet.place === "" ? "" : "place:" + taskSet.place
+        if (choice !== now)
+            tab.sioul.extensionList(id, taskSet.id, choice)
     }
 
     ColumnLayout {
@@ -417,6 +425,50 @@ Item {
                             currentIndex: Math.max(0, contactSet.choices.findIndex(c => c.choice === "place:" + contactSet.modelData.place))
                             Accessible.name: tab.sioul.textWith("extension-book-for", "name", contactSet.modelData.name)
                             onActivated: index => tab.chooseBook(offer.modelData.id, contactSet.modelData, contactSet.choices[index].choice)
+                        }
+                    }
+                }
+                // Each set of tasks it brought: its name as the extension gave it (plain text, never
+                // Sioul's voice), where its tasks go and how it went, and the list chosen or "Not brought".
+                Repeater {
+                    model: offer.modelData.taskSets || []
+
+                    delegate: ColumnLayout {
+                        id: taskSet
+
+                        required property var modelData
+                        // "Not brought", the task lists of yours that may receive them, then a new list on each account.
+                        readonly property var choices: tab.view.lists || []
+
+                        objectName: "extensionTasks:" + taskSet.modelData.id
+                        Layout.fillWidth: true
+                        Layout.topMargin: 4
+                        spacing: 2
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: taskSet.modelData.name
+                            textFormat: Text.PlainText
+                            elide: Text.ElideRight
+                            font.bold: true
+                            color: tab.theme.text
+                        }
+                        Label {
+                            objectName: "extensionTasksLine:" + taskSet.modelData.id
+                            Layout.fillWidth: true
+                            text: taskSet.modelData.line
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: taskSet.modelData.warn ? tab.theme.warm : tab.theme.muted
+                        }
+                        ComboBox {
+                            objectName: "extensionList:" + taskSet.modelData.id
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: 460
+                            model: taskSet.choices.map(c => tab.theme.plain(c.label))
+                            currentIndex: Math.max(0, taskSet.choices.findIndex(c => c.choice === (taskSet.modelData.place === "" ? "" : "place:" + taskSet.modelData.place)))
+                            Accessible.name: tab.sioul.textWith("extension-list-for", "name", taskSet.modelData.name)
+                            onActivated: index => tab.chooseList(offer.modelData.id, taskSet.modelData, taskSet.choices[index].choice)
                         }
                     }
                 }

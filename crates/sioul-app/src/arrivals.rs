@@ -82,6 +82,11 @@ pub(crate) fn in_window(qt: &QtThread, shared: &Arc<Shared>, files: &[PathBuf], 
     let out = arrival::arrived(&here, files, first);
     crate::routetasks::said(qt, shared, &out.route_tasks);
     said(qt, shared, &out.rules, &device);
+    // An extension whose list names a sender of this mail (GitHub's notifications), that
+    // sender proven: refreshed soon, at most once a quarter of an hour; never at a first fetch.
+    if !first {
+        crate::extensions::woken_by_mail(Some(qt), &config, files);
+    }
 }
 
 /// Mail the phone's background step fetched (`steps::fetch_mail`), after
@@ -102,6 +107,9 @@ pub(crate) fn in_background(files: &[PathBuf], first: bool) {
         eprintln!("sioul: arrivals: {problem}");
     }
     post_on_phone(&config, &out.rules);
+    if !first {
+        crate::extensions::woken_by_mail(None, &config, files);
+    }
 }
 
 /// A rule's notices on a phone: posted (Notices.java) as the moment lets a

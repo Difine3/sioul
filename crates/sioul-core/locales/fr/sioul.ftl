@@ -4097,24 +4097,13 @@ task-limited = Cette liste est sur Google Tasks : ce que Google ne garde pas e
 
 # GitHub, une fois demandé : tickets et pull requests en tâches.
 set-code-group = Code
-set-github = Tickets et pull requests GitHub en tâches
-set-github-help = Pour qui travaille sur GitHub : ce qui vous revient arrive dans une liste « GitHub » sur cet appareil, toutes les trente minutes, et les courriels de notification de GitHub y sont liés. L’activer crée cette liste ici ; Sioul ne crée de lui-même aucune autre liste sur cet appareil. Rien n’est écrit sur GitHub.
-github-no-list = La liste de GitHub n’est pas sur cet appareil : désactivez puis réactivez GitHub dans les réglages des tâches pour la créer ici.
-set-github-token = Jeton GitHub
-set-github-token-help = Un jeton à droits fins qui lit les tickets et les pull requests, rien de plus, gardé dans le trousseau du système. « Créer un jeton sur GitHub » ouvre la page de GitHub avec ses droits remplis : choisissez les dépôts (tous les vôtres, ou certains), créez-le, et collez-le ici.
-set-github-token-kept = Un jeton est gardé.
-set-github-token-none = Pas encore de jeton : rien ne vient de GitHub.
-set-github-token-forget = Oublier le jeton
-set-github-token-make = Créer un jeton sur GitHub
-set-github-assigned = Qui vous sont attribués
-set-github-assigned-help = Les tickets et pull requests dont vous êtes l’un des responsables.
-set-github-reviews = Votre relecture demandée
-set-github-reviews-help = Les pull requests dont la relecture vous est demandée nommément.
-set-github-created = Ouverts par vous
-set-github-created-help = Vos propres tickets et pull requests, tant qu’ils sont ouverts.
-set-github-mentioned = Qui vous mentionnent
-set-github-mentioned-help = Là où quelqu’un a écrit votre nom. Souvent nombreux : désactivé sauf si vous les voulez.
-sync-error-github-token = GitHub a refusé le jeton : un nouveau se met dans les réglages des tâches, « Code ».
+set-github-move = Activer
+set-github-move-help = GitHub vient désormais par une extension. Activer apporte les mêmes tâches dans la même liste, avec le jeton que Sioul garde déjà : rien d’autre à régler. D’ici là, vos tâches GitHub restent telles quelles et ne sont plus mises à jour.
+github-invite = GitHub vient désormais par une extension. Activer remet vos tâches GitHub à jour dans la même liste, avec le jeton que Sioul garde déjà.
+github-invite-enable = Activer
+github-moving = GitHub vient désormais par une extension : ses tâches restent dans la même liste.
+github-moved = Les tâches de GitHub viennent désormais par son extension, dans la même liste.
+github-moved-routes = Les routes de ces projets ne nomment que l’expéditeur de GitHub et ne placent plus les nouveaux tickets ; ajoutez-y le nom du dépôt, sous la forme [propriétaire/dépôt] : { $projects }.
 note-not-here = Pas encore sur cet appareil : sa synchronisation est peut-être en cours (Nextcloud, Dropbox).
 ui-new = Nouveau
 new-mail = Un courriel
@@ -4388,6 +4377,35 @@ extension-book-new-here = Un nouveau carnet d’adresses sur cet appareil seulem
 extension-book-for = Le carnet d’adresses pour { $name }
 extension-book-chosen = Les contacts de { $name } vont désormais dans ce carnet d’adresses.
 extension-book-not-kept = Le carnet d’adresses choisi n’a pas pu être gardé dans vos réglages.
+extension-brings-tasks = Elle apporte des tâches : chacun de ses ensembles va dans une de vos listes de tâches, que vous choisissez, ou n’est pas apporté. Une tâche que vous avez déjà avec le même lien est gardée telle quelle et seulement marquée ; ce que vous changez sur une tâche reste à vous.
+extension-tasks-not-brought = Pas apportées. Choisissez une liste de tâches pour apporter ces tâches.
+extension-tasks-gone = La liste de tâches choisie pour lui n’existe plus, ou ne peut plus recevoir ces tâches : rien n’a été écrit. Choisissez-en une autre.
+extension-tasks-refused = Certaines de ses tâches n’ont pas pu être écrites dans { $list } ; le journal de l’extension sur cet appareil dit combien.
+extension-tasks-read = Dans { $list } : { $tasks ->
+        [one] une tâche, lue
+       *[other] { $tasks } tâches, lues
+    } { $when }.
+extension-tasks-next = Ses tâches vont dans { $list } au prochain passage.
+extension-list-not-brought = Pas apportées
+extension-list-new = Une nouvelle liste sur { $account }
+extension-list-new-here = Une nouvelle liste sur cet appareil seulement
+extension-list-for = La liste de tâches pour { $name }
+extension-list-chosen = Les tâches de { $name } vont désormais dans cette liste.
+extension-list-stopped = Les tâches de { $name } ne sont plus apportées ; celles déjà là restent telles quelles.
+extension-list-not-kept = La liste de tâches choisie n’a pas pu être gardée dans vos réglages.
+extension-task-from-line = Vient de { $name }, par Sioul : ces notes suivent { $name } tant que vous ne les changez pas.
+extension-cred-token = Jeton d’accès
+extension-make-token = En créer un sur { $site }
+task-brought-section = Vient de { $name }
+task-brought-labels = Étiquettes
+task-brought-assigned = Confiée à
+task-brought-why = Pourquoi elle est à vous
+task-brought-why-assigned = Elle vous est confiée.
+task-brought-why-review = Votre relecture est demandée.
+task-brought-why-authored = Vous l’avez ouverte.
+task-brought-why-mentioned = Elle vous mentionne.
+task-brought-why-other = Elle vous concerne.
+task-brought-gone = { $name } ne la compte plus comme vôtre.
 extension-remove-contacts-stay = Ses contacts restent dans vos carnets d’adresses, tels qu’ils sont : Sioul ne supprime jamais une fiche.
 # La page de connexion d’une extension, sur un ordinateur : le nom du site toujours visible au-dessus.
 sign-in-window-title = Connexion sur { $host }

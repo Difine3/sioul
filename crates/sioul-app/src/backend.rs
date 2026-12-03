@@ -2550,6 +2550,10 @@ pub mod qobject {
         #[qinvokable]
         fn topics_card(self: &Sioul) -> QString;
 
+        /// The Porch's line where Sioul's own GitHub connector was on: GitHub now comes as an extension; "" for none.
+        #[qinvokable]
+        fn github_invite(self: &Sioul) -> QString;
+
         /// The mail filters as Mail ▸ ⚙ shows them (`filters::view`): each
         /// filter in words, the addresses, their folders, the editor's words, as JSON.
         #[qinvokable]
@@ -3221,6 +3225,10 @@ pub mod qobject {
         /// The address book an extension's set of contacts goes into: `choice` "new:<account>" or "place:<account/id>".
         #[qinvokable]
         fn extension_book(self: Pin<&mut Sioul>, id: &QString, set: &QString, choice: &QString);
+
+        /// The task list an extension's set of tasks goes into: `choice` "" (not brought), "new:<account>" or "place:<account/id>".
+        #[qinvokable]
+        fn extension_list(self: Pin<&mut Sioul>, id: &QString, set: &QString, choice: &QString);
 
         /// The sign-in page's word (SignInWindow.qml): the address it returned to, "" when closed.
         #[qinvokable]
@@ -4001,8 +4009,6 @@ pub(crate) struct Shared {
     pub(crate) oauth_stop: AtomicBool,
     /// Microsoft's sign-in waiting for your Yes or No (`answer_microsoft`).
     pub(crate) microsoft_answer: Mutex<Option<std::sync::mpsc::Sender<bool>>>,
-    /// GitHub's issues being brought, when asked.
-    pub(crate) github: Mutex<Option<Arc<sioul_sync::Control>>>,
     /// When you were last at this window (Unix seconds): reminders follow you.
     pub(crate) active: std::sync::atomic::AtomicI64,
     /// When the plan was last made again on the clock (Unix seconds), and for which day.
@@ -5713,7 +5719,6 @@ impl qobject::Sioul {
         // Taking pictures of your own pages syncs nothing; the test build does, for its scripted runs.
         if std::env::var_os("SIOUL_GRAB").is_none() || cfg!(feature = "insecure-test-tls") {
             pim::start_dav_watchers(&qt, &shared);
-            crate::github::start(&qt, &shared);
         }
         // Which antivirus the system says it has (Windows' Security Center), asked
         // once off the window's thread, for the words above the attachments.
@@ -5764,7 +5769,6 @@ impl qobject::Sioul {
         work::show_work(&qt, &shared);
         update_weather(&qt, &shared);
         let calendars = pim::start_dav_watchers(&qt, &shared);
-        crate::github::start(&qt, &shared);
         if start_watchers(&qt, &shared) == 0 && calendars == 0 {
             self.as_mut().set_status(QString::from(&tr().text("sync-nothing", None)));
             return;
@@ -9489,6 +9493,10 @@ impl qobject::Sioul {
         crate::extensions::choose_book(&self.qt_thread(), &self.shared(), &id.to_string(), &set.to_string(), &choice.to_string());
     }
 
+    fn extension_list(self: Pin<&mut Self>, id: &QString, set: &QString, choice: &QString) {
+        crate::extensions::choose_list(&self.qt_thread(), &self.shared(), &id.to_string(), &set.to_string(), &choice.to_string());
+    }
+
     fn sign_in_returned(self: Pin<&mut Self>, address: &QString) {
         crate::extensions::returned(&address.to_string());
     }
@@ -9703,9 +9711,6 @@ impl qobject::Sioul {
             // The keyring not answering: shown as kept, never as none (nothing is forgotten).
             row.value = config::SettingValue::Bool(!matches!(sioul_sync::shield_ai::api_key(), Ok(None)));
         }
-        for row in rows.iter_mut().filter(|r| r.key == "github_token") {
-            row.value = config::SettingValue::Bool(!matches!(sioul_sync::github::token(), Ok(None)));
-        }
         // Whether the session starts the reminders' watcher: the desktop's own entry says.
         for row in rows.iter_mut().filter(|r| r.key == "reminders_closed") {
             row.value = config::SettingValue::Bool(crate::remind::background());
@@ -9790,7 +9795,11 @@ impl qobject::Sioul {
             ("notes_documents.declined", config::SettingValue::Bool(_)) => crate::storage::notes_documents_declined(),
             // The AI's key goes to the keyring, never to the configuration; an empty one is forgotten.
             ("ai_key", config::SettingValue::Text(secret)) => sioul_sync::shield_ai::save_api_key(&secret).map_err(|e| e.sentence(tr(), "Anthropic")),
-            ("github_token", config::SettingValue::Text(secret)) => sioul_sync::github::save_token(&secret).map_err(|e| e.sentence(tr(), "GitHub")),
+            // GitHub's issues now come through its extension: Enable, the move (`extensions::move_github`).
+            ("github.move", config::SettingValue::Bool(true)) => {
+                crate::extensions::move_github(&self.qt_thread());
+                Ok(())
+            }
             // The map's search service: "", "none" or an https address, refused in the window's words.
             (sioul_core::mapsearch::KEY, config::SettingValue::Text(address)) => sioul_core::mapsearch::checked(&address, tr()).and_then(|address| sioul_core::settings::change(&config_path(), &key, shown.as_ref(), &config::SettingValue::Text(address))),
             ("task_categories", config::SettingValue::Rename(change)) => work::rename_category(&self.qt_thread(), &self.shared(), &change.from, &change.to),
@@ -9868,21 +9877,6 @@ impl qobject::Sioul {
         // "Train here": off stops a training by itself under way here; on, the guard's mark goes (you asked).
         if key == "spam.train_here" {
             crate::spam::train_here_turned(load_config().spam.trains_here());
-        }
-        // GitHub: started, brought again, or stopped. Turned on here by hand: its list made here
-        // (the one list Sioul makes on this device, as the switch says).
-        if key.starts_with("github") {
-            if load_config().github.enabled {
-                if key == "github.enabled" {
-                    let problem = crate::github::make_list();
-                    if !problem.is_empty() {
-                        self.as_mut().set_status(QString::from(&problem));
-                    }
-                }
-                crate::github::start(&qt, &shared);
-            } else {
-                crate::github::stop(&shared);
-            }
         }
         show(&qt, &shared);
         pim::show_pim(&qt, &shared);
@@ -10107,8 +10101,8 @@ impl qobject::Sioul {
         // "search-tabs" Tasks ▸ List and Search, the Agenda's Search and a calendar unticked there
         // (pictures alone; docs/tasks.md, "Search"), "extension-log" an extension's card with its last
         // problem's detail and its Details… (make-demo.py --extension; pictures alone; docs/extensions.md),
-        // on a demo profile only.
-        if cfg!(feature = "insecure-test-tls") || steps == "demo" || steps == "phone" || steps == "drag" || (["porch-notices", "taskform", "review", "site-open", "site-quit", "site-during", "site-share", "site-devices", "site-colour", "rail", "pauses", "blocks", "unsubscribe", "leave-spam", "attention", "line", "share-panel", "join", "share-send", "spam", "mail-search", "mail-filters", "rules", "security-key", "health-gpg", "calls", "words", "movetask", "compose", "texts", "ai", "health", "tiles", "attachments", "projects-file", "memory", "bitwarden-wait", "tray", "notes-shared", "microsoft", "reach", "steps", "checklist", "composed", "pair", "agenda", "cards", "taskviews", "mail-open", "safe-area", "mailbox", "mailbox-measure", "speed", "window-reads", "budgets-page", "money-tabs", "chain", "letters-page", "persons", "crud", "availability", "topics", "timeline", "eventcard", "invite", "contact-address", "contact-card", "hours", "ties", "rest", "rest-shared", "invoices", "shell", "views", "address-books", "phones", "calendars", "storage", "downloads", "household", "notes-find", "search-tabs", "extension-log"].contains(&steps.as_str()) && offline()) {
+        // "extension-tasks" Settings ▸ Extensions with the GitHub extension's sets of tasks and a task it brought (make-demo.py --github; pictures alone; docs/extensions.md), on a demo profile only.
+        if cfg!(feature = "insecure-test-tls") || steps == "demo" || steps == "phone" || steps == "drag" || (["extension-tasks", "porch-notices", "taskform", "review", "site-open", "site-quit", "site-during", "site-share", "site-devices", "site-colour", "rail", "pauses", "blocks", "unsubscribe", "leave-spam", "attention", "line", "share-panel", "join", "share-send", "spam", "mail-search", "mail-filters", "rules", "security-key", "health-gpg", "calls", "words", "movetask", "compose", "texts", "ai", "health", "tiles", "attachments", "projects-file", "memory", "bitwarden-wait", "tray", "notes-shared", "microsoft", "reach", "steps", "checklist", "composed", "pair", "agenda", "cards", "taskviews", "mail-open", "safe-area", "mailbox", "mailbox-measure", "speed", "window-reads", "budgets-page", "money-tabs", "chain", "letters-page", "persons", "crud", "availability", "topics", "timeline", "eventcard", "invite", "contact-address", "contact-card", "hours", "ties", "rest", "rest-shared", "invoices", "shell", "views", "address-books", "phones", "calendars", "storage", "downloads", "household", "notes-find", "search-tabs", "extension-log"].contains(&steps.as_str()) && offline()) {
             return QString::from(&steps);
         }
         QString::from("pages")
@@ -10415,6 +10409,10 @@ impl qobject::Sioul {
 
     fn topics_card(&self) -> QString {
         QString::from(&crate::topics::card())
+    }
+
+    fn github_invite(&self) -> QString {
+        QString::from(&crate::extensions::github_invite())
     }
 
     fn mail_filters(&self) -> QString {

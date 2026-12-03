@@ -393,6 +393,12 @@ pub struct Task {
     /// (`routetasks::ORIGIN`, `mid:<Message-ID>`); "" for none.
     #[serde(skip_serializing_if = "String::is_empty")]
     pub origin: String,
+    /// Where it comes from when an extension's door wrote it (an issue on
+    /// GitHub): the extension, the service's last word, its labels, people
+    /// assigned, why it is the person's and its address
+    /// (`extensions::tasks::STATE_LINE`); none for a task of the person's own.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub brought: Option<crate::extensions::tasks::About>,
 }
 
 impl Task {
@@ -800,6 +806,7 @@ pub fn task_of_text(text: &str, zone: &TimeZone) -> Option<Task> {
             "X-SIOUL-ENERGY" => task.energy = energy_of(value),
             "X-SIOUL-OFFICE-HOURS" => task.office_times = crate::window::ranges_text(&crate::window::parse_ranges(&lines::unescape(value))),
             "X-SIOUL-AREA" => task.area = crate::areas::Area::parse(value).map(|a| a.id()).unwrap_or_default(),
+            crate::extensions::tasks::STATE_LINE if task.brought.is_none() => task.brought = crate::extensions::tasks::about_line(line),
             crate::demands::BEFORE => task.margins.before = crate::demands::minutes_of(value),
             crate::demands::AFTER => task.margins.after = crate::demands::minutes_of(value),
             // Escaped (written so since 27 October 2026, and as a phone sends it back) or raw: the same ratings.

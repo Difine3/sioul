@@ -1,44 +1,46 @@
-# GitHub: issues and pull requests as tasks
+# GitHub: issues and pull requests as tasks, through an extension
 
-For those who work on GitHub. Off unless asked: the last line of the task settings (Tasks ⚙, "Code"), "GitHub issues and pull requests as tasks". Nothing else shows until then.
+GitHub's issues and pull requests now come through the **GitHub extension** (Settings ▸ Extensions), on the tasks' door every extension may use ([extensions.md](extensions.md#where-tasks-go-a-task-list-of-the-persons-own)). Sioul 0.1.0 and before had a connector of its own, switched on in Tasks ⚙ ▸ Code; it has left the code, and what someone who used it had moves to the extension on Enable, binding the same tasks rather than copying them (below, "The move").
+
+What stays in the core is the reading of GitHub's notification mail: an extension never receives mail, since its sandbox can reach its hosts.
 
 ## What comes
-The open issues and pull requests that are yours, found by GitHub's search across all of GitHub (public repositories, and the private ones your token reaches):
 
-| | Search | On by default |
-|---|---|---|
-| Assigned to you | `is:open is:issue assignee:@me archived:false`, then the same with `is:pr` | yes |
-| Your review asked | `is:open is:pr user-review-requested:@me archived:false` | yes |
-| Opened by you | `is:open is:issue author:@me archived:false`, then `is:pr` | no |
-| Mentioning you | `is:open is:issue mentions:@me archived:false`, then `is:pr` | no |
+The extension (`github/` in the extensions' repository) reads with a fine-grained token that reads issues and pull requests, nothing more, and hands back four sets of tasks, each written only when it has a list in Settings ▸ Extensions ("Not brought" otherwise):
 
-Issues and pull requests are searched apart: with a fine-grained token (or a GitHub App's user token), GitHub refuses a search that could return both, with a 422 ("Query must include 'is:issue' or 'is:pull-request'"; [GitHub's REST documentation](https://docs.github.com/en/rest/search/search#search-issues-and-pull-requests)). Until 6 October 2026 Sioul asked them together, and that refusal stopped the whole sync, so no task came. A refused request now says GitHub's own reason in the status line. When one search fails, the whole sync waits for the next round: tasks are never closed on a partial answer.
+| Set | What it holds |
+|---|---|
+| `assigned`, "Assigned to you" | issues and pull requests whose assignees include you |
+| `reviews`, "Reviews asked of you" | pull requests whose review is asked of you by name |
+| `authored`, "Opened by you" | your own issues and pull requests, while open |
+| `mentioned`, "Mentioning you" | where someone wrote your name |
 
-Each becomes a task in a list "GitHub" kept on the device (`calendars/local/github`), never sent to a calendar server. The sealed sharing carries it to the other devices all the same: its part "lists" takes every folder under `data/calendars/local/` (`crates/sioul-sync/src/share.rs`, the `folder("lists", "data/calendars/local/", …)` line), this one included. The list is made when GitHub is turned on here by hand (`github::make_list`, from the settings' change), the one list on this device Sioul makes, as the switch's sentence says (decided 27 November 2026: a collection on this device is added by hand only); the thirty minutes' round never makes it: without it (taken away by hand, or GitHub turned on with the settings from another device), the round says "GitHub's list is not on this device…" once a start, and brings nothing until GitHub is turned off and on again here. A list made before is kept as it is. Each task: UID `github:owner/repo#12`, its title, a link to its page, why it is yours (`X-SIOUL-GITHUB-REASON`). An issue found by two searches comes once, with the strongest reason (assigned, then review, then opened, then mentioned). Your projects' routes place it in a project as they place mail: the issue is matched as GitHub's mail about it would be, from `notifications@github.com` with the subject `[owner/repo] Title (Issue #12)`; a route on the words `[owner/repo]` takes a repository's issues.
+An issue found by two sets is one task, in the list of the first set that has one. Its labels, who it is assigned to and why it is yours are shown on the task's card under "From GitHub"; its link is among its ties. Your projects' routes place a new task as they place mail, on the subject `[owner/repo] Title`: a route on the words `[owner/repo]` takes a repository's issues. A route that names GitHub's sender (`notifications@github.com`, or the domain github.com) places its mail still, but no new task: the move says which projects have one.
 
-Every thirty minutes while Sioul is open, and at "Sync now". Answers are asked with their ETag: an unchanged one costs nothing on GitHub's limits.
-
-## What GitHub owns, and what you do
-- GitHub's title and link are written again when they change.
-- Open, done or dropped is written only when GitHub's state changes (`X-SIOUL-GITHUB` keeps what it said last): an issue you marked done or dropped here stays so while it stays open there; closed there, it is done here (dropped when closed as not planned or a duplicate); reopened there, it comes back.
-- What you add here stays: a date, a length, steps, a kind, a project.
-- An issue no longer found (unassigned, review given): Sioul asks GitHub for it; closed, it is done here; still open and unchanged for an hour (the search may lag behind a change), it is dropped here; it never disappears without a trace.
-- Nothing is written to GitHub.
+What the service owns and what you do is the tasks' door's rule ([extensions.md](extensions.md#where-tasks-go-a-task-list-of-the-persons-own)): open, done or dropped follows GitHub only when GitHub's state changes; a title, notes or a date you changed stay yours; what you add stays; an issue no longer yours is dropped here once, never deleted. Nothing is written to GitHub.
 
 ## Its mail
-GitHub's notification mail is tied to its issue's task, and to that task's project, as it arrives: the issue is the thread's root, read from `In-Reply-To`, else `Message-ID` (`<owner/repo/issues/12@github.com>`, `<owner/repo/pull/7/c345@github.com>`, `<owner/repo/issue/5/issue_event/6@github.com>`). Mail about an issue that is not yours makes nothing. The reply address GitHub puts in `To` (replying to it posts as you) is never shown, logged or exported.
 
-## The token
-A fine-grained personal access token, kept in the system keyring ("GitHub token"):
-1. "Make a token on GitHub" opens GitHub's page with its name and rights filled in: Issues read, Pull requests read, Metadata read, a year.
-2. Choose the repositories (all of yours, or some), make it, and paste it in Sioul ("Keep").
+GitHub's notification mail is tied, as it arrives, to the task in any list whose link is that issue's address (`https://github.com/owner/repo/issues/12`, or `/pull/12`: GitHub sends one to the other), and to that task's first project (`github::task_of_issue`, the window's `github::tie_mail`). It finds the tasks Sioul's own connector made, the extension's, and a task you made by hand with that link, alike. The message must be proven from `notifications@github.com` by its signature, as the Porch judges it (`Trust::Verified`); only messages whose first bytes name that sender are judged. The issue is the thread's root, read from `In-Reply-To`, else `Message-ID` (`<owner/repo/issues/12@github.com>`, `<owner/repo/pull/7/c345@github.com>`, `<owner/repo/issue/5/issue_event/6@github.com>`): forms seen in GitHub's mail, not documented by GitHub. Mail about an issue that is not one of your tasks makes nothing. The reply address GitHub puts in `To` (replying to it posts as you) is never shown, logged or exported.
 
-It reads, nothing more. GitHub removes a token unused for a year; at its end, the status line says GitHub refused it, and a new one goes in the same place. A token reaches one owner's private repositories (yours, or one organisation's); public repositories everywhere are always read.
+## The move
+
+On a device whose shared settings still say `[github] enabled = true` (Sioul's own connector was on), Tasks ⚙ ▸ Code shows one line, "GitHub now comes as an extension.", with **Enable**, and the Porch says it once. Until then the tasks stay as they are and are no longer refreshed: nothing is lost. Enable (there, or the extension's own on Settings ▸ Extensions, on any device) moves what the connector had (`extensions::begin_move`, `finish_move`; `sioul_core::github`):
+
+1. Each set the connector's switches brought (`assigned`, `reviews`, `created` → `authored`, `mentioned`) gets the list "GitHub" (`local/github`, made again under that id on a device that lacks it, only while the shared switch is on), unless a list is chosen for it already.
+2. The token the connector kept in the keyring entry "GitHub token" is handed to the extension's sign-in as if typed (never shown, never logged: the engine hides every credential), and that entry is forgotten once the extension signed in. A device without it asks the token in Sioul's form, with "Make one on github.com".
+3. The first refresh binds every task the connector made by its link (UID `github:owner/repo#12`, file, steps, ties, time, project and marks kept), reading `X-SIOUL-GITHUB` once as GitHub's last word: nothing is written on them but the extension's mark and its line.
+4. After that refresh, `[github] enabled` becomes false (a shared setting: an older device's own connector stops, so two writers never meet), the connector's tasks get the area work written once (the list `local/github` counted as work until then), and the projects whose routes name GitHub's sender are said once in the status line.
+
+A device on 0.1.0 meanwhile keeps its own connector until the shared setting turns it off. For an issue it already had, it writes the same file the door binds, so that one is never doubled (its title would replace one renamed by hand, as it always did). For an issue new to both, in the window between the door's first write and the moment the switch reaches that device, the door makes `github-<hash>.ics` and the connector `github-<owner>-<repo>-<n>.ics`: two tasks. The connector's copy is never bound afterwards (the item is held by its mark already); it is dropped as gone at a later whole refresh. The window is short when the first refresh after Enable works, longer when it fails; turning GitHub back on in Tasks ⚙ on a 0.1.0 device opens it again until the next move. A task with the issue's link in a list the door does not look in (one not chosen for any of the extension's sets) is not found either, so a second task is made in the chosen list.
 
 ## What was tested
-Against a stand-in of GitHub's API (`tools/github-stand-in.py`): an assigned issue and a review request become tasks; a task whose issue was closed there is done here with GitHub's date; one no longer yours is dropped. The mail's thread reading and what GitHub changes in a task are unit tests. Not tested against GitHub itself, nor on real notification mail.
+
+The tasks' door with invented issues (`extensions::tasks`'s tests: binding a task the connector made, a task made by hand, the state rule, a renamed task, gone, two sets), the move's parts (`github`'s tests), and the mail's thread reading. Not against GitHub itself, nor on real notification mail.
 
 ## Files
-- `crates/sioul-core/src/github.rs`: issues as tasks, what GitHub changes, the mail's thread.
-- `crates/sioul-sync/src/github.rs`: the API, the token, the ETag cache (`~/.local/state/sioul/github-cache.json`).
-- `crates/sioul-app/src/github.rs`: every thirty minutes, the list, the mail tied.
+
+- `crates/sioul-core/src/github.rs`: the mail's thread, the task an issue's mail ties to, the move's parts.
+- `crates/sioul-core/src/extensions/tasks.rs`: the tasks' door.
+- `crates/sioul-app/src/github.rs`: the mail tied as it arrives.
+- `crates/sioul-app/src/extensions.rs`: the move.

@@ -123,7 +123,7 @@ fn small() -> Limits {
 }
 
 fn run_it(file: &[u8], grants: &Grants, services: Stand, may_sign_in: bool) -> (engine::Outcome, Stand) {
-    engine::call(file, grants, &call_text(Call::Refresh, false), services, &small(), may_sign_in)
+    engine::call(file, grants, &call_text(Call::Refresh { memo: None, brought: &[] }, false), services, &small(), may_sign_in)
 }
 
 #[test]
@@ -535,11 +535,11 @@ fn a_file_runs_only_with_the_hash_the_manifest_signed() {
     // Installed and run (the data folder is the tests' own: cargo-apart.sh's XDG folders).
     let kept = install(&address, &offer).unwrap();
     assert_eq!(std::fs::read(&kept).unwrap(), file);
-    let (outcome, _) = run(&offer, Call::Refresh, false, Real::new(&offer.id, None));
+    let (outcome, _) = run(&offer, Call::Refresh { memo: None, brought: &[] }, false, Real::new(&offer.id, None));
     assert!(outcome.reply.unwrap().contains("\"unix\""));
     // A file changed after it was checked is not run.
     std::fs::write(&kept, b"(changed)").unwrap();
-    assert!(matches!(run(&offer, Call::Refresh, false, Real::new(&offer.id, None)).0.reply, Err(Stop::NotRead(_))));
+    assert!(matches!(run(&offer, Call::Refresh { memo: None, brought: &[] }, false, Real::new(&offer.id, None)).0.reply, Err(Stop::NotRead(_))));
     // A file whose hash is not the manifest's is not kept.
     let mut wrong = offer.clone();
     wrong.sha256 = "0".repeat(64);
@@ -596,7 +596,7 @@ fn what_sioul_holds_for_a_call_is_bounded_in_bytes() {
     );
     let file = wat::parse_str(&text).unwrap();
     let limits = Limits { memory: 2 << 20, ..Limits::default() };
-    let (outcome, stand) = engine::call(&file, &grants(&["api.example.org"], None), &call_text(Call::Refresh, false), Stand::default(), &limits, false);
+    let (outcome, stand) = engine::call(&file, &grants(&["api.example.org"], None), &call_text(Call::Refresh { memo: None, brought: &[] }, false), Stand::default(), &limits, false);
     assert_eq!(outcome.reply.as_deref(), Ok("{}"));
     assert!(stand.asked.is_empty(), "no request left");
     // 40 requests of 100 kB and 40 values of 100 kB: about 8 MB if each were kept.
@@ -609,9 +609,29 @@ fn what_sioul_holds_for_a_call_is_bounded_in_bytes() {
     assert!(refused[0].contains("40") && !refused[0].contains(&"a".repeat(100)), "with its count, its name cut short: {log}");
 }
 
+/// A memo at its bound (64 KiB as the call carries it, escaped) goes back
+/// to the extension in a refresh that runs: the call's own bound is twice it.
+#[test]
+fn a_memo_at_its_bound_goes_back_in_a_call_that_runs() {
+    let bound = sioul_core::extensions::reply::MOST_MEMO;
+    // Quotes and new lines, each weighing two escaped: the heaviest memo a reply may leave.
+    let memo: String = "\"\n".repeat((bound - 2) / 4);
+    assert!(sioul_core::extensions::reply::memo_weight(&memo) <= bound);
+    let brought = vec!["t".repeat(48); 16];
+    let text = call_text(Call::Refresh { memo: Some(&memo), brought: &brought }, true);
+    assert!(text.len() <= Limits::default().call, "{} bytes", text.len());
+    let file = module(&["now", "answer", "reply"], &["{}"], &echo("now"));
+    let (outcome, _) = engine::call(&file, &grants(&[], None), &text, Stand::default(), &small(), false);
+    assert!(outcome.reply.is_ok(), "{:?}", outcome.reply);
+}
+
 #[test]
 fn calls_are_written_as_the_interface_says() {
-    assert_eq!(call_text(Call::Refresh, true), r#"{"call":"refresh","interface":1,"lang":"fr"}"#);
+    assert_eq!(call_text(Call::Refresh { memo: None, brought: &[] }, true), r#"{"brought":[],"call":"refresh","interface":1,"lang":"fr","memo":null}"#);
+    let brought = ["assigned".to_string(), "reviews".to_string(), "people".to_string()];
+    assert_eq!(call_text(Call::Refresh { memo: Some("etag=\"1\""), brought: &brought }, false), r#"{"brought":["assigned","reviews","people"],"call":"refresh","interface":1,"lang":"en","memo":"etag=\"1\""}"#, "the memo handed back as it was kept, the sets brought said");
+    // A sign-in's call carries neither.
+    assert!(!call_text(Call::SignIn { choice: None, credentials: &[] }, false).contains("brought"));
     assert_eq!(call_text(Call::SignIn { choice: Some("example"), credentials: &[] }, false), r#"{"call":"sign-in","choice":"example","interface":1,"lang":"en"}"#);
     assert_eq!(call_text(Call::SignIn { choice: None, credentials: &[] }, false), r#"{"call":"sign-in","choice":null,"interface":1,"lang":"en"}"#);
     // A credentials sign-in carries the fields, keyed by their fixed kind.
@@ -642,8 +662,170 @@ fn skolengo_s_file_through_the_engine() {
     let sioul_core::extensions::reply::SignInReply::Choose(choices) = reply else { panic!("{reply:?}") };
     assert!(choices.len() > 1 && choices.iter().all(|(id, name)| !id.is_empty() && !name.is_empty()), "{choices:?}");
     // No sign-in kept: a refresh says so, nothing asked.
-    let (outcome, stand) = engine::call(&file, &given, &call_text(Call::Refresh, false), Stand::default(), &Limits::default(), false);
+    let (outcome, stand) = engine::call(&file, &given, &call_text(Call::Refresh { memo: None, brought: &[] }, false), Stand::default(), &Limits::default(), false);
     let reply = sioul_core::extensions::reply::refresh_reply(&outcome.reply.unwrap()).unwrap();
     assert_eq!(reply.problem.map(|p| p.kind), Some(sioul_core::extensions::reply::ProblemKind::SignIn));
     assert!(stand.asked.is_empty());
+}
+
+/// GitHub answered in memory for `github_s_file_through_the_engine`: an
+/// invented account, `octo--dev` (9990001), one issue assigned to it, one
+/// pull request whose review it is asked, one issue mentioning it; nothing
+/// closed; every request kept. It never reaches the network and knows no
+/// real token: it takes the one the test types.
+#[derive(Default)]
+struct Forge {
+    asked: Vec<WebRequest>,
+    secret: Option<String>,
+}
+
+const FORGE_TOKEN: &str = "token-made-for-a-test";
+
+/// An issue or a pull request as GitHub's search writes it, updated a day before the stand-in's now.
+fn forge_item(id: u64, repo: &str, number: u64, pull: bool, assigned: bool) -> serde_json::Value {
+    let api = format!("https://api.github.com/repos/{repo}/issues/{number}");
+    let page = format!("https://github.com/{repo}/{}/{number}", if pull { "pull" } else { "issues" });
+    let me = serde_json::json!({ "login": "octo--dev", "id": 9_990_001, "type": "User", "html_url": "https://github.com/octo--dev" });
+    let reporter = serde_json::json!({ "login": "octo--reporter", "id": 9_990_002, "type": "User", "html_url": "https://github.com/octo--reporter" });
+    let mut item = serde_json::json!({
+        "url": api, "repository_url": format!("https://api.github.com/repos/{repo}"), "comments_url": format!("{api}/comments"), "html_url": page,
+        "id": id, "number": number, "title": format!("Invented item {number}"), "user": reporter,
+        "labels": [{ "name": "bug" }], "state": "open", "locked": false,
+        "assignee": if assigned { me.clone() } else { serde_json::Value::Null }, "assignees": if assigned { vec![me] } else { Vec::new() },
+        "comments": 0, "created_at": "2026-11-01T09:00:00Z", "updated_at": "2026-11-17T09:00:00Z", "closed_at": null,
+        "author_association": "CONTRIBUTOR", "body": "Invented for tests.", "state_reason": null,
+    });
+    if pull {
+        item["pull_request"] = serde_json::json!({ "url": format!("https://api.github.com/repos/{repo}/pulls/{number}"), "html_url": page, "merged_at": null });
+    }
+    item
+}
+
+impl Services for Forge {
+    fn web(&mut self, request: &WebRequest, _: Duration, _: usize) -> Result<WebAnswer, &'static str> {
+        self.asked.push(request.clone());
+        assert_eq!(request.method, "GET", "the extension only reads");
+        assert_eq!(request.host, "api.github.com");
+        let authorised = request.headers.iter().any(|(n, v)| n.eq_ignore_ascii_case("authorization") && *v == format!("Bearer {FORGE_TOKEN}"));
+        let json = |status: u16, body: serde_json::Value| Ok(WebAnswer { status, headers: vec![("content-type".into(), "application/json; charset=utf-8".into()), ("x-ratelimit-remaining".into(), "4990".into())], body: body.to_string() });
+        if !authorised {
+            return json(401, serde_json::json!({ "message": "Bad credentials", "status": "401" }));
+        }
+        let path = request.url.strip_prefix("https://api.github.com").expect("api.github.com only");
+        let (path, query) = path.split_once('?').unwrap_or((path, ""));
+        let q: String = query.split('&').find_map(|p| p.strip_prefix("q=")).map(|q| q.replace('+', " ").replace("%3A", ":").replace("%40", "@").replace("%3E", ">").replace("%3D", "=").replace("%20", " ")).unwrap_or_default();
+        match path {
+            "/user" => json(200, serde_json::json!({ "login": "octo--dev", "id": 9_990_001, "type": "User", "html_url": "https://github.com/octo--dev" })),
+            "/search/issues" => {
+                let mut items = Vec::new();
+                if q.contains("is:open") {
+                    if q.contains("assignee:@me") && q.contains("is:issue") {
+                        items.push(forge_item(7_000_012, "octo--org/project", 12, false, true));
+                    }
+                    if q.contains("review-requested:@me") && q.contains("is:pr") {
+                        items.push(forge_item(7_000_020, "octo--org/tools", 20, true, false));
+                    }
+                    if q.contains("mentions:@me") && q.contains("is:issue") {
+                        items.push(forge_item(7_000_030, "octo--org/tools", 30, false, false));
+                    }
+                }
+                json(200, serde_json::json!({ "total_count": items.len(), "incomplete_results": false, "items": items }))
+            }
+            p if p.ends_with("/comments") || p.ends_with("/reviews") => json(200, serde_json::json!([])),
+            p if p.starts_with("/users/") => json(200, serde_json::json!({ "login": &p[7..], "id": 9_990_002, "type": "User", "name": "Octo Reporter", "company": null, "email": null, "html_url": format!("https://github.com/{}", &p[7..]) })),
+            _ => json(404, serde_json::json!({ "message": "Not Found", "status": "404" })),
+        }
+    }
+    fn secret(&mut self) -> Result<Option<String>, &'static str> {
+        Ok(self.secret.clone())
+    }
+    fn keep_secret(&mut self, secret: &str) -> Result<(), &'static str> {
+        self.secret = Some(secret.to_string());
+        Ok(())
+    }
+    fn forget_secret(&mut self) -> Result<(), &'static str> {
+        self.secret = None;
+        Ok(())
+    }
+    fn sign_in(&mut self, _: &str, _: &str, _: &str, _: Duration) -> Result<Option<String>, &'static str> {
+        panic!("GitHub's extension signs in with a token, never a page")
+    }
+    fn now(&self) -> i64 {
+        1_794_996_000
+    }
+}
+
+/// The real GitHub extension's file, built in the extensions' repository
+/// (`tools/build.sh github`), through this engine against GitHub answered in
+/// memory (`Forge`): a token typed into Sioul's form signs in, a first
+/// refresh brings the sets given a place, which read as Sioul reads them
+/// (only tasks and contacts, only GitHub's own sites), with a memo within
+/// its bound, and a second refresh hands that memo back and asks only the
+/// searches of those sets. Never the real API, never a real token. Run on
+/// demand, with the file's path in `SIOUL_EXTENSIONS_GITHUB`:
+/// `cargo test -p sioul-sync github_s_file -- --ignored`.
+#[test]
+#[ignore = "needs the built github-0.1.0.wasm (SIOUL_EXTENSIONS_GITHUB)"]
+fn github_s_file_through_the_engine() {
+    use sioul_core::extensions::reply;
+    let path = std::env::var("SIOUL_EXTENSIONS_GITHUB").expect("SIOUL_EXTENSIONS_GITHUB names the built file");
+    let file = std::fs::read(&path).unwrap();
+    // A manifest beside the file (a trial's folder) names it as this Sioul reads it: offered, usable, its hash the file's.
+    let beside = std::path::Path::new(&path).with_file_name("manifest.toml");
+    if beside.exists() {
+        let manifest = sioul_core::extensions::manifest::parse(&std::fs::read_to_string(&beside).unwrap()).unwrap();
+        assert!(manifest.left_out.is_empty(), "{:?}", manifest.left_out);
+        let offer = manifest.offers.iter().find(|o| o.id == "github").expect("GitHub offered");
+        assert!(offer.usable());
+        assert_eq!(offer.sha256, sha256_hex(&file));
+        assert_eq!((offer.credentials.clone(), offer.hosts.clone(), offer.woken_by.clone()), (vec![CredField::Token], vec!["api.github.com".to_string()], vec!["notifications@github.com".to_string()]));
+        assert!(offer.make_token.as_deref().is_some_and(|a| a.starts_with("https://github.com/settings/personal-access-tokens/new?")));
+        assert_eq!(manifest::file_address(&beside.display().to_string(), &offer.file), std::path::Path::new(&path).display().to_string(), "the file read beside the manifest");
+    }
+    let given = Grants { hosts: ["api.github.com".to_string()].into(), sign_in: None, credentials: vec![CredField::Token] };
+    let hosts = vec!["api.github.com".to_string()];
+    // Signed in by the token as typed: GitHub's `/user` asked, the account kept in its secret.
+    let typed = [(CredField::Token, format!("  {FORGE_TOKEN}\n"))];
+    let (outcome, forge) = engine::call(&file, &given, &call_text(Call::SignIn { choice: None, credentials: &typed }, false), Forge::default(), &Limits::default(), true);
+    let signed = reply::sign_in_reply(&outcome.reply.unwrap()).unwrap();
+    assert!(matches!(signed, reply::SignInReply::SignedIn), "{signed:?}");
+    assert_eq!(forge.asked.len(), 1);
+    assert!(forge.asked[0].url.ends_with("/user"));
+    let secret = forge.secret.clone().expect("the account kept");
+    assert!(!outcome.log.iter().any(|l| l.contains(FORGE_TOKEN)), "the token never in the log: {:?}", outcome.log);
+    // A first refresh, two sets given a list and the people a book.
+    let brought = ["assigned".to_string(), "reviews".to_string(), "people".to_string()];
+    let services = Forge { secret: Some(secret.clone()), ..Forge::default() };
+    let (outcome, forge) = engine::call(&file, &given, &call_text(Call::Refresh { memo: None, brought: &brought }, false), services, &Limits::default(), false);
+    let text = outcome.reply.unwrap();
+    let read = reply::refresh_reply(&text).unwrap();
+    reply::check_brought(&read, &["tasks".to_string(), "contacts".to_string()]).unwrap();
+    reply::check_sites(&read, &hosts).unwrap();
+    assert_eq!(read.problem, None, "{:?}", outcome.log);
+    let set = |id: &str| read.tasks.iter().find(|s| s.id == id).unwrap_or_else(|| panic!("the set {id}: {:?}", read.tasks));
+    assert_eq!(read.tasks.len(), 4, "every set handed, so that its line shows");
+    assert!(set("assigned").whole && set("assigned").items.iter().any(|i| i.address == "https://github.com/octo--org/project/issues/12" && i.state == reply::ItemState::Open));
+    assert!(set("reviews").items.iter().any(|i| i.address == "https://github.com/octo--org/tools/pull/20"));
+    assert!(set("mentioned").items.is_empty() && !set("mentioned").whole, "a set not brought is handed empty, not whole");
+    assert!(!forge.asked.iter().any(|r| r.url.contains("mentions")), "a set not brought is not searched");
+    let memo = read.memo.clone().expect("a memo for the next run");
+    assert!(reply::memo_weight(&memo) <= reply::MOST_MEMO);
+    for word in ["Invented item", "octo--reporter", FORGE_TOKEN] {
+        assert!(!memo.contains(word), "the memo keeps no title, no one's login and no token (a repository's name, yes): {word}");
+    }
+    // The second: the memo handed back as kept; only the searches of the sets brought.
+    let services = Forge { secret: Some(secret), ..Forge::default() };
+    let (outcome, forge) = engine::call(&file, &given, &call_text(Call::Refresh { memo: Some(&memo), brought: &brought }, false), services, &Limits::default(), false);
+    let again = reply::refresh_reply(&outcome.reply.unwrap()).unwrap();
+    assert_eq!(again.problem, None);
+    assert!(forge.asked.iter().all(|r| r.url.contains("/search/issues")), "nothing but searches: {:?}", forge.asked.iter().map(|r| &r.url).collect::<Vec<_>>());
+    assert_eq!(forge.asked.len(), 3, "two searches for the assigned, one for the reviews");
+    // A token GitHub refuses: `sign-in`, and the extension asks nothing more until a new one.
+    let refused = Forge { secret: Some(serde_json::json!({ "t": "a-token-github-refuses", "l": "octo--dev", "i": 9_990_001 }).to_string()), ..Forge::default() };
+    let (outcome, forge) = engine::call(&file, &given, &call_text(Call::Refresh { memo: Some(&memo), brought: &brought }, false), refused, &Limits::default(), false);
+    let said = reply::refresh_reply(&outcome.reply.unwrap()).unwrap();
+    assert_eq!(said.problem.map(|p| p.kind), Some(reply::ProblemKind::SignIn));
+    let (outcome, forge) = engine::call(&file, &given, &call_text(Call::Refresh { memo: Some(&memo), brought: &brought }, false), Forge { secret: forge.secret, ..Forge::default() }, &Limits::default(), false);
+    assert_eq!(reply::refresh_reply(&outcome.reply.unwrap()).unwrap().problem.map(|p| p.kind), Some(reply::ProblemKind::SignIn));
+    assert!(forge.asked.is_empty(), "a refused token is never sent again");
 }

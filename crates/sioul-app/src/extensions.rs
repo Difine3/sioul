@@ -36,14 +36,22 @@
 //!   the contacts' door (`sioul_core::extensions::cards`: each card bound to
 //!   its person by a mark, additively, never deleted), under the same
 //!   freshest-fetch rule. Remove leaves every card where it is.
+//! - **The sets of tasks** an extension brings (GitHub's issues assigned to
+//!   the person) go into task lists of the person's own, one each, chosen on
+//!   this page or "Not brought" (`choose_list`, `[extensions.lists]`), through
+//!   the tasks' door (`sioul_core::extensions::tasks`: each task bound to its
+//!   item by a mark, or adopted by its link, the service's state followed only
+//!   when it changes, never deleted), under the same freshest-fetch rule.
+//!   Remove leaves every task where it is.
 
 use crate::backend::{QtThread, load_config, say, tr};
 use cxx_qt_lib::QString;
 use serde_json::{Value, json};
 use sioul_core::extensions::manifest::{CredField, FieldWords, Manifest, Offer};
+use sioul_core::extensions::tasks as listed_tasks;
 use sioul_core::extensions::{cards, door};
 use sioul_core::extensions::reply::{self, AgendaReply, ContactSet, ProblemKind, RefreshReply, SignInReply};
-use sioul_core::extensions::state::{self, Brought, BroughtSet, Installed, State};
+use sioul_core::extensions::state::{self, Brought, BroughtSet, BroughtTasks, Installed, State};
 use sioul_sync::extensions::{self as store, Call, Real, SignInPage, engine::Outcome};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
@@ -77,6 +85,15 @@ static TRIED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0
 
 fn now() -> i64 {
     jiff::Timestamp::now().as_second()
+}
+
+/// Whether an extension enabled here may be refreshed now, as far as its
+/// sign-in goes: one that keeps a sign-in (a redirect's or a credentials
+/// form's: `Offer::signs_in`) once signed in on this device, and until a
+/// sign-in problem with a reply that brought nothing (`signs_out`); one that
+/// keeps none, always.
+fn may_run(installed: &Installed) -> bool {
+    installed.signed_in || !installed.offer.signs_in()
 }
 
 fn french() -> bool {
@@ -336,7 +353,8 @@ impl ContactsDoor for Door {
         // Numbers without their country read as the Contacts settings say; the
         // person's cards judged by the lists of who may reach them, as they stand.
         let config = load_config();
-        let done = cards::take(extension, set, &book, sioul_core::reach::region(&config), &cards::Trust::load(&config))?;
+        // The people let go (a card deleted in Sioul, on any device, from a set that lets go): passed over.
+        let done = cards::take_with(extension, set, &book, sioul_core::reach::region(&config), &cards::Trust::load(&config), &config.extensions.let_go)?;
         // Its people made clients when the set says so and the person did not take it back (docs/clients.md).
         sioul_core::clients::extension::after_set(&config, extension, set, &done.cards);
         Ok(done)
@@ -364,12 +382,14 @@ pub(crate) fn take_in_contacts(door: &dyn ContactsDoor, extension: &str, reply: 
                     Ok(done) => {
                         now.read = fetched;
                         now.recognised = done.recognised;
+                        // The cards it holds, whatever the reply held: a set may hand only who changed.
+                        now.people = done.held;
                         if done.refused > 0 || done.clash > 0 {
                             now.problem = Some("refused".into());
                         }
                         log.push(format!(
-                            "contacts {}: {} people; {} made, {} found and bound, {} completed, {} unchanged, {} recognised and left as they are, {} in a book read only, {} refused, {} names taken",
-                            set.id, done.people, done.made, done.bound, done.updated, done.unchanged, done.recognised, done.left, done.refused, done.clash
+                            "contacts {}: {} people; {} made, {} found and bound, {} completed, {} unchanged, {} recognised and left as they are, {} let go, {} in a book read only, {} refused, {} names taken",
+                            set.id, done.people, done.made, done.bound, done.updated, done.unchanged, done.recognised, done.let_go, done.left, done.refused, done.clash
                         ));
                     }
                     Err(problem) => {
@@ -412,6 +432,371 @@ fn merged_sets(before: &[BroughtSet], now: Vec<BroughtSet>) -> Vec<BroughtSet> {
     }
     out.truncate(state::MOST_KEPT);
     out
+}
+
+// ---------------------------------------------------------------- the tasks' door
+
+/// The task list each set of tasks of `extension` goes into, as the shared
+/// settings say (`[extensions.lists]`); none when they do not read. A set
+/// not named there is not brought.
+fn chosen_lists(extension: &str) -> Option<BTreeMap<String, String>> {
+    crate::backend::config_read().map(|config| chosen_in(&config.extensions.lists, extension))
+}
+
+/// The tasks' door an extension's sets go through: into the list the person
+/// chose for each set (`listed_tasks::take`). A trait so that the runs' rules
+/// are tested without lists.
+pub(crate) trait TasksDoor {
+    /// The reply's sets of tasks written, each into the list `places` names for it.
+    fn take_tasks(&self, extension: &str, sets: &[reply::TaskSet], places: &BTreeMap<String, String>) -> listed_tasks::Taken;
+}
+
+impl TasksDoor for Door {
+    fn take_tasks(&self, extension: &str, sets: &[reply::TaskSet], places: &BTreeMap<String, String>) -> listed_tasks::Taken {
+        let config = load_config();
+        let name = name_of(extension);
+        let words = listed_tasks::Words { from: say("extension-task-from-line", &[("name", name)]) };
+        // The project of a new task: the person's routes read `[<context>] <title>`, as
+        // they read a message's subject; no sender, so a route that names one takes none.
+        let store = config.places().and_then(|places| sioul_core::projects::ProjectStore::open(&places).ok());
+        let project_of = |subject: &str| {
+            let mut card = sioul_core::card::Card::from_bytes(b"Subject: x\r\n\r\n")?;
+            card.subject = subject.to_string();
+            store.as_ref().and_then(|s| s.route(&card).first().map(|r| r.project.id.clone()))
+        };
+        listed_tasks::take(extension, sets, places, &config, &words, &project_of, now())
+    }
+}
+
+/// A refresh's sets of tasks taken in through `door` when `write` (this
+/// device's fetch is the freshest), each into the list `chosen` names for it;
+/// a set not named is not brought. What each set is now (its items, its
+/// list, when read: only when written here; its problem: the door's word,
+/// "refused"), and the log's lines, fixed words and ids alone.
+pub(crate) fn take_in_tasks(door: &dyn TasksDoor, extension: &str, reply: &RefreshReply, write: bool, chosen: &BTreeMap<String, String>, fetched: i64) -> (Vec<BroughtTasks>, Vec<String>) {
+    let (mut brought, mut log) = (Vec::new(), Vec::new());
+    let taken = if write && reply.tasks.iter().any(|s| chosen.contains_key(&s.id)) { door.take_tasks(extension, &reply.tasks, chosen) } else { Vec::new() };
+    for set in &reply.tasks {
+        let mut now = BroughtTasks { id: set.id.clone(), name: set.name.clone(), items: set.items.len(), ..BroughtTasks::default() };
+        match chosen.get(&set.id) {
+            None => log.push(format!("tasks {}: {} items, not brought", set.id, set.items.len())),
+            Some(place) => {
+                now.list = place.clone();
+                match taken.iter().find(|(id, _)| *id == set.id).map(|(_, result)| result) {
+                    None => {}
+                    Some(Ok(done)) => {
+                        now.read = fetched;
+                        if done.refused > 0 || done.clash > 0 {
+                            now.problem = Some("refused".into());
+                        }
+                        log.push(format!(
+                            "tasks {}: {} items; {} made, {} found and bound, {} changed, {} unchanged, {} let go, {} closed and not made, {} in a list read only, {} refused, {} names taken",
+                            set.id, done.items, done.made, done.bound, done.updated, done.unchanged, done.gone, done.closed, done.left, done.refused, done.clash
+                        ));
+                    }
+                    Some(Err(problem)) => {
+                        now.problem = Some(problem.word().into());
+                        log.push(format!("tasks {}: nothing written: {}", set.id, problem.word()));
+                    }
+                }
+            }
+        }
+        brought.push(now);
+    }
+    (brought, log)
+}
+
+/// The ids of an extension's sets of tasks and of contacts that have a list
+/// or an address book chosen in the shared settings (`[extensions.lists]`,
+/// `[extensions.addressbooks]`): what a refresh's call says is brought.
+fn brought_sets(settings: &sioul_core::config::ExtensionSettings, extension: &str) -> Vec<String> {
+    let mut brought: Vec<String> = chosen_in(&settings.lists, extension).into_keys().collect();
+    brought.extend(chosen_in(&settings.addressbooks, extension).into_keys().filter(|set| !brought.contains(set)).collect::<Vec<_>>());
+    brought
+}
+
+/// A card removed in Sioul (`text`, as it was): when its set lets go of
+/// deleted cards (its `cards::LET_GO_LINE`), its person kept as let go in the
+/// shared settings (`config::add_let_go`), so that no device's door makes or
+/// binds them again. Every way a card is removed calls it: one card's
+/// Delete after its Undo, a selection's Delete.
+pub(crate) fn let_go_removed(text: &str) {
+    for mark in cards::let_go_of_removed(text) {
+        if let Err(why) = sioul_core::config::add_let_go(&crate::backend::config_path(), &mark) {
+            eprintln!("sioul: extensions: a card let go, in the settings: {why}");
+        }
+    }
+}
+
+/// The record's sets of tasks once `now` is taken in, as `merged_sets` does
+/// the contacts': when it was read kept from before when not written now;
+/// those named before and not now kept; `state::MOST_KEPT` at most.
+fn merged_tasks(before: &[BroughtTasks], now: Vec<BroughtTasks>) -> Vec<BroughtTasks> {
+    let mut out: Vec<BroughtTasks> = now
+        .into_iter()
+        .map(|mut set| {
+            if let Some(old) = before.iter().find(|b| b.id == set.id)
+                && set.read == 0
+                && set.list == old.list
+            {
+                set.read = old.read;
+            }
+            set
+        })
+        .collect();
+    for old in before {
+        if !out.iter().any(|b| b.id == old.id) {
+            out.push(old.clone());
+        }
+    }
+    out.truncate(state::MOST_KEPT);
+    out
+}
+
+// ---------------------------------------------------------------- the move from Sioul's own GitHub connector
+
+/// Tasks ⚙'s or the Porch's Enable, where Sioul's own GitHub connector was
+/// on (`[github] enabled`): the list read now when it was not, then the
+/// GitHub extension enabled (`enable`), which moves the connector's list,
+/// its switches and its token. Off the window's thread.
+pub(crate) fn move_github(qt: &QtThread) {
+    let qt = qt.clone();
+    std::thread::spawn(move || {
+        crate::backend::set_status(&qt, say("github-moving", &[]));
+        if offered(sioul_core::github::EXTENSION).is_none() {
+            read_list_now(Some(&qt), false);
+        }
+        enable(&qt, sioul_core::github::EXTENSION);
+    });
+}
+
+/// The move begun, on Enable (decision 12 of the plan): each set the
+/// connector's switches brought gets its list, `local/github` (made again
+/// when this device lacks it), unless a list is chosen for it already; the
+/// token the connector kept, read from its keyring entry to be handed to the
+/// extension's sign-in (never shown, never logged: the engine hides every
+/// credential). The rest waits for the first refresh that writes the tasks
+/// (`finish_move`).
+fn begin_move() -> Option<String> {
+    let config = load_config();
+    let list = sioul_core::vdir::collections(sioul_core::vdir::Kind::Calendars).into_iter().find(|c| c.account == sioul_core::vdir::LOCAL && c.id == sioul_core::github::LIST_ID);
+    let place = match list {
+        Some(list) => format!("{}/{}", list.account, list.id),
+        // Made again only while the shared switch says the connector's sets still wait for a
+        // list (this Enable, pressed by hand, is the move), under the connector's own id, so
+        // that every device that lacks it makes the same one.
+        None if !config.github.enabled => String::new(),
+        None => match sioul_core::vdir::create_as(sioul_core::vdir::Kind::Calendars, sioul_core::vdir::LOCAL, sioul_core::github::LIST_ID, sioul_core::github::LIST_NAME, None, &["VTODO"]) {
+            Ok(made) => format!("{}/{}", made.account, made.id),
+            Err(why) => {
+                eprintln!("sioul: extensions: github: its list could not be made: {why}");
+                String::new()
+            }
+        },
+    };
+    let chosen = chosen_lists(sioul_core::github::EXTENSION).unwrap_or_default();
+    // The switches give lists while the shared switch is on: once another device moved, the
+    // lists chosen there (or "Not brought" since) stand.
+    for set in sioul_core::github::sets(&config.github).into_iter().filter(|set| config.github.enabled && !place.is_empty() && !chosen.contains_key(*set)) {
+        if let Err(why) = sioul_core::config::set_extension_list(&crate::backend::config_path(), sioul_core::github::EXTENSION, set, &place) {
+            eprintln!("sioul: extensions: github: a list chosen at the move: {why}");
+        }
+    }
+    let _ = state::append_log(&state::log_path(sioul_core::github::EXTENSION), &[format!("{} sioul: the move from Sioul's own connector: {} sets given its list", jiff::Timestamp::now(), sioul_core::github::sets(&config.github).len())]);
+    connector_token().ok().flatten()
+}
+
+/// The move ended, after the first refresh of the GitHub extension that
+/// wrote its tasks while `[github] enabled` was still on: that switch off (a
+/// shared setting: an older device's own connector stops, so two writers
+/// never meet), the area work written once on the connector's old tasks
+/// (the list `local/github` was work until now), and the projects whose
+/// routes name GitHub's sender alone, which no longer place new issues, said once.
+fn finish_move(qt: Option<&QtThread>) {
+    let config = load_config();
+    if !config.github.enabled {
+        return;
+    }
+    if let Err(why) = sioul_core::config::set_value(&crate::backend::config_path(), "github.enabled", &sioul_core::config::SettingValue::Bool(false)) {
+        eprintln!("sioul: extensions: github: the move's end: {why}");
+        return;
+    }
+    let now = sioul_core::zone::now();
+    let mut worked = 0;
+    if let Some(list) = sioul_core::vdir::collections(sioul_core::vdir::Kind::Calendars).into_iter().find(|c| c.account == sioul_core::vdir::LOCAL && c.id == sioul_core::github::LIST_ID) {
+        for path in list.items() {
+            let Some(text) = crate::files::read_to_string(&path).ok().and_then(|text| sioul_core::github::with_work(&text, &now)) else { continue };
+            match sioul_core::vdir::write_item(&path, &text) {
+                Ok(()) => worked += 1,
+                Err(why) => eprintln!("sioul: extensions: github: a task's area: {why}"),
+            }
+        }
+    }
+    let routes = config.places().and_then(|places| sioul_core::projects::ProjectStore::open(&places).ok()).map(|store| sioul_core::github::sender_routes(&store)).unwrap_or_default();
+    let _ = crate::files::remove_file(sioul_core::config::state_dir().join("github-cache.json"));
+    let _ = state::append_log(&state::log_path(sioul_core::github::EXTENSION), &[format!("{} sioul: the move ended: Sioul's own connector off, {worked} old tasks given the area work, {} projects' routes name GitHub's sender alone", jiff::Timestamp::now(), routes.len())]);
+    if let Some(qt) = qt {
+        let line = if routes.is_empty() { say("github-moved", &[]) } else { say("github-moved-routes", &[("projects", routes.join(", "))]) };
+        crate::backend::set_status(qt, line);
+    }
+}
+
+/// Whether the Porch invites to the move, as last made off the window's
+/// thread (`invite_now`); none before the first is made.
+static INVITE: Mutex<Option<bool>> = Mutex::new(None);
+/// An `invite_now` under way: never two at once.
+static INVITE_MAKING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether this device keeps the connector's token, read now from its
+/// keyring entry ("GitHub token"); none when the keyring did not answer.
+fn connector_token() -> Result<Option<String>, ()> {
+    sioul_sync::secret::named_checked(sioul_core::github::TOKEN_ENTRY).map(|t| t.filter(|t| !t.trim().is_empty())).map_err(|_| ())
+}
+
+/// Whether the move waits for this device: the GitHub extension not enabled
+/// here, and Sioul's own connector on here (the shared switch, or this
+/// device's keyring still keeping its token: the move is each device's own,
+/// since each kept its token in its own keyring), once the signed list
+/// offers the extension. A keyring that does not answer (a locked one) is
+/// never taken for an empty one: the next look asks it again. Reads the
+/// keyring, the record and the settings: never on the window's thread.
+fn invite_now() -> Option<bool> {
+    let enabled = state::load(&state::path()).get(sioul_core::github::EXTENSION).is_some_and(|i| i.enabled);
+    if enabled {
+        return Some(false);
+    }
+    let here = load_config().github.enabled || connector_token().ok()?.is_some();
+    if !here {
+        return Some(false);
+    }
+    if offered(sioul_core::github::EXTENSION).is_none() {
+        // Not offered by the list read here yet: read it once, for a later look.
+        if LISTED.lock().is_ok_and(|l| l.is_none()) {
+            read_list_now(None, false);
+        }
+        return Some(offered(sioul_core::github::EXTENSION).is_some());
+    }
+    Some(true)
+}
+
+/// The Porch's line that invites, where Sioul's own GitHub connector was on
+/// here and the GitHub extension is not enabled on this device, once the
+/// signed list offers it; "" otherwise. What it needs (the keyring, the
+/// record, the list) is read off the window's thread at each look, for the
+/// next one: this look shows what the last one found.
+pub(crate) fn github_invite() -> String {
+    if !INVITE_MAKING.swap(true, std::sync::atomic::Ordering::SeqCst) {
+        std::thread::spawn(|| {
+            if let Some(invite) = invite_now()
+                && let Ok(mut known) = INVITE.lock()
+            {
+                *known = Some(invite);
+            }
+            INVITE_MAKING.store(false, std::sync::atomic::Ordering::SeqCst);
+        });
+    }
+    if INVITE.lock().is_ok_and(|i| *i == Some(true)) { say("github-invite", &[]) } else { String::new() }
+}
+
+/// After any good sign-in of the GitHub extension on this device: the old
+/// connector's token forgotten from this device's keyring (it moved, or a new
+/// one was typed), and its cache of GitHub's answers taken out.
+fn connector_forgotten(id: &str) {
+    if id != sioul_core::github::EXTENSION {
+        return;
+    }
+    if let Err(why) = sioul_sync::secret::forget_named(sioul_core::github::TOKEN_ENTRY) {
+        // Kept still: forgotten at the next good sign-in; nothing of it is said.
+        eprintln!("sioul: extensions: {id}: the connector's token not forgotten from the keyring: {}", why.sentence(tr(), "GitHub"));
+    } else if let Ok(mut known) = INVITE.lock() {
+        *known = Some(false);
+    }
+    let _ = crate::files::remove_file(sioul_core::config::state_dir().join("github-cache.json"));
+}
+
+// ---------------------------------------------------------------- woken by mail
+
+/// The least time between two runs of one extension that a mail asks for.
+const WOKEN_EVERY: i64 = 15 * 60;
+/// The first bytes of a message read to tell whether it may be from a sender that wakes an extension.
+const WOKEN_HEAD: usize = 16 << 10;
+/// When each extension was last woken by a mail, or will be by a run waiting
+/// (a moment to come): never more than one waits.
+static WOKEN: Mutex<BTreeMap<String, i64>> = Mutex::new(BTreeMap::new());
+
+/// Mail just arrived (`files`): each extension enabled and signed in here
+/// whose list names one of their senders (`woken_by`, GitHub's
+/// `notifications@github.com`), that sender proven by the message's
+/// signature as the Porch judges it (`Trust::Verified`), refreshed soon: at
+/// once when it last ran fifteen minutes ago or more, else once those
+/// fifteen minutes are over, one run waiting at most. Nothing of the message
+/// is handed over: the call is an ordinary refresh. Only messages whose first
+/// bytes name one of those senders are judged. Off the window's thread.
+pub(crate) fn woken_by_mail(qt: Option<&QtThread>, config: &sioul_core::config::Config, files: &[std::path::PathBuf]) {
+    let state = state::load(&state::path());
+    let waking: Vec<&Installed> = state.extensions.iter().filter(|i| i.enabled && !i.leaving && may_run(i) && !i.offer.woken_by.is_empty()).collect();
+    if waking.is_empty() || files.is_empty() {
+        return;
+    }
+    let senders: BTreeSet<String> = waking.iter().flat_map(|i| i.offer.woken_by.iter().cloned()).collect();
+    let names = |head: &[u8]| senders.iter().any(|s| head.windows(s.len()).any(|w| w.eq_ignore_ascii_case(s.as_bytes())));
+    let head = |path: &std::path::PathBuf| crate::files::read_head(path, WOKEN_HEAD).unwrap_or_default();
+    let maybe: Vec<std::path::PathBuf> = files.iter().filter(|path| names(&head(*path))).cloned().collect();
+    if maybe.is_empty() {
+        return;
+    }
+    let known = sioul_core::porch::Senders::load(config);
+    let proven: BTreeSet<String> = sioul_core::porch::judge(&maybe, &config.mail_sources(), None, &sioul_core::porch::KnownSenders::default(), &known, now())
+        .into_iter()
+        .filter(|t| t.trust == sioul_core::trust::Trust::Verified)
+        .filter_map(|t| t.card.from_address.map(|a| a.to_ascii_lowercase()))
+        .collect();
+    for installed in waking.into_iter().filter(|i| i.offer.woken_by.iter().any(|s| proven.contains(s))) {
+        wake(qt, &installed.offer.id, installed.last_run);
+    }
+}
+
+/// When a mail that arrives at `moment` makes an extension run (`wake`):
+/// fifteen minutes after its last run, its last run begun in this process,
+/// or the last waking, whichever came last, and never before `moment`; none
+/// when a waking still waits (one at most).
+fn wake_at(last_run: i64, attempted: i64, woken: i64, moment: i64) -> Option<i64> {
+    if woken > moment {
+        return None;
+    }
+    Some((last_run.max(attempted).max(woken) + WOKEN_EVERY).max(moment))
+}
+
+/// One extension woken by a mail (`woken_by_mail`): refreshed now when its
+/// last run, or the last waking, is fifteen minutes old, else once it is;
+/// nothing when a run waits already. Without the window (a phone's
+/// background step, which ends when its work is done), only a run due now
+/// is made, on this thread; a later one is left to the next step.
+fn wake(qt: Option<&QtThread>, id: &str, last_run: i64) {
+    let moment = now();
+    let tried = attempted().get(id).copied().unwrap_or(0);
+    let at = {
+        let Ok(mut woken) = WOKEN.lock() else { return };
+        let Some(at) = wake_at(last_run, tried, woken.get(id).copied().unwrap_or(0), moment) else { return };
+        if qt.is_none() && at > moment {
+            return;
+        }
+        woken.insert(id.to_string(), at);
+        at
+    };
+    let _ = state::append_log(&state::log_path(id), &[format!("{} sioul: woken by a mail; a refresh {}", stamp(), if at <= moment { "now".to_string() } else { format!("in {} min", (at - moment + 59) / 60) })]);
+    let Some(qt) = qt else {
+        refresh(None, id);
+        return;
+    };
+    let (qt, id) = (qt.clone(), id.to_string());
+    std::thread::spawn(move || {
+        let wait = at - now();
+        if wait > 0 {
+            std::thread::sleep(std::time::Duration::from_secs(wait as u64));
+        }
+        refresh(Some(&qt), &id);
+    });
 }
 
 // ---------------------------------------------------------------- the page
@@ -457,7 +842,7 @@ fn when(at: i64) -> String {
 /// What an offer brings, said: a sentence for each kind its list names, in the interface's order.
 fn brings_line(offer: &Offer) -> String {
     let mut said = Vec::new();
-    for (kind, id) in [("agenda", "extension-brings-agenda"), ("contacts", "extension-brings-contacts")] {
+    for (kind, id) in [("agenda", "extension-brings-agenda"), ("contacts", "extension-brings-contacts"), ("tasks", "extension-brings-tasks")] {
         if offer.brings.iter().any(|b| b == kind) {
             said.push(say(id, &[]));
         }
@@ -466,15 +851,17 @@ fn brings_line(offer: &Offer) -> String {
 }
 
 /// An offer, and this device's record of it, for ExtensionsTab.qml.
-fn offer_json(offer: &Offer, installed: Option<&Installed>, running: bool, calendars: &Calendars, books: &Books) -> Value {
+fn offer_json(offer: &Offer, installed: Option<&Installed>, running: bool, calendars: &Calendars, books: &Books, lists: &Lists) -> Value {
     let fr = french();
     let name = offer.name.said(fr).to_string();
     let hosts: Vec<&str> = offer.hosts.iter().map(String::as_str).collect();
     let mut line = String::new();
     let mut agendas = Vec::new();
     let mut sets = Vec::new();
+    let mut task_sets = Vec::new();
     if let Some(installed) = installed {
         sets = installed.contacts.iter().map(|s| set_json(&offer.id, s, books)).collect();
+        task_sets = installed.tasks.iter().map(|s| tasks_json(&offer.id, s, lists)).collect();
         line = if installed.last_run == 0 {
             say("extension-never-ran", &[])
         } else if installed.agendas.is_empty() {
@@ -514,6 +901,7 @@ fn offer_json(offer: &Offer, installed: Option<&Installed>, running: bool, calen
         "waiting": waiting.unwrap_or_default(),
         "agendas": agendas,
         "sets": sets,
+        "taskSets": task_sets,
         // Remove asks of its lessons only when it brings agendas.
         "bringsAgenda": offer.brings.iter().any(|b| b == "agenda"),
     })
@@ -580,6 +968,7 @@ fn page_json() -> String {
     let state = state::load(&state::path());
     let calendars = Calendars::now();
     let books = Books::now();
+    let lists = Lists::now();
     let running = RUNNING.lock().map(|r| r.clone()).unwrap_or_default();
     let listed = LISTED.lock().ok();
     let listed = listed.as_ref().and_then(|l| l.as_ref());
@@ -588,12 +977,12 @@ fn page_json() -> String {
     if let Some(manifest) = listed.and_then(|l| l.manifest.as_ref()) {
         for offer in &manifest.offers {
             seen.insert(offer.id.clone());
-            offers.push(offer_json(offer, state.get(&offer.id).filter(|i| !i.leaving), running.contains(&offer.id), &calendars, &books));
+            offers.push(offer_json(offer, state.get(&offer.id).filter(|i| !i.leaving), running.contains(&offer.id), &calendars, &books, &lists));
         }
     }
     // Those removed here are gone from the page, even while their sign-in is still to forget.
     for installed in state.extensions.iter().filter(|i| !seen.contains(&i.offer.id) && !i.leaving) {
-        offers.push(offer_json(&installed.offer, Some(installed), running.contains(&installed.offer.id), &calendars, &books));
+        offers.push(offer_json(&installed.offer, Some(installed), running.contains(&installed.offer.id), &calendars, &books, &lists));
     }
     let address = listed.map(|l| l.address.clone()).unwrap_or_else(|| load_config().extensions.manifest_address().to_string());
     // The updates offered here, for "Update all" (two at least), and what those that ask for more ask.
@@ -611,6 +1000,7 @@ fn page_json() -> String {
         "offers": offers,
         "calendars": calendars.choices,
         "books": books.choices,
+        "lists": lists.choices,
     })
     .to_string()
 }
@@ -843,6 +1233,57 @@ fn recognised(line: String, set: &BroughtSet) -> String {
     format!("{line} {}", say("extension-contacts-recognised", &[("count", set.recognised.to_string())]))
 }
 
+/// The task lists a set's tasks may go into, as the page offers them: not
+/// brought, a new list on each account that keeps tasks with Sioul's lines (a
+/// calendar server; never Google Tasks, which drops them), one of the
+/// person's own that may receive them (`listed_tasks::writable`), or a new
+/// list on this device; and what the shared settings chose for each set.
+struct Lists {
+    /// {choice, label}: "" (not brought), `new:<account>` or `place:<account/id>`.
+    choices: Vec<Value>,
+    /// The person's lists that may receive tasks, by place: their label.
+    labels: BTreeMap<String, String>,
+    /// `[extensions.lists]`, as the settings read now (none when they do not).
+    chosen: Option<BTreeMap<String, String>>,
+}
+
+impl Lists {
+    fn now() -> Self {
+        let config = load_config();
+        let mut choices = vec![json!({ "choice": "", "label": say("extension-list-not-brought", &[]) })];
+        // The person's own lists first: the "GitHub" list the core kept is among them.
+        let mut labels = BTreeMap::new();
+        let mut own: Vec<sioul_core::vdir::Collection> = sioul_core::tasks::lists().into_iter().filter(|l| listed_tasks::writable(l, &config)).collect();
+        own.sort_by_key(|l| (l.account != sioul_core::vdir::LOCAL || l.id != "github", l.name.to_lowercase()));
+        for list in own {
+            let place = format!("{}/{}", list.account, list.id);
+            let label = list.label(&config, tr());
+            choices.push(json!({ "choice": format!("place:{place}"), "label": label }));
+            labels.insert(place, label);
+        }
+        for account in config.accounts.iter().filter(|a| a.is_dav() && a.auth.as_deref() != Some("google")) {
+            choices.push(json!({ "choice": format!("new:{}", account.id), "label": say("extension-list-new", &[("account", account.address.clone().unwrap_or_else(|| account.id.clone()))]) }));
+        }
+        choices.push(json!({ "choice": format!("new:{}", sioul_core::vdir::LOCAL), "label": say("extension-list-new-here", &[]) }));
+        Self { choices, labels, chosen: crate::backend::config_read().map(|c| c.extensions.lists) }
+    }
+}
+
+/// A set of tasks an extension brought, for the page: its name, where its
+/// tasks go and how it went, in one line; the list chosen ("" not brought).
+fn tasks_json(extension: &str, set: &BroughtTasks, lists: &Lists) -> Value {
+    let place = lists.chosen.as_ref().and_then(|c| c.get(&sioul_core::config::extension_calendar_key(extension, &set.id))).cloned().unwrap_or_default();
+    let label = lists.labels.get(&place).cloned();
+    let (line, warn) = match (place.is_empty(), &label, set.problem.as_deref()) {
+        (true, ..) => (say("extension-tasks-not-brought", &[]), false),
+        (false, None, _) | (false, _, Some("list-gone")) => (say("extension-tasks-gone", &[]), true),
+        (false, Some(label), Some("refused")) => (say("extension-tasks-refused", &[("list", label.clone())]), true),
+        (false, Some(label), _) if set.read > 0 && set.list == place => (say("extension-tasks-read", &[("list", label.clone()), ("tasks", set.items.to_string()), ("when", when(set.read))]), false),
+        (false, Some(label), _) => (say("extension-tasks-next", &[("list", label.clone())]), false),
+    };
+    json!({ "id": set.id, "name": set.name, "line": line, "warn": warn, "place": place })
+}
+
 /// The page's view set on the window's thread.
 fn show(qt: &QtThread) {
     let view = page_json();
@@ -896,7 +1337,26 @@ fn read_list(qt: Option<QtThread>, said: bool) {
     if let Some(qt) = &qt {
         show(qt);
     }
-    std::thread::spawn(move || {
+    std::thread::spawn(move || listed_now(qt.as_ref(), said));
+}
+
+/// The manifest read now, on this thread, unless it is being read already
+/// (then the reading under way gives it).
+fn read_list_now(qt: Option<&QtThread>, said: bool) {
+    {
+        let Ok(mut reading) = READING.lock() else { return };
+        if *reading {
+            return;
+        }
+        *reading = true;
+    }
+    listed_now(qt, said);
+}
+
+/// The manifest read, an update taken or set waiting, the page told; the
+/// reading's mark taken off.
+fn listed_now(qt: Option<&QtThread>, said: bool) {
+    {
         let address = load_config().extensions.manifest_address().to_string();
         let read = store::read_manifest(&address, SystemTime::now()).and_then(|manifest| apply(&manifest, &address).map(|applied| (manifest, applied)));
         if said && let Some(qt) = &qt {
@@ -923,10 +1383,10 @@ fn read_list(qt: Option<QtThread>, said: bool) {
         if let Ok(mut reading) = READING.lock() {
             *reading = false;
         }
-        if let Some(qt) = &qt {
+        if let Some(qt) = qt {
             show(qt);
         }
-    });
+    }
 }
 
 /// What a manifest whose signature held changes in this device's record.
@@ -1136,8 +1596,15 @@ pub(crate) fn enable(qt: &QtThread, id: &str) {
         match outcome {
             Ok(()) => {
                 crate::backend::set_status(&qt, say("extension-enabled", &[("name", name)]));
-                if state::load(&state::path()).get(&id).is_some_and(|i| !i.offer.signs_in()) {
-                    refresh(Some(&qt), &id);
+                let installed = state::load(&state::path()).get(&id).cloned();
+                // Sioul's own GitHub connector was on here: its list, switches and token move here.
+                let handed = (id == sioul_core::github::EXTENSION && (load_config().github.enabled || connector_token().is_ok_and(|t| t.is_some()))).then(begin_move).flatten();
+                match (installed, handed) {
+                    (Some(installed), Some(token)) if installed.offer.credentials.contains(&CredField::Token) => {
+                        signing_in(&qt, &id, &installed, None, &[(CredField::Token, token)]);
+                    }
+                    (Some(installed), _) if !installed.offer.signs_in() => refresh(Some(&qt), &id),
+                    _ => {}
                 }
             }
             Err(problem) => {
@@ -1208,9 +1675,13 @@ pub(crate) fn remove(qt: &QtThread, id: &str, keep: bool) {
                 store::discard_file(waiting);
             }
         }
-        // Its contacts stay as they are, whatever is said of its lessons: only this
-        // device's notes of its cards go, and the address books chosen for it.
+        // Its contacts and its tasks stay as they are, whatever is said of its lessons:
+        // only this device's notes of its cards go, its memo, and the address books
+        // and task lists chosen for it.
         cards::forget(&id);
+        if let Err(why) = state::forget_memo(&id) {
+            eprintln!("sioul: extensions: {id}: its memo: {why}");
+        }
         let unset = if keep {
             sioul_core::config::forget_extension_books(&crate::backend::config_path(), &id)
         } else {
@@ -1315,7 +1786,7 @@ pub(crate) fn choose_calendar(qt: &QtThread, shared: &std::sync::Arc<crate::back
             let (removed, refused) = door::take_out_of(&old, &id, &agenda);
             let _ = state::append_log(&state::log_path(&id), &[format!("{} sioul: agenda {agenda}: another calendar chosen; {removed} lessons taken out of the one before, {refused} refused", jiff::Timestamp::now())]);
         }
-        if installed.enabled && (installed.signed_in || !installed.offer.signs_in()) {
+        if installed.enabled && may_run(&installed) {
             refresh(Some(&qt), &id);
         }
     });
@@ -1348,7 +1819,7 @@ pub(crate) fn choose_busy(qt: &QtThread, id: &str, agenda: &str, counts: bool) {
             let (removed, refused) = door::take_out_of(&calendar, &id, &agenda);
             let _ = state::append_log(&state::log_path(&id), &[format!("{} sioul: agenda {agenda}: {removed} lessons taken out to rewrite their busy state, {refused} refused", jiff::Timestamp::now())]);
         }
-        if installed.enabled && (installed.signed_in || !installed.offer.signs_in()) {
+        if installed.enabled && may_run(&installed) {
             refresh(Some(&qt), &id);
         }
     });
@@ -1404,10 +1875,65 @@ pub(crate) fn choose_book(qt: &QtThread, shared: &std::sync::Arc<crate::backend:
             let (moved, left) = cards::move_made(&old, &new, &id, &set);
             let _ = state::append_log(&state::log_path(&id), &[format!("{} sioul: contacts {set}: another address book chosen; {moved} cards moved into it, {left} left", jiff::Timestamp::now())]);
         }
-        if installed.enabled && (installed.signed_in || !installed.offer.signs_in()) {
+        if installed.enabled && may_run(&installed) {
             refresh(Some(&qt), &id);
         }
     });
+}
+
+/// The task list a set's tasks go into, chosen on the page. `choice` is ""
+/// (not brought: nothing more is written for it, its tasks stay as they
+/// are), `new:<account>`, a new list there named after the set (made as
+/// Tasks ⚙ makes one, on its server by the next sync), or
+/// `"place:<account/id>"`, one of the person's own that may receive them
+/// (`listed_tasks::writable`). Kept in the shared settings, so that every
+/// device writes into it; the tasks already made stay in their list (a task
+/// may have steps and ties there); then a refresh writes the set.
+pub(crate) fn choose_list(qt: &QtThread, shared: &std::sync::Arc<crate::backend::Shared>, id: &str, set: &str, choice: &str) {
+    let Some(installed) = state::load(&state::path()).get(id).cloned() else { return };
+    let Some(brought) = installed.tasks.iter().find(|s| s.id == set).cloned() else { return };
+    let place = if choice.is_empty() {
+        String::new()
+    } else if let Some(account) = choice.strip_prefix("new:") {
+        match crate::servers::make(qt, shared, &json!({ "account": account, "name": brought.name, "events": false, "tasks": true }).to_string()) {
+            Ok(place) => place,
+            Err(why) => {
+                crate::backend::set_status(qt, why);
+                return;
+            }
+        }
+    } else if let Some(place) = choice.strip_prefix("place:").filter(|p| listed_tasks::list_at(p).is_some_and(|l| listed_tasks::writable(&l, &load_config()))) {
+        place.to_string()
+    } else {
+        crate::backend::set_status(qt, say("extension-tasks-gone", &[]));
+        show(qt);
+        return;
+    };
+    if let Err(why) = sioul_core::config::set_extension_list(&crate::backend::config_path(), id, set, &place) {
+        eprintln!("sioul: extensions: {id}: a task list chosen: {why}");
+        crate::backend::set_status(qt, say("extension-list-not-kept", &[]));
+        return;
+    }
+    let _ = state::change(&state::path(), |s| {
+        if let Some(t) = s.get_mut(id).and_then(|i| i.tasks.iter_mut().find(|t| t.id == set)) {
+            t.problem = None;
+        }
+    });
+    // A list newly chosen gets a whole read: the memo forgotten, the extension asks its
+    // service afresh rather than only what changed since its last run.
+    if !place.is_empty()
+        && place != brought.list
+        && let Err(why) = state::forget_memo(id)
+    {
+        eprintln!("sioul: extensions: {id}: its memo: {why}");
+    }
+    let said = if place.is_empty() { "extension-list-stopped" } else { "extension-list-chosen" };
+    crate::backend::set_status(qt, say(said, &[("name", brought.name.clone())]));
+    show(qt);
+    if !place.is_empty() && installed.enabled && may_run(&installed) {
+        let (qt, id) = (qt.clone(), id.to_string());
+        std::thread::spawn(move || refresh(Some(&qt), &id));
+    }
 }
 
 /// Yes to an update that asks for more: installed, what it is given now its own.
@@ -1657,7 +2183,9 @@ fn refresh_since(qt: Option<&QtThread>, id: &str, seen: Option<i64>) {
     let Some(running) = start(id) else { return };
     // One call of an extension at a time across processes: the other process runs it.
     let Some(_held) = run_lock(id) else { return };
-    let Some(installed) = state::load(&state::path()).get(id).cloned().filter(|i| i.enabled) else { return };
+    // Enabled, and not signed out (a refusal of its sign-in waits for a new one): a run woken
+    // by a mail, or asked after a choice, checks it here too.
+    let Some(installed) = state::load(&state::path()).get(id).cloned().filter(|i| i.enabled && may_run(i)) else { return };
     if seen.is_some_and(|seen| ran_meanwhile(seen, installed.last_run)) {
         return;
     }
@@ -1669,18 +2197,26 @@ fn refresh_since(qt: Option<&QtThread>, id: &str, seen: Option<i64>) {
     }
     let started = now();
     note_attempt(id, started);
-    let (outcome, _) = store::run(&installed.offer, Call::Refresh, french(), Real::new(id, None).removable());
+    // The memo its last refresh left on this device, handed back as it was kept, and the
+    // sets the shared settings give a place, so that it may ask its service only those.
+    let memo = state::memo(id);
+    let brought = crate::backend::config_read().map(|c| brought_sets(&c.extensions, id)).unwrap_or_default();
+    let (outcome, _) = store::run(&installed.offer, Call::Refresh { memo: memo.as_deref(), brought: &brought }, french(), Real::new(id, None).removable());
     keep_log(id, "refresh", &outcome);
     // The data's age: when its last answer came, not when the run began (R2 b).
     let fetched = outcome.answered.unwrap_or_else(now);
     let mut brought: Option<Vec<Brought>> = None;
     let mut brought_sets: Option<Vec<BroughtSet>> = None;
+    let mut brought_tasks: Option<Vec<BroughtTasks>> = None;
     let mut wrote = false;
     // Whether the reply brought anything (an agenda, a set of contacts): a sign-in problem
     // then ends nothing (one half of an extension still works, its card asking for a sign-in).
     let mut brought_any = false;
     // Its reply read, and only what its list says it brings (agendas, contacts): anything else is nonsense.
-    let read = |text: &str| reply::refresh_reply(text).and_then(|answer| reply::check_brought(&answer, &installed.offer.brings).map(|()| answer));
+    // …and only its own service's sites in the addresses it names (`reply::check_sites`).
+    let read = |text: &str| {
+        reply::refresh_reply(text).and_then(|answer| reply::check_brought(&answer, &installed.offer.brings).and_then(|()| reply::check_sites(&answer, &installed.offer.hosts)).map(|()| answer))
+    };
     // Sioul's own detail of a problem it found reading the reply; else the engine's.
     let mut own: Option<String> = None;
     let problem: Option<String> = match &outcome.reply {
@@ -1694,29 +2230,38 @@ fn refresh_since(qt: Option<&QtThread>, id: &str, seen: Option<i64>) {
             }
             // Removed meanwhile: nothing of it is taken in.
             Ok(_) if state::load(&state::path()).get(id).is_none_or(|i| i.leaving) => Some("stopped-removed".into()),
-            Ok(reply) => match chosen_calendars(id).zip(chosen_books(id)) {
+            Ok(reply) => match chosen_calendars(id).zip(chosen_books(id)).zip(chosen_lists(id)) {
                 // Settings that do not read change nothing: no lesson written, none taken out, no card written.
                 None => {
                     note(id, "the settings file does not read: nothing written");
                     own = Some("the settings file does not read: nothing written".into());
                     Some("settings".into())
                 }
-                Some((calendars, books)) => {
-                    brought_any = !reply.agendas.is_empty() || !reply.contacts.is_empty();
+                Some(((calendars, books), lists)) => {
+                    brought_any = !reply.agendas.is_empty() || !reply.contacts.is_empty() || !reply.tasks.is_empty();
                     let write = brought_any && may_write(id, fetched);
                     // The sets first: an appointment is tied to its client's card as the books stand
                     // once they are written (a card made now, bound, merged since: `door::lessons`).
                     let (sets, set_lines) = take_in_contacts(&door(), id, &reply, write, &|set| books.get(set).cloned(), fetched);
                     let (taken, mut lines) = take_in(&door(), id, &reply, write, &|agenda| calendars.get(agenda).cloned(), fetched);
                     lines.extend(set_lines);
+                    let (task_sets, task_lines) = take_in_tasks(&door(), id, &reply, write, &lists, fetched);
+                    lines.extend(task_lines);
                     let at = stamp();
                     let _ = state::append_log(&state::log_path(id), &lines.iter().map(|line| format!("{at} sioul: {line}")).collect::<Vec<_>>());
-                    wrote = taken.iter().any(|b| b.read == fetched) || sets.iter().any(|s| s.read == fetched);
+                    wrote = taken.iter().any(|b| b.read == fetched) || sets.iter().any(|s| s.read == fetched) || task_sets.iter().any(|s| s.read == fetched);
                     if wrote {
                         note_written(id, fetched);
                     }
+                    // Taken in whole: its memo kept for the next refresh. A set of tasks the door
+                    // refused, or whose list is gone, keeps the memo before it, so that the items
+                    // not written are handed again rather than waiting for the service's next change.
+                    if task_sets.iter().all(|s| s.problem.is_none()) {
+                        keep_memo(id, &reply);
+                    }
                     brought = Some(taken);
                     brought_sets = Some(sets);
+                    brought_tasks = Some(task_sets);
                     reply.problem.as_ref().map(|p| p.kind.word().to_string())
                 }
             },
@@ -1736,6 +2281,9 @@ fn refresh_since(qt: Option<&QtThread>, id: &str, seen: Option<i64>) {
             if let Some(sets) = &brought_sets {
                 i.contacts = merged_sets(&i.contacts, sets.clone());
             }
+            if let Some(sets) = &brought_tasks {
+                i.tasks = merged_tasks(&i.tasks, sets.clone());
+            }
             if signed_out {
                 i.signed_in = false;
             }
@@ -1753,6 +2301,10 @@ fn refresh_since(qt: Option<&QtThread>, id: &str, seen: Option<i64>) {
         }
     };
     drop(running);
+    // The move from Sioul's own GitHub connector ends once the extension wrote its tasks here.
+    if id == sioul_core::github::EXTENSION && brought_tasks.iter().flatten().any(|s| s.read == fetched && s.read > 0) {
+        finish_move(qt);
+    }
     if let Some(qt) = qt {
         if let Some(problem) = &problem {
             crate::backend::set_status(qt, problem_line(problem, &name_of(id)));
@@ -1775,6 +2327,16 @@ fn refresh_since(qt: Option<&QtThread>, id: &str, seen: Option<i64>) {
 /// a sign-in meanwhile.
 fn signs_out(problem: Option<&str>, brought_any: bool) -> bool {
     problem == Some(ProblemKind::SignIn.word()) && !brought_any
+}
+
+/// A reply's memo kept on this device for the next refresh, once the reply
+/// was taken in (settings that do not read keep the memo before it: the
+/// extension asks again what it asked); its failure said in the terminal
+/// alone (the next refresh then gets the memo before it).
+fn keep_memo(id: &str, reply: &RefreshReply) {
+    if let Err(why) = state::keep_memo(id, reply.memo.as_deref()) {
+        eprintln!("sioul: extensions: {id}: its memo: {why}");
+    }
 }
 
 /// A run of `id` begun at `at`, kept in this process whatever its record says.
@@ -1811,7 +2373,7 @@ pub(crate) fn sign_in(qt: &QtThread, id: &str, choice: Option<String>) {
             let name = name_of(&id);
             let asked: Vec<&str> = wants_credentials.iter().map(|f| f.tag()).collect();
             note(&id, &format!("the sign-in form shown ({})", asked.join(", ")));
-            match show_cred_form(&qt, &id, &name, &wants_credentials, &installed.offer.fields) {
+            match show_cred_form(&qt, &id, &name, &wants_credentials, &installed.offer.fields, installed.offer.make_token.as_deref()) {
                 Form::Sent(values) => {
                     let (values, said) = tidy(values);
                     note(&id, &said);
@@ -1840,6 +2402,20 @@ pub(crate) fn sign_in(qt: &QtThread, id: &str, choice: Option<String>) {
                 }
             }
         };
+        signing_in(&qt, &id, &installed, choice, &collected);
+    });
+}
+
+/// The `sign-in` call of `id` with what was collected (Sioul's form's
+/// values, or, at the move from Sioul's own GitHub connector, the token it
+/// kept), its page shown when it is a redirect one; then the state noted,
+/// and a first refresh once signed in. Once GitHub's extension signed in,
+/// the connector's token leaves this device's keyring (`connector_forgotten`).
+/// Off the window's thread.
+fn signing_in(qt: &QtThread, id: &str, installed: &Installed, choice: Option<String>, collected: &[(CredField, String)]) {
+    let (qt, id) = (qt.clone(), id.to_string());
+    let wants_credentials = installed.offer.credentials.clone();
+    {
         let Some(running) = start(&id) else { return };
         // A refresh of the background service holds it: the sign-in waits for none.
         let Some(held) = run_lock(&id) else { return };
@@ -1852,7 +2428,7 @@ pub(crate) fn sign_in(qt: &QtThread, id: &str, choice: Option<String>) {
         } else {
             None
         };
-        let call = Call::SignIn { choice: choice.as_deref(), credentials: &collected };
+        let call = Call::SignIn { choice: choice.as_deref(), credentials: collected };
         let (outcome, _) = store::run(&installed.offer, call, french(), Real::new(&id, shower).removable());
         keep_log(&id, "sign-in", &outcome);
         drop(held);
@@ -1897,6 +2473,10 @@ pub(crate) fn sign_in(qt: &QtThread, id: &str, choice: Option<String>) {
                 }
             }
         });
+        // Any good sign-in of GitHub's extension forgets the old connector's token here, handed over or typed.
+        if signed {
+            connector_forgotten(&id);
+        }
         if signed {
             crate::backend::set_status(&qt, say("extension-signed-in", &[("name", name)]));
             refresh(Some(&qt), &id);
@@ -1904,13 +2484,17 @@ pub(crate) fn sign_in(qt: &QtThread, id: &str, choice: Option<String>) {
             crate::backend::set_status(&qt, problem_line(problem, &name));
         }
         show(&qt);
-    });
+    }
 }
 
 /// Each minute of the window: the extensions enabled and signed in here
 /// refreshed when Sioul started or three hours passed, and the manifest read
 /// once a day while one is enabled.
 pub(crate) fn tick(qt: &QtThread) {
+    // A demo profile fetches nothing by itself: no extension runs there.
+    if crate::backend::offline() {
+        return;
+    }
     let state = state::load(&state::path());
     let now = now();
     if state.extensions.iter().any(|i| i.leaving) {
@@ -1940,7 +2524,7 @@ fn due(state: &State, now: i64, started: &BTreeSet<String>, attempted: &BTreeMap
     state
         .extensions
         .iter()
-        .filter(|i| i.enabled && (i.signed_in || !i.offer.signs_in()) && !running.contains(&i.offer.id))
+        .filter(|i| i.enabled && may_run(i) && !running.contains(&i.offer.id))
         .filter(|i| {
             let last = i.last_run.max(attempted.get(&i.offer.id).copied().unwrap_or(0));
             !started.contains(&i.offer.id) || now - last >= EVERY
@@ -2104,6 +2688,7 @@ fn cred_label(field: CredField) -> &'static str {
         CredField::Server => "extension-cred-server",
         CredField::OneTimeCode => "extension-cred-one-time-code",
         CredField::WebAddress => "extension-cred-web-address",
+        CredField::Token => "extension-cred-token",
     }
 }
 
@@ -2152,8 +2737,10 @@ fn tidy(values: Vec<(CredField, String)>) -> (Vec<(CredField, String)>, String) 
 /// extension's name, and a field's label and line of help where its
 /// publisher gave them (`Offer::fields`, `FieldWords::label_in`, each bounded
 /// and on one line), else Sioul's fixed word for that kind. The values are
-/// returned to the caller and kept nowhere else.
-fn show_cred_form(qt: &QtThread, id: &str, name: &str, fields: &[CredField], words: &BTreeMap<String, FieldWords>) -> Form {
+/// returned to the caller and kept nowhere else. A token's field may come
+/// with a button that opens where the service makes one (`make_token`, from
+/// the signed list alone).
+fn show_cred_form(qt: &QtThread, id: &str, name: &str, fields: &[CredField], words: &BTreeMap<String, FieldWords>, make_token: Option<&str>) -> Form {
     let (said, answer) = std::sync::mpsc::channel();
     {
         let Ok(mut waiting) = CRED_FORM.lock() else { return Form::NotShown };
@@ -2170,7 +2757,9 @@ fn show_cred_form(qt: &QtThread, id: &str, name: &str, fields: &[CredField], wor
         }
     };
     let shown = form_fields(fields, words, french());
-    let asked = json!({ "id": id, "name": name, "fields": shown, "french": french() }).to_string();
+    // Where to make a token, from the signed list alone (`manifest::make_token_named`): the button's words are Sioul's, with the site's name.
+    let make = make_token.filter(|_| fields.contains(&CredField::Token)).map(|url| json!({ "url": url, "label": say("extension-make-token", &[("site", sioul_core::extensions::manifest::make_token_site(url))]) }));
+    let asked = json!({ "id": id, "name": name, "fields": shown, "french": french(), "make": make }).to_string();
     let _ = qt.queue(move |mut sioul| sioul.as_mut().set_extension_sign_in_form(QString::from(&asked)));
     let answered = answer.recv_timeout(FORM_WAIT);
     clear();
@@ -2314,11 +2903,11 @@ mod tests {
         fn take_contacts(&self, _: &str, set: &ContactSet, place: &str) -> Result<cards::Done, cards::Problem> {
             match place {
                 "gone/book" => Err(cards::Problem::BookGone),
-                "local/closed" => Ok(cards::Done { people: set.people.len(), refused: 1, ..cards::Done::default() }),
-                "local/trusted" => Ok(cards::Done { people: set.people.len(), recognised: 2, bound: 2, made: set.people.len() - 2, ..cards::Done::default() }),
+                "local/closed" => Ok(cards::Done { people: set.people.len(), held: set.people.len(), refused: 1, ..cards::Done::default() }),
+                "local/trusted" => Ok(cards::Done { people: set.people.len(), held: set.people.len(), recognised: 2, bound: 2, made: set.people.len() - 2, ..cards::Done::default() }),
                 _ => {
                     self.0.borrow_mut().insert(set.id.clone(), (place.to_string(), set.clone()));
-                    Ok(cards::Done { people: set.people.len(), made: set.people.len(), ..cards::Done::default() })
+                    Ok(cards::Done { people: set.people.len(), held: set.people.len(), made: set.people.len(), ..cards::Done::default() })
                 }
             }
         }
@@ -2370,6 +2959,64 @@ mod tests {
         for line in log_choose.iter().chain(&log_written).chain(&log_gone) {
             assert!(!line.contains("salon") && !line.contains("Marie") && line.starts_with("contacts clients: "), "{line}");
         }
+    }
+
+    /// A tasks' door in memory: how many times it was asked, and what each set came to.
+    #[derive(Default)]
+    struct MemoryLists(RefCell<usize>);
+
+    impl TasksDoor for MemoryLists {
+        fn take_tasks(&self, _: &str, sets: &[reply::TaskSet], places: &BTreeMap<String, String>) -> listed_tasks::Taken {
+            *self.0.borrow_mut() += 1;
+            sets.iter()
+                .filter_map(|set| {
+                    let place = places.get(&set.id)?;
+                    Some((set.id.clone(), if place == "gone/list" { Err(listed_tasks::Problem::ListGone) } else { Ok(listed_tasks::Done { items: set.items.len(), made: set.items.len(), ..listed_tasks::Done::default() }) }))
+                })
+                .collect()
+        }
+    }
+
+    /// The call says the sets that have a list or an address book chosen,
+    /// this extension's alone; a set with none is not among them.
+    #[test]
+    fn the_call_says_which_sets_are_brought() {
+        let settings: sioul_core::config::Config = toml::from_str(
+            "[extensions.lists]\n\"github/assigned\" = \"local/github\"\n\"github/reviews\" = \"local/github\"\n\"other/assigned\" = \"local/x\"\n[extensions.addressbooks]\n\"github/people\" = \"local/github\"\n",
+        )
+        .unwrap();
+        let brought = brought_sets(&settings.extensions, "github");
+        assert_eq!(brought, vec!["assigned".to_string(), "reviews".to_string(), "people".to_string()]);
+        assert!(!brought.contains(&"mentioned".to_string()) && !brought.contains(&"authored".to_string()), "no list: not brought");
+        assert!(brought_sets(&sioul_core::config::Config::default().extensions, "github").is_empty());
+    }
+
+    /// The sets of tasks: one not brought says so and asks nothing; one
+    /// brought goes to the door once for the whole reply; a gone list is
+    /// said; a device whose fetch is not the freshest hands nothing; the
+    /// record keeps when it was read while the list stays the same.
+    #[test]
+    fn sets_of_tasks_go_into_their_lists_or_are_not_brought() {
+        let reply = refresh_reply(&json!({ "tasks": [
+            { "id": "assigned", "name": "Assigned to you", "items": [{ "id": "octo--org/project#1", "title": "T", "state": "open" }] },
+            { "id": "mentioned", "name": "Mentioning you", "items": [] },
+            { "id": "reviews", "name": "Reviews asked of you", "items": [] }
+        ] }).to_string()).unwrap();
+        let door = MemoryLists::default();
+        let none = BTreeMap::new();
+        let (brought, log) = take_in_tasks(&door, "github", &reply, true, &none, 100);
+        assert_eq!(*door.0.borrow(), 0, "nothing brought: the door is not asked");
+        assert!(brought.iter().all(|s| s.list.is_empty() && s.problem.is_none() && s.read == 0));
+        assert!(log.iter().all(|l| l.ends_with("not brought")), "{log:?}");
+        let chosen: BTreeMap<String, String> = [("assigned".to_string(), "local/github".to_string()), ("reviews".to_string(), "gone/list".to_string())].into();
+        let (brought, _) = take_in_tasks(&door, "github", &reply, true, &chosen, 100);
+        assert_eq!(*door.0.borrow(), 1, "once for the whole reply");
+        assert_eq!((brought[0].list.as_str(), brought[0].read, brought[0].items), ("local/github", 100, 1));
+        assert_eq!((brought[1].list.as_str(), brought[1].read), ("", 0));
+        assert_eq!(brought[2].problem.as_deref(), Some("list-gone"));
+        let (later, _) = take_in_tasks(&door, "github", &reply, false, &chosen, 200);
+        assert_eq!(*door.0.borrow(), 1, "not the freshest fetch: nothing handed");
+        assert_eq!(merged_tasks(&brought, later)[0].read, 100, "when it was last read here, kept");
     }
 
     /// A set's line says where its contacts went and, when some cards were
@@ -2941,5 +3588,25 @@ mod tests {
                 assert!(words.own(key).is_some(), "{lang}: {key}");
             }
         }
+    }
+
+    /// A mail from a sender that wakes an extension (GitHub's notifications)
+    /// refreshes it at most once a quarter of an hour: at once when its last
+    /// run is that old, else once it is, one waking waiting at most.
+    #[test]
+    fn a_mail_wakes_an_extension_at_most_every_fifteen_minutes() {
+        let now = 1_000_000;
+        assert_eq!(WOKEN_EVERY, 15 * 60);
+        assert_eq!(wake_at(now - 3600, 0, 0, now), Some(now), "an hour since its last run: at once");
+        assert_eq!(wake_at(now - 60, 0, 0, now), Some(now - 60 + WOKEN_EVERY), "a minute since: once fifteen are over");
+        assert_eq!(wake_at(0, now - 120, 0, now), Some(now - 120 + WOKEN_EVERY), "a run begun in this process counts");
+        assert_eq!(wake_at(now - 3600, 0, now + 300, now), None, "a waking waits already: no second one");
+        assert_eq!(wake_at(now - 3600, 0, now - 300, now), Some(now - 300 + WOKEN_EVERY), "woken five minutes ago: ten more");
+        // A burst of mail: each one after the first finds the waking set and adds none.
+        let first = wake_at(now - 60, 0, 0, now).unwrap();
+        for later in 1..20 {
+            assert_eq!(wake_at(now - 60, 0, first, now + later), None);
+        }
+        assert!(wake_at(now - 60, 0, first, first).is_some_and(|at| at - first >= WOKEN_EVERY), "the next one, fifteen minutes after that waking");
     }
 }

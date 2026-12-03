@@ -70,7 +70,7 @@
 //! - [`capacity`]: what a day holds, as the window uses it.
 //! - [`projects`]: projects, time, and a project's invoices.
 //! - [`invoices`]: Money ▸ Invoices: the list, the editor, issuing, Paid…, credit notes and deposits, Write the mail, Settings ▸ Invoices, client profiles, Declared.
-//! - [`github`]: GitHub's issues and pull requests, in the local "GitHub" list.
+//! - [`github`]: GitHub's notification mail, tied to its issue's task (the issues come through the GitHub extension).
 //! - [`reviews`]: the two rituals: closing the work day, and closing the day before sleep.
 //! - [`remind`]: reminders before dates, each a quiet notification.
 //! - [`timenote`]: the time running, in the system's notifications.

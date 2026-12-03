@@ -165,6 +165,11 @@ pub struct Person {
     pub org: String,
     /// The one text that may hold several lines.
     pub note: String,
+    /// The `https` addresses of the person's own public pages (a GitHub
+    /// profile), `MOST_PROFILES` at most: written on the card as `URL`, and a
+    /// third proof that binds a card that carries one (`cards`). Interface
+    /// stays version 1 (additive).
+    pub profiles: Vec<String>,
 }
 
 /// A set of contacts handed back (a business's clients), its people read:
@@ -181,6 +186,90 @@ pub struct ContactSet {
     /// makes them clients unless the person takes the set back
     /// (docs/clients.md). Additive: the interface stays version 1.
     pub clients: bool,
+    /// A card of this set the person deletes does not come back (the people
+    /// of public threads: their removal is theirs to ask); absent, false: a
+    /// deleted card comes back while the service has the person, as a
+    /// business's clients do. Interface stays version 1 (additive).
+    pub let_go: bool,
+}
+
+/// What the service says of an item of a set of tasks now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ItemState {
+    Open,
+    Done,
+    Dropped,
+}
+
+impl ItemState {
+    /// The interface's word.
+    pub fn word(self) -> &'static str {
+        match self {
+            Self::Open => "open",
+            Self::Done => "done",
+            Self::Dropped => "dropped",
+        }
+    }
+}
+
+/// A day or a moment an item gives (`start`, `due`): a day as the service
+/// says it, or an instant (seconds since 1970).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum When {
+    Day(jiff::civil::Date),
+    At(i64),
+}
+
+/// The words `why` may say (docs/extensions.md, "What it hands back: tasks");
+/// any other reads `other`.
+pub const WHY: [&str; 5] = ["assigned", "review", "authored", "mentioned", "other"];
+
+/// An item of a set of tasks, read and cleaned: written by the tasks' door
+/// alone (`super::tasks`), which writes every line itself.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TaskItem {
+    /// The service's stable id: never shown, never written as it is (the
+    /// door writes a hash of it: `extensions::item_mark`). One id is one item
+    /// across all the sets of a reply.
+    pub id: String,
+    pub title: String,
+    /// The service's words, new lines kept; "" none.
+    pub text: String,
+    /// Its `https` page: the proof that binds a task the person has; "" none.
+    pub address: String,
+    /// Other addresses of the same item (GitHub's `…/pull/12` beside
+    /// `…/issues/12`), used only to bind.
+    pub also: Vec<String>,
+    pub state: ItemState,
+    /// When it was closed (seconds since 1970).
+    pub closed: Option<i64>,
+    pub start: Option<When>,
+    pub due: Option<When>,
+    /// Its last change at the service (seconds since 1970): read, not written.
+    pub updated: Option<i64>,
+    pub labels: Vec<String>,
+    /// Names or logins as the service writes them, shown as plain text.
+    pub assigned: Vec<String>,
+    /// A hint of project (a repository, a class); "" none.
+    pub context: String,
+    /// Why it is the person's: one of `WHY`; "" unsaid.
+    pub why: String,
+    /// A suggestion of area, `work`, `admin` or `leisure`; "" none.
+    pub area: String,
+}
+
+/// A set of tasks handed back (GitHub's issues assigned to the person): its
+/// items written by the tasks' door alone into the list the person chose for
+/// it. Interface stays version 1 (additive).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct TaskSet {
+    /// As an agenda's: lower-case letters, digits and `-`, 48 at most, stable.
+    pub id: String,
+    pub name: String,
+    /// The items are every one the set holds now: an open task of the set
+    /// missing from the reply may be let go. Absent: absence proves nothing.
+    pub whole: bool,
+    pub items: Vec<TaskItem>,
 }
 
 /// The reply to a `refresh` call.
@@ -188,6 +277,11 @@ pub struct ContactSet {
 pub struct RefreshReply {
     pub agendas: Vec<AgendaReply>,
     pub contacts: Vec<ContactSet>,
+    pub tasks: Vec<TaskSet>,
+    /// What the extension keeps on this device until its next refresh
+    /// (`MOST_MEMO` bytes): none (absent or null) keeps the one kept; a text
+    /// replaces it; "" forgets it. Interface stays version 1 (additive).
+    pub memo: Option<String>,
     pub problem: Option<Problem>,
 }
 
@@ -214,8 +308,30 @@ pub const MOST_TEXT: usize = 256;
 pub const MOST_NOTE: usize = 2_000;
 /// The most numbers, and the most e-mail addresses, a person holds.
 pub const MOST_VALUES: usize = 8;
+/// The most profile addresses a person holds.
+pub const MOST_PROFILES: usize = 4;
 /// The longest period an agenda says it read: a little more than a year.
 const MOST_READ: i64 = 400 * 86_400;
+/// The most sets of tasks a reply names.
+pub const MOST_TASK_SETS: usize = 8;
+/// The most items a set of tasks holds.
+pub const MOST_ITEMS: usize = 5_000;
+/// The most characters an item's text holds once cleaned.
+pub const MOST_ITEM_TEXT: usize = 8_000;
+/// The most labels, people assigned and other addresses an item holds.
+pub const MOST_LABELS: usize = 32;
+pub const MOST_ASSIGNED: usize = 16;
+pub const MOST_ALSO: usize = 4;
+/// The most bytes of an extension's memo, measured as Sioul hands it back:
+/// a JSON string, escaped, with its quotes. The call that carries it may
+/// weigh twice as much (`sioul_sync::extensions::engine::Limits::call`).
+pub const MOST_MEMO: usize = 64 << 10;
+
+/// A memo's weight as the next `refresh` call carries it: its JSON string,
+/// escaped, with its quotes (`MOST_MEMO`).
+pub fn memo_weight(memo: &str) -> usize {
+    serde_json::to_string(memo).map_or(usize::MAX, |text| text.len())
+}
 
 fn parse(text: &str) -> Result<serde_json::Map<String, Value>, Nonsense> {
     match serde_json::from_str::<Value>(text) {
@@ -356,7 +472,180 @@ pub fn refresh_reply(text: &str) -> Result<RefreshReply, Nonsense> {
             agenda
         })
         .collect();
-    Ok(RefreshReply { agendas, contacts, problem })
+    let tasks = task_sets(reply.get("tasks"))?;
+    // Kept as it is written, never shown nor logged: only its size is checked.
+    let memo = match reply.get("memo") {
+        None | Some(Value::Null) => None,
+        Some(Value::String(memo)) if memo_weight(memo) <= MOST_MEMO => Some(memo.clone()),
+        Some(Value::String(_)) => return nonsense("a memo larger than Sioul keeps"),
+        Some(_) => return nonsense("a memo that is not a text"),
+    };
+    Ok(RefreshReply { agendas, contacts, tasks, memo, problem })
+}
+
+/// Whether `text` is an address an item may give: `https`, a host name
+/// (`manifest::host_name`) with an optional port and nothing else before the
+/// path (no user name, no `\`, no `%`: a browser reads `\` as `/`, so
+/// `https://evil.example\.github.com/` would open `evil.example`), no space
+/// nor control character, 256 characters at most.
+pub fn web_address(text: &str) -> bool {
+    let Some(rest) = text.strip_prefix("https://") else { return false };
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let (host, port) = match authority.split_once(':') {
+        Some((host, port)) => (host, Some(port)),
+        None => (authority, None),
+    };
+    let port_fits = port.is_none_or(|p| !p.is_empty() && p.len() <= 5 && p.bytes().all(|b| b.is_ascii_digit()));
+    text.chars().count() <= MOST_TEXT && super::manifest::host_name(host) && port_fits && !text.chars().any(|c| c.is_whitespace() || c.is_control() || direction(c))
+}
+
+/// An item's address: "" when absent or null; nonsense when it is not one.
+fn item_address(value: Option<&Value>, what: &str) -> Result<String, Nonsense> {
+    let text = person_text(value, MOST_TEXT, false, what)?;
+    if !text.is_empty() && !web_address(&text) {
+        return nonsense(format!("{what} that is not an https address"));
+    }
+    Ok(text)
+}
+
+/// A list of texts of an item (`labels`, `assigned`, `also`): counted before
+/// each is read, each a text of one line, an empty one or one said twice passed over.
+fn item_texts(value: Option<&Value>, most: usize, what: &str) -> Result<Vec<String>, Nonsense> {
+    let listed: &[Value] = match value {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(all)) => all,
+        Some(_) => return nonsense(format!("{what} that are not a list")),
+    };
+    if listed.len() > most {
+        return nonsense(format!("more {what} than an item holds"));
+    }
+    let mut out = Vec::new();
+    for one in listed {
+        let text = person_text(Some(one), MOST_TEXT, false, what)?;
+        if !text.is_empty() && !out.contains(&text) {
+            out.push(text);
+        }
+    }
+    Ok(out)
+}
+
+/// An instant of an item: none when absent or null; nonsense when it does not read.
+fn item_instant(value: Option<&Value>, what: &str) -> Result<Option<i64>, Nonsense> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(found) => match instant(found) {
+            Some(at) => Ok(Some(at)),
+            None => nonsense(format!("{what} that is not an instant")),
+        },
+    }
+}
+
+/// A day (`2026-11-20`) or an instant of an item.
+fn item_when(value: Option<&Value>, what: &str) -> Result<Option<When>, Nonsense> {
+    match value {
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::String(text)) if text.len() == 10 => match text.parse::<jiff::civil::Date>() {
+            Ok(day) => Ok(Some(When::Day(day))),
+            Err(_) => nonsense(format!("{what} that is not a day")),
+        },
+        Some(found) => match instant(found) {
+            Some(at) => Ok(Some(When::At(at))),
+            None => nonsense(format!("{what} that is neither a day nor an instant")),
+        },
+    }
+}
+
+/// A refresh's sets of tasks (docs/extensions.md, "What it hands back:
+/// tasks"): the sets counted on the reply, the items of each before any is
+/// read, every text cleaned and bounded, every address checked. A set or an
+/// item handed twice in a set, an item without an id, a title or a state,
+/// is nonsense.
+fn task_sets(value: Option<&Value>) -> Result<Vec<TaskSet>, Nonsense> {
+    let listed: &[Value] = match value {
+        None | Some(Value::Null) => return Ok(Vec::new()),
+        Some(Value::Array(all)) => all,
+        Some(_) => return nonsense("tasks that are not a list"),
+    };
+    if listed.len() > MOST_TASK_SETS {
+        return nonsense("more sets of tasks than a reply holds");
+    }
+    let mut sets: Vec<TaskSet> = Vec::new();
+    for set in listed {
+        let id = set["id"].as_str().unwrap_or("");
+        if !set_id(id) {
+            return nonsense("a set of tasks whose id is not one");
+        }
+        if sets.iter().any(|s| s.id == id) {
+            return nonsense("a set of tasks handed twice");
+        }
+        let name = person_text(set.get("name"), MOST_TEXT, false, "a set's name")?;
+        if name.is_empty() {
+            return nonsense("a set of tasks without a name");
+        }
+        let whole = match set.get("whole") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(whole)) => *whole,
+            Some(_) => return nonsense("a set's whole that is not true or false"),
+        };
+        let items: &[Value] = match set.get("items") {
+            None | Some(Value::Null) => &[],
+            Some(Value::Array(all)) => all,
+            Some(_) => return nonsense("items that are not a list"),
+        };
+        // Counted before any is read.
+        if items.len() > MOST_ITEMS {
+            return nonsense("more items than a set of tasks holds");
+        }
+        let mut read: Vec<TaskItem> = Vec::with_capacity(items.len());
+        let mut ids = BTreeSet::new();
+        for item in items {
+            if !item.is_object() {
+                return nonsense("an item that is not one");
+            }
+            let id = person_text(item.get("id"), MOST_TEXT, false, "an item's id")?;
+            let title = person_text(item.get("title"), MOST_TEXT, false, "an item's title")?;
+            if id.is_empty() || title.is_empty() {
+                return nonsense("an item without an id or a title");
+            }
+            if !ids.insert(id.clone()) {
+                return nonsense("an item handed twice");
+            }
+            let state = match item.get("state").and_then(Value::as_str) {
+                Some("open") => ItemState::Open,
+                Some("done") => ItemState::Done,
+                Some("dropped") => ItemState::Dropped,
+                _ => return nonsense("an item of no known state"),
+            };
+            let also = item_texts(item.get("also"), MOST_ALSO, "other addresses")?;
+            if also.iter().any(|a| !web_address(a)) {
+                return nonsense("another address that is not an https address");
+            }
+            // Lenient: a word a later interface adds reads `other`; an area unknown is no suggestion.
+            let why = person_text(item.get("why"), MOST_TEXT, false, "a why")?;
+            let why = if why.is_empty() || WHY.contains(&why.as_str()) { why } else { "other".to_string() };
+            let area = person_text(item.get("area"), MOST_TEXT, false, "an area")?;
+            let area = if matches!(area.as_str(), "work" | "admin" | "leisure") { area } else { String::new() };
+            read.push(TaskItem {
+                id,
+                title,
+                text: person_text(item.get("text"), MOST_ITEM_TEXT, true, "an item's text")?,
+                address: item_address(item.get("address"), "an item's address")?,
+                also,
+                state,
+                closed: item_instant(item.get("closed"), "a closing")?,
+                start: item_when(item.get("start"), "a start")?,
+                due: item_when(item.get("due"), "a due day")?,
+                updated: item_instant(item.get("updated"), "a last change")?,
+                labels: item_texts(item.get("labels"), MOST_LABELS, "labels")?,
+                assigned: item_texts(item.get("assigned"), MOST_ASSIGNED, "people assigned")?,
+                context: person_text(item.get("context"), MOST_TEXT, false, "a context")?,
+                why,
+                area,
+            });
+        }
+        sets.push(TaskSet { id: id.to_string(), name, whole, items: read });
+    }
+    Ok(sets)
 }
 
 /// Whether `id` may name an agenda or a set of contacts: lower-case letters,
@@ -406,6 +695,17 @@ fn person_values(value: Option<&Value>, what: &str) -> Result<Vec<String>, Nonse
     Ok(out)
 }
 
+/// A person's profile addresses: counted before each is read
+/// (`MOST_PROFILES`), each an `https` address (`web_address`), one said
+/// twice kept once.
+fn person_profiles(value: Option<&Value>) -> Result<Vec<String>, Nonsense> {
+    let listed = item_texts(value, MOST_PROFILES, "profiles")?;
+    if listed.iter().any(|p| !web_address(p)) {
+        return nonsense("a profile that is not an https address");
+    }
+    Ok(listed)
+}
+
 /// A refresh's sets of contacts (docs/extensions.md, "What it hands back:
 /// contacts"): the sets counted on the reply, the people of each before any
 /// is read, every text of each person cleaned and bounded. A set or a person
@@ -432,6 +732,11 @@ fn contact_sets(value: Option<&Value>) -> Result<Vec<ContactSet>, Nonsense> {
         if name.is_empty() {
             return nonsense("a set of contacts without a name");
         }
+        let let_go = match set.get("let_go") {
+            None | Some(Value::Null) => false,
+            Some(Value::Bool(let_go)) => *let_go,
+            Some(_) => return nonsense("a set's let_go that is not true or false"),
+        };
         let people: &[Value] = match set.get("people") {
             None | Some(Value::Null) => &[],
             Some(Value::Array(all)) => all,
@@ -464,11 +769,12 @@ fn contact_sets(value: Option<&Value>) -> Result<Vec<ContactSet>, Nonsense> {
                 emails: person_values(person.get("emails"), "addresses")?,
                 org: person_text(person.get("org"), MOST_TEXT, false, "an organisation")?,
                 note: person_text(person.get("note"), MOST_NOTE, true, "a note")?,
+                profiles: person_profiles(person.get("profiles"))?,
             });
         }
         // The extension's word, read leniently as `busy`: anything but `true` reads false.
         let clients = set.get("clients").and_then(Value::as_bool).unwrap_or(false);
-        sets.push(ContactSet { id: id.to_string(), name, people: read, clients });
+        sets.push(ContactSet { id: id.to_string(), name, people: read, clients, let_go });
     }
     Ok(sets)
 }
@@ -484,6 +790,37 @@ pub fn check_brought(reply: &RefreshReply, brings: &[String]) -> Result<(), Nons
     }
     if !reply.contacts.is_empty() && !brings("contacts") {
         return nonsense("contacts from an extension that does not bring them");
+    }
+    if !reply.tasks.is_empty() && !brings("tasks") {
+        return nonsense("tasks from an extension that does not bring them");
+    }
+    Ok(())
+}
+
+/// The host of an address an item or a person gives (`web_address`): its
+/// name, in lower case, without a port.
+fn host_of(address: &str) -> String {
+    let rest = address.strip_prefix("https://").unwrap_or(address);
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    authority.rsplit_once(':').map_or(authority, |(host, _)| host).to_ascii_lowercase()
+}
+
+/// Whether a reply names only sites of the extension's own service: each
+/// item's `address` and `also`, each person's `profiles`, on a host that
+/// belongs with one of the offer's `hosts` (the same, or the same
+/// organisational domain: `github.com` with `api.github.com`; never a name
+/// under a public suffix, `x.github.io` with `github.io`). An address on any
+/// other site would bind, and later close or drop, a task of the person's
+/// that links there, or plant a link on a card: the whole reply is nonsense.
+pub fn check_sites(reply: &RefreshReply, hosts: &[String]) -> Result<(), Nonsense> {
+    let ours = |address: &str| {
+        let host = host_of(address);
+        hosts.iter().any(|h| crate::trust::aligned(&host, h))
+    };
+    let items = reply.tasks.iter().flat_map(|s| s.items.iter()).flat_map(|i| std::iter::once(&i.address).chain(i.also.iter())).filter(|a| !a.is_empty());
+    let profiles = reply.contacts.iter().flat_map(|s| s.people.iter()).flat_map(|p| p.profiles.iter());
+    if let Some(stranger) = items.chain(profiles).find(|a| !ours(a)) {
+        return nonsense(format!("an address on a site that is not the service's: {}", host_of(stranger)));
     }
     Ok(())
 }
@@ -940,6 +1277,7 @@ mod tests {
                 emails: vec!["marie@example.org".into()],
                 org: "Exemple SARL".into(),
                 note: "Likes tea.\nSecond line.".into(),
+                profiles: Vec::new(),
             }
         );
         assert_eq!(set.people[1], Person { id: "c-2".into(), name: "Jean Exemple".into(), ..Person::default() });
@@ -1028,5 +1366,145 @@ mod tests {
         assert!(refresh_reply(&one(&lines)).is_err(), "more lines than an agenda holds");
         let many: String = (0..=MOST_EVENTS).map(|i| format!("BEGIN:VEVENT\r\nUID:{i}\r\nDTSTART:20261119T080000Z\r\nEND:VEVENT\r\n")).collect();
         assert!(refresh_reply(&one(&calendar(&many))).is_err(), "more events than an agenda holds");
+    }
+
+    /// A set of tasks as an extension hands it back (invented data).
+    fn tasks(items: serde_json::Value) -> serde_json::Value {
+        serde_json::json!({ "tasks": [{ "id": "assigned", "name": "Assigned to you", "whole": true, "items": items }] })
+    }
+
+    fn item(more: serde_json::Value) -> serde_json::Value {
+        let mut item = serde_json::json!({ "id": "octo--org/project#12", "title": "Crash when exporting", "state": "open", "address": "https://github.com/octo--org/project/issues/12" });
+        for (key, value) in more.as_object().unwrap() {
+            item[key] = value.clone();
+        }
+        item
+    }
+
+    /// Every key of an item read and cleaned; lenient words lenient; absent keys none.
+    #[test]
+    fn tasks_are_read_and_cleaned() {
+        let full = item(serde_json::json!({
+            "title": "Crash\u{202E} when\nexporting",
+            "text": "Line one\nline two\u{0007}",
+            "also": ["https://github.com/octo--org/project/pull/12", "https://github.com/octo--org/project/pull/12"],
+            "closed": null, "start": "2026-11-20", "due": "2026-11-25T10:00:00Z", "updated": "2026-11-20T10:00:00Z",
+            "labels": ["bug", "", "bug", "export"], "assigned": ["octo--dev"], "context": "octo--org/project", "why": "assigned", "area": "work"
+        }));
+        let reply = refresh_reply(&tasks(serde_json::json!([full])).to_string()).unwrap();
+        let set = &reply.tasks[0];
+        assert_eq!((set.id.as_str(), set.name.as_str(), set.whole), ("assigned", "Assigned to you", true));
+        let one = &set.items[0];
+        assert_eq!(one.title, "Crash whenexporting", "one line, no mark that turns it around");
+        assert_eq!(one.text, "Line one\nline two", "new lines kept in the text alone");
+        assert_eq!(one.also, vec!["https://github.com/octo--org/project/pull/12".to_string()], "said twice: once");
+        assert_eq!(one.start, Some(When::Day(jiff::civil::date(2026, 11, 20))));
+        assert_eq!(one.due, Some(When::At("2026-11-25T10:00:00Z".parse::<Timestamp>().unwrap().as_second())));
+        assert_eq!(one.labels, vec!["bug".to_string(), "export".to_string()]);
+        assert_eq!((one.state, one.why.as_str(), one.area.as_str(), one.context.as_str()), (ItemState::Open, "assigned", "work", "octo--org/project"));
+        // A word of a later interface: `other`; an area unknown: none; nothing but the required keys: fine.
+        let later = refresh_reply(&tasks(serde_json::json!([item(serde_json::json!({ "why": "subscribed", "area": "chores" }))])).to_string()).unwrap();
+        assert_eq!((later.tasks[0].items[0].why.as_str(), later.tasks[0].items[0].area.as_str()), ("other", ""));
+        let bare = refresh_reply(&serde_json::json!({ "tasks": [{ "id": "mentioned", "name": "Mentioning you", "items": [{ "id": "1", "title": "T", "state": "dropped" }] }] }).to_string()).unwrap();
+        assert!(!bare.tasks[0].whole, "absent: absence proves nothing");
+        assert_eq!((bare.tasks[0].items[0].address.as_str(), bare.tasks[0].items[0].state), ("", ItemState::Dropped));
+        // The same id in two sets is the same item: allowed, the door writes it once.
+        let two = serde_json::json!({ "tasks": [{ "id": "assigned", "name": "A", "items": [item(serde_json::json!({}))] }, { "id": "mentioned", "name": "M", "items": [item(serde_json::json!({}))] }] });
+        assert_eq!(refresh_reply(&two.to_string()).unwrap().tasks.len(), 2);
+    }
+
+    /// Each key of the wrong kind, each bound passed, each address that is not one: nonsense.
+    #[test]
+    fn tasks_past_a_bound_refuse_the_reply() {
+        let refused = |reply: serde_json::Value, why: &str| assert!(refresh_reply(&reply.to_string()).is_err(), "{why}");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "state": "closed" }))])), "a state of no known word");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "state": null }))])), "no state");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "title": "" }))])), "no title");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "id": 12 }))])), "an id that is no text");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "address": "http://github.com/octo--org/project/issues/12" }))])), "not https");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "address": "https://user@github.com/x" }))])), "a user name");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "address": "javascript:alert(1)" }))])), "another scheme");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "also": ["https://a.example/1", "https://a.example/2", "https://a.example/3", "https://a.example/4", "https://a.example/5"] }))])), "five other addresses");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "also": ["ftp://a.example/1"] }))])), "another address not https");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "title": "x".repeat(MOST_TEXT + 1) }))])), "a title too long");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "text": "x".repeat(MOST_ITEM_TEXT + 1) }))])), "a text too long");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "labels": vec!["l"; MOST_LABELS + 1] }))])), "too many labels");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "assigned": vec!["p"; MOST_ASSIGNED + 1] }))])), "too many people");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "labels": "bug" }))])), "labels that are no list");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "due": "tomorrow" }))])), "a due day that does not read");
+        refused(tasks(serde_json::json!([item(serde_json::json!({ "closed": 1795035845 }))])), "an instant that is a number");
+        refused(tasks(serde_json::json!([item(serde_json::json!({})), item(serde_json::json!({}))])), "an item twice in a set");
+        refused(serde_json::json!({ "tasks": [{ "id": "assigned", "name": "A", "whole": "yes" }] }), "whole that is no boolean");
+        refused(serde_json::json!({ "tasks": [{ "id": "Assigned", "name": "A" }] }), "a set's id that is not one");
+        refused(serde_json::json!({ "tasks": [{ "id": "a", "name": "A" }, { "id": "a", "name": "B" }] }), "a set twice");
+        refused(serde_json::json!({ "tasks": (0..=MOST_TASK_SETS).map(|i| serde_json::json!({ "id": format!("s{i}"), "name": "S" })).collect::<Vec<_>>() }), "too many sets");
+        let many: Vec<serde_json::Value> = (0..=MOST_ITEMS).map(|i| serde_json::json!({ "id": i.to_string(), "title": "T", "state": "open" })).collect();
+        refused(tasks(serde_json::json!(many)), "too many items");
+    }
+
+    /// Tasks from an extension whose list does not say it brings them: nonsense.
+    #[test]
+    fn tasks_from_an_extension_that_does_not_bring_them_are_nonsense() {
+        let reply = refresh_reply(&tasks(serde_json::json!([item(serde_json::json!({}))])).to_string()).unwrap();
+        let brings = |kinds: &[&str]| kinds.iter().map(|k| k.to_string()).collect::<Vec<_>>();
+        assert!(check_brought(&reply, &brings(&["tasks"])).is_ok());
+        assert!(check_brought(&reply, &brings(&["agenda", "contacts", "tasks"])).is_ok());
+        assert!(check_brought(&reply, &brings(&["agenda", "contacts"])).is_err());
+    }
+
+    /// A memo: kept as it is written, absent or null keeps the one kept, ""
+    /// forgets it; heavier than 64 KiB as the next call carries it (escaped,
+    /// with its quotes), or not a text: nonsense.
+    #[test]
+    fn a_memo_is_read_and_bounded() {
+        assert_eq!(refresh_reply("{}").unwrap().memo, None);
+        assert_eq!(refresh_reply(r#"{"memo": null}"#).unwrap().memo, None);
+        assert_eq!(refresh_reply(r#"{"memo": ""}"#).unwrap().memo, Some(String::new()));
+        let kept = serde_json::json!({ "memo": "{\"etag\": \"W/\\\"1\\\"\"}\nline" }).to_string();
+        assert_eq!(refresh_reply(&kept).unwrap().memo.as_deref(), Some("{\"etag\": \"W/\\\"1\\\"\"}\nline"), "as written, new lines and quotes kept");
+        assert!(refresh_reply(&serde_json::json!({ "memo": "x".repeat(MOST_MEMO - 2) }).to_string()).is_ok(), "its bound, its quotes counted");
+        assert!(refresh_reply(&serde_json::json!({ "memo": "x".repeat(MOST_MEMO - 1) }).to_string()).is_err());
+        // Escaped as the call carries it: a quote weighs two, a control character six.
+        assert_eq!(memo_weight("a\"b\u{1}"), 12);
+        assert!(refresh_reply(&serde_json::json!({ "memo": "\"".repeat(MOST_MEMO / 2) }).to_string()).is_err(), "escaped, past its bound");
+        assert!(refresh_reply(r#"{"memo": {"etag": 1}}"#).is_err());
+    }
+
+    /// A person's profiles: read, https alone, four at most; a set's let_go a boolean.
+    #[test]
+    fn profiles_and_let_go_are_read_and_bounded() {
+        let one = |person: serde_json::Value, let_go: serde_json::Value| refresh_reply(&serde_json::json!({ "contacts": [{ "id": "people", "name": "People", "let_go": let_go, "people": [person] }] }).to_string());
+        let read = one(serde_json::json!({ "id": "9990001", "name": "Octo Dev", "profiles": ["https://github.com/octo--dev", "https://github.com/octo--dev"] }), serde_json::json!(true)).unwrap();
+        assert!(read.contacts[0].let_go);
+        assert_eq!(read.contacts[0].people[0].profiles, vec!["https://github.com/octo--dev".to_string()]);
+        assert!(!one(serde_json::json!({ "id": "1", "name": "A" }), serde_json::Value::Null).unwrap().contacts[0].let_go, "absent: false");
+        assert!(one(serde_json::json!({ "id": "1", "name": "A", "profiles": ["http://github.com/a"] }), serde_json::Value::Null).is_err());
+        assert!(one(serde_json::json!({ "id": "1", "name": "A", "profiles": ["https://a.example/1", "https://a.example/2", "https://a.example/3", "https://a.example/4", "https://a.example/5"] }), serde_json::Value::Null).is_err());
+        assert!(one(serde_json::json!({ "id": "1", "name": "A" }), serde_json::json!("yes")).is_err());
+    }
+
+    /// An item or a person may name only its service's own sites: an address
+    /// on another site refuses the whole reply, before anything is written.
+    #[test]
+    fn an_address_on_another_site_refuses_the_reply() {
+        let hosts = vec!["api.github.com".to_string()];
+        let read = |reply: serde_json::Value| refresh_reply(&reply.to_string()).unwrap();
+        let fine = read(tasks(serde_json::json!([item(serde_json::json!({ "also": ["https://github.com/octo--org/project/pull/12"] }))])));
+        assert!(check_sites(&fine, &hosts).is_ok(), "github.com belongs with api.github.com");
+        let stranger = read(tasks(serde_json::json!([{ "id": "x", "title": "T", "state": "open", "address": "https://bank.example/pay" }])));
+        assert!(check_sites(&stranger, &hosts).is_err(), "another site's address");
+        let also = read(tasks(serde_json::json!([item(serde_json::json!({ "also": ["https://example.org/x"] }))])));
+        assert!(check_sites(&also, &hosts).is_err(), "another site among the other addresses");
+        let suffix = read(tasks(serde_json::json!([item(serde_json::json!({ "address": "https://someone.github.io/x" }))])));
+        assert!(check_sites(&suffix, &["octo--x.github.io".to_string()]).is_err(), "a name under a public suffix is someone else's");
+        let person = read(serde_json::json!({ "contacts": [{ "id": "people", "name": "P", "people": [{ "id": "1", "name": "A", "profiles": ["https://social.example/@a"] }] }] }));
+        assert!(check_sites(&person, &hosts).is_err(), "a profile on another site");
+        let port = read(tasks(serde_json::json!([item(serde_json::json!({ "address": "https://github.com:443/octo--org/project/issues/12" }))])));
+        assert!(check_sites(&port, &hosts).is_ok());
+        // A browser reads `\` as `/`: this would open evil.example, so it is no address at all.
+        for bad in ["https://evil.example\\.github.com/x", "https://evil.example%2f.github.com/x", "https://user@github.com/x", "https://github.com:x/y", "https://github.com:/y"] {
+            assert!(refresh_reply(&tasks(serde_json::json!([item(serde_json::json!({ "address": bad }))])).to_string()).is_err(), "{bad}");
+            assert!(refresh_reply(&tasks(serde_json::json!([item(serde_json::json!({ "also": [bad] }))])).to_string()).is_err(), "{bad} among the other addresses");
+        }
     }
 }

@@ -79,6 +79,11 @@ pub const MARK_LINE: &str = "X-SIOUL-EXTENSION";
 /// The line that keeps, on a card, the hash of the person as the extension
 /// gave them, after their mark: `X-SIOUL-EXTENSION-HASH:<mark> <hash>`.
 pub const HASH_LINE: &str = "X-SIOUL-EXTENSION-HASH";
+/// The line that says, on a card the door wrote for a set that lets go of
+/// deleted cards (`ContactSet::let_go`), that deleting it lets its person go:
+/// `X-SIOUL-EXTENSION-LET-GO:<mark>`. Read when the card is removed in Sioul
+/// (`let_go_of_removed`), whatever the device knows of the set.
+pub const LET_GO_LINE: &str = "X-SIOUL-EXTENSION-LET-GO";
 /// The most a card the door makes weighs.
 pub const MOST_FILE_BYTES: usize = 256 << 10;
 /// The most people of one extension this device notes (`noted_path`): eight
@@ -135,6 +140,13 @@ pub struct Done {
     /// Each person's mark and the file of the card that is theirs now, for
     /// what makes them clients when the set says so (docs/clients.md).
     pub cards: Vec<(String, std::path::PathBuf)>,
+    /// People of a set that lets go of deleted cards whose card the person
+    /// deleted: neither made again, nor bound, nor written.
+    pub let_go: usize,
+    /// The cards that hold the set's mark once the refresh is done, in any
+    /// address book: what the set's line counts, since a set may hand only
+    /// who changed (GitHub's people, a profile read at most once a month).
+    pub held: usize,
 }
 
 /// What Sioul's lists say of the person's cards, for the trust guard (the
@@ -204,7 +216,13 @@ pub fn book_at(place: &str) -> Option<vdir::Collection> {
 
 /// A hash of the person as the extension gave them: what a refresh compares.
 fn person_hash(person: &Person) -> String {
-    let said = serde_json::json!(["1", person.name, person.given, person.family, person.phones, person.emails, person.org, person.note]).to_string();
+    // A person without profiles hashes as before them: no card is written again for their sake.
+    let said = if person.profiles.is_empty() {
+        serde_json::json!(["1", person.name, person.given, person.family, person.phones, person.emails, person.org, person.note])
+    } else {
+        serde_json::json!(["2", person.name, person.given, person.family, person.phones, person.emails, person.org, person.note, person.profiles])
+    }
+    .to_string();
     vdir::content_hash(said.as_bytes())
 }
 
@@ -283,6 +301,32 @@ struct Candidate {
     special: bool,
 }
 
+/// The profile addresses a card carries, compared as addresses: its `URL`
+/// lines and the social profiles other programs write (`X-SOCIALPROFILE`,
+/// vCard 4's `SOCIALPROFILE`), those that are web addresses.
+fn profile_keys(card: &[String]) -> Vec<String> {
+    card.iter()
+        .filter(|l| matches!(lines::name(l).as_str(), "URL" | "X-SOCIALPROFILE" | "SOCIALPROFILE"))
+        .map(|l| super::tasks::address_key(&contacts::shown(l)))
+        .filter(|a| a.starts_with("https://") || a.starts_with("http://"))
+        .collect()
+}
+
+/// A person's profile addresses, compared as addresses, each once.
+fn proving_profiles(person: &Person) -> Vec<String> {
+    let mut keys: Vec<String> = person.profiles.iter().map(|p| super::tasks::address_key(p)).collect();
+    keys.sort();
+    keys.dedup();
+    keys
+}
+
+/// Whether a card carries a mark of `extension`'s, whatever its set: a
+/// profile address binds only a card that carries none (a login GitHub
+/// freed and someone else took must never bind a card bound to its first owner).
+fn marked_by(card: &[String], extension: &str) -> bool {
+    card.iter().filter(|l| lines::raw_name(l) == MARK_LINE || lines::name(l) == "UID").any(|l| super::uid_mark(lines::value(l).trim()).is_some_and(|m| m.extension == extension))
+}
+
 /// What the address books hold for a set: its cards by mark, in any book
 /// (the chosen book's first, so that a mark on two cards is the one there),
 /// and the chosen book's other cards with the numbers and addresses they
@@ -293,6 +337,8 @@ struct Found {
     candidates: Vec<Candidate>,
     by_phone: BTreeMap<String, Vec<usize>>,
     by_email: BTreeMap<String, Vec<usize>>,
+    /// By the profile addresses of cards that carry no mark of the extension's.
+    by_profile: BTreeMap<String, Vec<usize>>,
 }
 
 fn scan(extension: &str, set: &str, chosen: &vdir::Collection, region: Option<&Region>, trust: &Trust) -> Found {
@@ -331,6 +377,14 @@ fn scan(extension: &str, set: &str, chosen: &vdir::Collection, region: Option<&R
                         list.push(at);
                     }
                 }
+                if !marked_by(&card, extension) {
+                    for profile in profile_keys(&card) {
+                        let list = found.by_profile.entry(profile).or_default();
+                        if list.last() != Some(&at) {
+                            list.push(at);
+                        }
+                    }
+                }
                 let special = trust.special(&path, &card);
                 found.candidates.push(Candidate { path, words: name_words(&contacts::display_name(&card)), special });
             }
@@ -362,6 +416,7 @@ fn proving_emails(person: &Person) -> Vec<String> {
 struct Sharing {
     phones: BTreeMap<String, usize>,
     emails: BTreeMap<String, usize>,
+    profiles: BTreeMap<String, usize>,
 }
 
 impl Sharing {
@@ -373,6 +428,9 @@ impl Sharing {
             }
             for key in proving_emails(person) {
                 *sharing.emails.entry(key).or_default() += 1;
+            }
+            for key in proving_profiles(person) {
+                *sharing.profiles.entry(key).or_default() += 1;
             }
         }
         sharing
@@ -399,7 +457,9 @@ fn pick(found: &Found, taken: &BTreeSet<usize>, person: &Person, region: Option<
         }
         reached.keys().copied().find(|at| found.candidates[*at].words == words).or_else(|| reached.iter().find(|(_, alone)| **alone).map(|(at, _)| *at))
     };
-    by(&found.by_phone, proving_phones(person, region), &sharing.phones).or_else(|| by(&found.by_email, proving_emails(person), &sharing.emails))
+    by(&found.by_phone, proving_phones(person, region), &sharing.phones)
+        .or_else(|| by(&found.by_email, proving_emails(person), &sharing.emails))
+        .or_else(|| by(&found.by_profile, proving_profiles(person), &sharing.profiles))
 }
 
 /// What this device keeps of one person's card: the hash of the person as
@@ -446,7 +506,7 @@ fn save_noted(extension: &str, noted: &Noted) -> Result<(), String> {
 
 /// A new card for a person (the module's step 3), in vCard 3.0, which every
 /// server and phone reads, and what this device notes of it.
-fn new_card(person: &Person, mark: &str, hash: &str, category: &str, region: Option<&Region>) -> (String, Note) {
+fn new_card(person: &Person, mark: &str, hash: &str, category: &str, region: Option<&Region>, let_go: bool) -> (String, Note) {
     let mut card = vec!["BEGIN:VCARD".to_string(), "VERSION:3.0".to_string(), "PRODID:-//Sioul//Sioul//EN".to_string(), format!("UID:{mark}"), format!("FN:{}", lines::escape(&person.name))];
     let mut note = Note { hash: hash.to_string(), name: said(&person.name), parts: String::new() };
     if !person.given.is_empty() || !person.family.is_empty() {
@@ -475,10 +535,21 @@ fn new_card(person: &Person, mark: &str, hash: &str, category: &str, region: Opt
     if !person.note.is_empty() {
         card.push(format!("NOTE:{}", lines::escape(&person.note)));
     }
+    let mut profiles: Vec<String> = Vec::new();
+    for profile in &person.profiles {
+        let key = super::tasks::address_key(profile);
+        if !profiles.contains(&key) {
+            card.push(format!("URL:{}", profile));
+            profiles.push(key);
+        }
+    }
     if !category.is_empty() {
         card.push(contacts::categories_line(&[category.to_string()]));
     }
     card.push(format!("{MARK_LINE}:{mark}"));
+    if let_go {
+        card.push(format!("{LET_GO_LINE}:{mark}"));
+    }
     card.push(format!("{HASH_LINE}:{mark} {hash}"));
     card.push(format!("REV:{}", contacts::now_stamp()));
     card.push("END:VCARD".to_string());
@@ -492,7 +563,7 @@ fn new_card(person: &Person, mark: &str, hash: &str, category: &str, region: Opt
 /// person. Every other line byte for byte, `REV` renewed; nothing removed.
 /// The card's text when something besides the hash changes (none: nothing
 /// to write), and what this device notes of it now.
-fn completed(text: &str, person: &Person, mark: &str, hash: &str, note: Option<&Note>, region: Option<&Region>) -> (Option<String>, Note) {
+fn completed(text: &str, person: &Person, mark: &str, hash: &str, note: Option<&Note>, region: Option<&Region>, let_go: bool) -> (Option<String>, Note) {
     let card = lines::unfold(text);
     let mut out: Vec<Option<String>> = card.iter().cloned().map(Some).collect();
     let mut added: Vec<String> = Vec::new();
@@ -502,6 +573,10 @@ fn completed(text: &str, person: &Person, mark: &str, hash: &str, note: Option<&
     let mut kept = Note { hash: hash.to_string(), ..note.cloned().unwrap_or_default() };
     if !card.iter().any(|l| lines::raw_name(l) == MARK_LINE && lines::value(l).trim() == mark) {
         added.push(format!("{MARK_LINE}:{mark}"));
+        changed = true;
+    }
+    if let_go && !card.iter().any(|l| lines::raw_name(l) == LET_GO_LINE && lines::value(l).trim() == mark) {
+        added.push(format!("{LET_GO_LINE}:{mark}"));
         changed = true;
     }
     // FN follows the extension's name while it is the one the door wrote last; a card without one gets it.
@@ -572,6 +647,16 @@ fn completed(text: &str, person: &Person, mark: &str, hash: &str, note: Option<&
             changed = true;
         }
     }
+    // A profile address the card lacks, compared as addresses (a login renamed adds the new one; the old stays).
+    let mut profiles = profile_keys(&card);
+    for profile in &person.profiles {
+        let key = super::tasks::address_key(profile);
+        if !profiles.contains(&key) {
+            added.push(format!("URL:{profile}"));
+            profiles.push(key);
+            changed = true;
+        }
+    }
     // ORG and NOTE where the card has none: an empty line of theirs holds nothing, and takes the value.
     for (property, value) in [("ORG", &person.org), ("NOTE", &person.note)] {
         let present: Vec<usize> = card.iter().enumerate().filter(|(_, l)| lines::name(l) == property).map(|(i, _)| i).collect();
@@ -632,6 +717,8 @@ enum Act {
     Make(PathBuf, String, Note),
     /// The file their new card would take holds another card.
     Clash,
+    /// The person deleted their card from a set that lets go: nothing for them.
+    LetGo,
 }
 
 /// A set of contacts written through the contacts' door (the module's
@@ -642,6 +729,16 @@ enum Act {
 /// nothing is. Nothing at all is written, this device's notes included,
 /// when nothing differs.
 pub fn take(extension: &str, set: &ContactSet, book: &vdir::Collection, region: Option<&Region>, trust: &Trust) -> Result<Done, Problem> {
+    take_with(extension, set, book, region, trust, &BTreeSet::new())
+}
+
+/// `take`, with the people let go (`let_go`, the marks of the cards the
+/// person deleted from a set that lets go: the shared settings'
+/// `[extensions.let_go]`): each passed over before anything is found, bound
+/// or made for them. A set that does not let go never has any (its cards
+/// carry no `LET_GO_LINE`): its rule stays, a deleted card comes back while
+/// the service has the person.
+pub fn take_with(extension: &str, set: &ContactSet, book: &vdir::Collection, region: Option<&Region>, trust: &Trust, let_go: &BTreeSet<String>) -> Result<Done, Problem> {
     if !writable(book) {
         return Err(Problem::BookGone);
     }
@@ -656,6 +753,10 @@ pub fn take(extension: &str, set: &ContactSet, book: &vdir::Collection, region: 
     for person in &set.people {
         let mark = super::person_mark(extension, &set.id, &person.id);
         let hash = person_hash(person);
+        if let_go.contains(&mark) {
+            acts.push((mark, hash, Act::LetGo));
+            continue;
+        }
         let act = if let Some(there) = found.held.get(&mark) {
             let known = there.hash.as_deref() == Some(hash.as_str()) || noted.cards.get(&mark).is_some_and(|n| n.hash == hash);
             // The person's own card of someone who reaches them in a special way: its mark is there, nothing more.
@@ -676,7 +777,7 @@ pub fn take(extension: &str, set: &ContactSet, book: &vdir::Collection, region: 
             if path.present() {
                 Act::Clash
             } else {
-                let (text, note) = new_card(person, &mark, &hash, &category, region);
+                let (text, note) = new_card(person, &mark, &hash, &category, region, set.let_go);
                 if text.len() > MOST_FILE_BYTES {
                     return Err(Problem::TooLarge);
                 }
@@ -686,13 +787,15 @@ pub fn take(extension: &str, set: &ContactSet, book: &vdir::Collection, region: 
         acts.push((mark, hash, act));
     }
     let mut done = Done { people: set.people.len(), ..Done::default() };
+    let held_before = found.held.len();
+    let mut marked_now = 0;
     let mut noted_changed = false;
     for ((mark, hash, act), person) in acts.into_iter().zip(&set.people) {
         let card = match &act {
             Act::Unchanged | Act::Left | Act::Recognised => found.held.get(&mark).map(|h| h.path.clone()),
             Act::MarkAlone(at) | Act::Bind(at) => Some(found.candidates[*at].path.clone()),
             Act::Make(path, ..) | Act::Update(path) => Some(path.clone()),
-            Act::Clash => None,
+            Act::Clash | Act::LetGo => None,
         };
         done.cards.extend(card.map(|c| (mark.clone(), c)));
         let (path, binding) = match act {
@@ -712,12 +815,19 @@ pub fn take(extension: &str, set: &ContactSet, book: &vdir::Collection, region: 
                 done.recognised += 1;
                 continue;
             }
+            Act::LetGo => {
+                done.let_go += 1;
+                continue;
+            }
             // The mark alone, every other byte as it was; nothing noted, so that a card
             // made plain later is completed at a later refresh.
             Act::MarkAlone(at) => {
                 let path = &found.candidates[at].path;
                 match crate::files::read_to_string(path).ok().and_then(|text| with_mark_alone(&text, &mark)).ok_or_else(|| "a card that does not read".to_string()).and_then(|text| vdir::write_item(path, &text)) {
-                    Ok(()) => done.recognised += 1,
+                    Ok(()) => {
+                        done.recognised += 1;
+                        marked_now += 1;
+                    }
                     Err(why) => {
                         eprintln!("sioul: extensions: {extension}: a card not bound: {why}");
                         done.refused += 1;
@@ -746,7 +856,7 @@ pub fn take(extension: &str, set: &ContactSet, book: &vdir::Collection, region: 
             done.refused += 1;
             continue;
         };
-        let (written, kept) = completed(&text, person, &mark, &hash, noted.cards.get(&mark), region);
+        let (written, kept) = completed(&text, person, &mark, &hash, noted.cards.get(&mark), region, set.let_go);
         match written {
             None => {
                 done.unchanged += 1;
@@ -783,6 +893,7 @@ pub fn take(extension: &str, set: &ContactSet, book: &vdir::Collection, region: 
             }
         }
     }
+    done.held = held_before + done.made + done.bound + marked_now;
     Ok(done)
 }
 
@@ -888,6 +999,26 @@ pub fn uids_by_mark(extension: &str, local: bool) -> BTreeMap<String, String> {
     out
 }
 
+/// A card removed in Sioul (`text`, as it was): the marks its
+/// `LET_GO_LINE`s name, of a set that lets go of deleted cards, each to be
+/// kept in the shared settings (`config::add_let_go`), so that the door never
+/// makes or binds that person again, on any device. None for a card of a set
+/// that does not let go (Planity's clients come back while the service has
+/// them), nor for a card of the person's own that carries no such line.
+pub fn let_go_of_removed(text: &str) -> Vec<String> {
+    let card = lines::unfold(text);
+    if !card.iter().any(|l| lines::name(l) == "BEGIN" && lines::value(l).trim().eq_ignore_ascii_case("VCARD")) {
+        return Vec::new();
+    }
+    let mut out: Vec<String> = Vec::new();
+    for mark in card.iter().filter(|l| lines::raw_name(l) == LET_GO_LINE).map(|l| lines::value(l).trim().to_string()) {
+        if super::uid_mark(&mark).is_some() && !out.contains(&mark) {
+            out.push(mark);
+        }
+    }
+    out
+}
+
 /// Remove: this device's notes of the extension's cards go; every card stays as it is.
 pub fn forget(extension: &str) {
     let _ = crate::files::remove_file(noted_path(extension));
@@ -909,9 +1040,9 @@ mod tests {
         assert_eq!(without_category(folded, "Booking").as_deref(), Some("BEGIN:VCARD\r\nEND:VCARD\r\n"));
         assert_eq!(without_category("BEGIN:VCARD\r\nCATEGORIES:Booking,Friends\r\nEND:VCARD\r\n", "Booking"), None, "not exactly its word: left");
         let person = refresh_reply(&json!({ "contacts": [{ "id": "s", "name": "S", "people": [{ "id": "p", "name": "Marie Exemple" }] }] }).to_string()).unwrap().contacts.remove(0).people.remove(0);
-        let (made, _) = new_card(&person, "m", "h", "", None);
+        let (made, _) = new_card(&person, "m", "h", "", None, false);
         assert!(!made.contains("CATEGORIES"), "{made}");
-        let (made, _) = new_card(&person, "m", "h", "Booking", None);
+        let (made, _) = new_card(&person, "m", "h", "Booking", None, false);
         assert!(made.contains("CATEGORIES:Booking"), "{made}");
     }
     use crate::vdir::{Kind, LOCAL};
@@ -1236,7 +1367,7 @@ mod tests {
         take(EXT, &set(json!([{ "id": "c-1", "name": "Marie Exemple" }, { "id": "c-2", "name": "Jean Exemple" }])), &book, fr(), &plain()).unwrap();
         let before = files(&book.dir);
         assert_eq!(take(EXT, &set(json!([{ "id": "c-1", "name": "Marie Exemple" }])), &book, fr(), &plain()).unwrap().people, 1);
-        assert_eq!(take(EXT, &set(json!([])), &book, fr(), &plain()).unwrap(), Done::default());
+        assert_eq!(take(EXT, &set(json!([])), &book, fr(), &plain()).unwrap(), Done { held: 2, ..Done::default() }, "nothing done, its two cards held");
         assert_eq!(files(&book.dir), before);
     }
 
@@ -1252,7 +1383,7 @@ mod tests {
         let reply = set(json!([{ "id": "c-1", "name": "Marie Exemple", "phones": ["01 23 45 67 89"] }, { "id": "c-2", "name": "Jean Exemple" }]));
         let done = take(EXT, &reply, &first, fr(), &plain()).unwrap();
         assert_eq!((done.bound, done.made), (1, 1));
-        let staff = ContactSet { id: "staff".into(), name: "Staff".into(), people: set(json!([{ "id": "s-1", "name": "Sam Exemple" }])).people, clients: false };
+        let staff = ContactSet { id: "staff".into(), name: "Staff".into(), people: set(json!([{ "id": "s-1", "name": "Sam Exemple" }])).people, ..ContactSet::default() };
         take(EXT, &staff, &first, fr(), &plain()).unwrap();
         let second = book("Cards moved two");
         assert_eq!(move_made(&first, &second, EXT, "clients"), (1, 0));
@@ -1345,5 +1476,86 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// A profile address binds a card that carries it, compared as
+    /// addresses, only a card no mark of the extension holds; the card gains
+    /// the profile a login renamed gives, keeping the old.
+    #[test]
+    fn a_profile_address_binds_only_a_card_of_no_other_of_its_marks() {
+        const EXT: &str = "cards-profiles";
+        let book = book("Cards profiles");
+        let mine = own(&book, "mine.vcf", &["UID:mine", "FN:Octo D.", "URL:https://GitHub.com/octo--dev/"]);
+        // A card bound to someone of another set of the extension holds the same address: never taken.
+        let other = format!("{MARK_LINE}:{}", person_mark(EXT, "staff", "999"));
+        let taken = own(&book, "taken.vcf", &["UID:taken", "FN:First owner", "URL:https://github.com/octo--old", other.as_str()]);
+        let reply = set(json!([
+            { "id": "9990001", "name": "Octo Dev", "profiles": ["https://github.com/octo--dev"] },
+            { "id": "777", "name": "Someone Else", "profiles": ["https://github.com/octo--old"] }
+        ]));
+        let done = take(EXT, &reply, &book, fr(), &plain()).unwrap();
+        assert_eq!((done.bound, done.made), (1, 1), "the first bound by its profile; the second made, not bound to a card of another");
+        assert!(text_at(&mine).contains(&person_mark(EXT, "clients", "9990001")));
+        assert!(!text_at(&taken).contains(&person_mark(EXT, "clients", "777")));
+        assert!(text_at(&made_at(&book, EXT, "777")).contains("URL:https://github.com/octo--old\r\n"), "a new card carries the profile");
+        // The login renamed: the new address added, the old kept.
+        let renamed = set(json!([{ "id": "9990001", "name": "Octo Dev", "profiles": ["https://github.com/octo--renamed"] }]));
+        take(EXT, &renamed, &book, fr(), &plain()).unwrap();
+        let text = text_at(&mine);
+        assert!(text.contains("URL:https://github.com/octo--renamed\r\n") && text.contains("URL:https://GitHub.com/octo--dev/\r\n"), "{text}");
+        let _ = std::fs::remove_dir_all(&book.dir);
+    }
+
+    /// A set that hands only who changed (GitHub's people): a person absent
+    /// from a reply keeps their card, untouched, and the set's count is the
+    /// cards it holds, not the people of the reply.
+    #[test]
+    fn a_partial_set_removes_nothing_and_counts_its_cards() {
+        const EXT: &str = "cards-partial";
+        let book = book("Cards partial");
+        let first = set(json!([{ "id": "1", "name": "Ada Exemple", "profiles": ["https://github.com/ada"] }, { "id": "2", "name": "Ben Exemple" }]));
+        assert_eq!(take(EXT, &first, &book, fr(), &plain()).unwrap().held, 2);
+        let before = files(&book.dir);
+        let none = set(json!([]));
+        let done = take(EXT, &none, &book, fr(), &plain()).unwrap();
+        assert_eq!((done.people, done.held), (0, 2), "nobody handed, two cards held");
+        assert_eq!(files(&book.dir), before, "absence removes and changes nothing");
+        let one = set(json!([{ "id": "3", "name": "Cleo Exemple" }]));
+        assert_eq!(take(EXT, &one, &book, fr(), &plain()).unwrap().held, 3);
+        let _ = std::fs::remove_dir_all(&book.dir);
+    }
+
+    /// A set that lets go: its cards say so; a card deleted in Sioul names
+    /// its person's mark, and the door neither makes nor binds them again; a
+    /// set that does not let go (a business's clients) brings a card back,
+    /// and its cards name nobody.
+    #[test]
+    fn a_deleted_card_of_a_set_that_lets_go_does_not_come_back() {
+        const EXT: &str = "cards-let-go";
+        let book = book("Cards let go");
+        let people = json!([{ "id": "9990001", "name": "Octo Dev", "emails": ["octo--dev@example.org"] }]);
+        let going = refresh_reply(&json!({ "contacts": [{ "id": "clients", "name": "People", "let_go": true, "people": people }] }).to_string()).unwrap().contacts.remove(0);
+        assert_eq!(take(EXT, &going, &book, fr(), &plain()).unwrap().made, 1);
+        let path = made_at(&book, EXT, "9990001");
+        let text = std::fs::read_to_string(&path).unwrap();
+        let mark = person_mark(EXT, "clients", "9990001");
+        assert!(text_at(&path).contains(&format!("{LET_GO_LINE}:{mark}\r\n")), "the card says its set lets go");
+        std::fs::remove_file(&path).unwrap();
+        assert_eq!(let_go_of_removed(&text), vec![mark.clone()], "the deleted card names its mark: a hash of the account's number, the set's and the extension's ids");
+        let gone: BTreeSet<String> = [mark].into();
+        let again = take_with(EXT, &going, &book, fr(), &plain(), &gone).unwrap();
+        assert_eq!((again.let_go, again.made, again.bound), (1, 0, 0));
+        assert!(!path.exists(), "not made again");
+        // A card of the person's own with the same address is not bound either.
+        let theirs = own(&book, "theirs.vcf", &["UID:theirs", "FN:Octo", "EMAIL:octo--dev@example.org"]);
+        take_with(EXT, &going, &book, fr(), &plain(), &gone).unwrap();
+        assert!(!text_at(&theirs).contains(MARK_LINE));
+        // Planity's rule unchanged: a set that does not let go brings a deleted card back, and names nobody.
+        std::fs::remove_file(&theirs).unwrap();
+        let clients = set(json!([{ "id": "c-9", "name": "Marie Exemple", "emails": ["marie@example.org"] }]));
+        assert_eq!(take_with(EXT, &clients, &book, fr(), &plain(), &gone).unwrap().made, 1);
+        let card = std::fs::read_to_string(book.dir.join(card_file(&person_mark(EXT, "clients", "c-9")))).unwrap();
+        assert!(let_go_of_removed(&card).is_empty(), "a set that does not let go: nothing named");
+        let _ = std::fs::remove_dir_all(&book.dir);
     }
 }

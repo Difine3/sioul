@@ -7,7 +7,9 @@
 // button shows only where it does something; each agenda it brought says
 // where its lessons go, its name as plain text, and a calendar chosen goes
 // back to Sioul; each set of contacts says where its contacts go, and an
-// address book chosen goes back to Sioul; Remove asks whether to leave its
+// address book chosen goes back to Sioul; each set of tasks says where its
+// tasks go or that it is not brought, and a list chosen goes back to Sioul;
+// Remove asks whether to leave its
 // lessons in your calendars (left unless you say otherwise) and says its
 // contacts stay; a choice the extension asks before its sign-in is
 // searchable, and the one chosen goes back to it.
@@ -110,6 +112,9 @@ Item {
         function extensionsReadList() {
             mock.asked = mock.asked.concat(["read list"])
         }
+        function extensionList(id, taskSet, choice) {
+            mock.asked = mock.asked.concat(["list " + id + " " + taskSet + " " + choice])
+        }
     }
 
     function offer(changes) {
@@ -129,7 +134,8 @@ Item {
         return JSON.stringify({ reading: false, where: "From example.org.", problem: "", offers: offers,
             list: extra.list || "", updates: extra.updates || 0, updateAll: "Update all (" + (extra.updates || 0) + ")", asks: extra.asks || [],
             calendars: extra.calendars || [{ choice: "new:cloud", label: "A new calendar on cloud.example.org" }, { choice: "new:local", label: "A new calendar on this device" }, { choice: "place:local/kids", label: "Kids · this computer" }],
-            books: [{ choice: "new:cloud", label: "A new address book on cloud.example.org" }, { choice: "place:cloud/clients", label: "Clients · example.org" }, { choice: "new:local", label: "A new address book on this device" }] })
+            books: [{ choice: "new:cloud", label: "A new address book on cloud.example.org" }, { choice: "place:cloud/clients", label: "Clients · example.org" }, { choice: "new:local", label: "A new address book on this device" }],
+            lists: [{ choice: "", label: "Not brought" }, { choice: "place:local/github", label: "GitHub · this computer" }, { choice: "new:cloud", label: "A new list on cloud.example.org" }, { choice: "new:local", label: "A new list on this device" }] })
     }
 
     Component {
@@ -331,6 +337,26 @@ Item {
             chosen.activated(0)
             none.activated(3)
             compare(mock.asked, ["book timetable clients new:cloud", "book timetable clients new:local"], "the one already chosen, and Choose…, ask nothing")
+        }
+
+        function test_each_set_of_tasks_says_where_its_tasks_go_or_that_it_is_not_brought() {
+            const tab = make([offer({ installed: true, enabled: true, signedIn: true, brings: "It brings tasks.", taskSets: [
+                { id: "assigned", name: "Assigned to <b>you</b>", line: "Into GitHub: 23 tasks.", warn: false, place: "local/github" },
+                { id: "mentioned", name: "Mentioning you", line: "Not brought.", warn: false, place: "" }
+            ] })])
+            const shown = texts(tab, []).join("\n")
+            verify(shown.indexOf("Assigned to <b>you</b>") >= 0, "a name the extension gave, as plain text: " + shown)
+            verify(shown.indexOf("Into GitHub: 23 tasks.") >= 0 && shown.indexOf("Not brought.") >= 0, shown)
+            const brought = find(tab, "extensionList:assigned")
+            const not = find(tab, "extensionList:mentioned")
+            compare(brought.currentIndex, 1, "the list chosen")
+            compare(not.currentIndex, 0, "Not brought")
+            compare(not.model.length, 4)
+            brought.activated(1)
+            not.activated(0)
+            not.activated(1)
+            brought.activated(0)
+            compare(mock.asked, ["list timetable mentioned place:local/github", "list timetable assigned "], "the one already chosen asks nothing; Not brought goes back as \"\"")
         }
 
         function test_remove_says_its_contacts_stay() {
@@ -559,6 +585,32 @@ Item {
             find(dialog.footer, "extensionSignInDo").clicked()
             compare(mock.asked, ['creds planity {"email":"alex@example.org","password":"hunter2","web-address":"https://calendar.example.org/feed?key=k"}'])
             tryCompare(dialog, "opened", false)
+        }
+
+        function test_a_token_is_masked_and_its_page_opens_outside_sioul() {
+            const tab = make([offer({ installed: true, enabled: true })])
+            mock.extensionSignInForm = JSON.stringify({ id: "forge", name: "Example Forge", french: false, make: { url: "https://forge.example.org/settings/tokens/new?read=1", label: "Make one on forge.example.org" }, fields: [
+                { kind: "token", label: "Access token", masked: true }] })
+            const dialog = tab.signInFormDialog
+            tryCompare(dialog, "opened", true)
+            const opened = []
+            dialog.opener = url => opened.push(url)
+            compare(find(dialog.contentItem, "extensionCred:token").item.echoMode, TextInput.Password, "the token masked")
+            const button = find(dialog.contentItem, "extensionMakeToken")
+            verify(button.visible && button.text === "Make one on forge.example.org", button.text)
+            button.clicked()
+            compare(opened, ["https://forge.example.org/settings/tokens/new?read=1"], "in the system's browser")
+            compare(mock.asked, [], "the extension is not called")
+            find(dialog.contentItem, "extensionCred:token").item.text = "token-made-for-a-test"
+            find(dialog.footer, "extensionSignInDo").clicked()
+            compare(mock.asked, ['creds forge {"token":"token-made-for-a-test"}'])
+            tryCompare(dialog, "opened", false)
+            // A form without a page to make one shows no such button.
+            mock.extensionSignInForm = ""
+            mock.extensionSignInForm = JSON.stringify({ id: "forge", name: "Example Forge", french: false, fields: [{ kind: "token", label: "Access token", masked: true }] })
+            tryCompare(dialog, "opened", true)
+            verify(!find(dialog.contentItem, "extensionMakeToken").visible)
+            find(dialog.footer, "extensionSignInCancel").clicked()
         }
 
         function test_cancelling_the_credentials_form_runs_nothing() {

@@ -23,7 +23,7 @@ A source or a task is for **work**, for **your admin** (bills, letters, offices,
 | A budget | its form: **For**, its boxes Work, Your admin, Leisure | your admin |
 | An agenda | Agenda ⚙ ▸ **Your agendas**: **For** | work, on an account you said is only for work; else your admin and leisure |
 | A site | its menu: **For** | by its type: secure mailboxes and client areas are admin; chats, social networks and dating are leisure; video calls and other sites are admin and leisure |
-| A task | its panel: **For** | by its tags and project: work's (a client's project, GitHub, the categories you call work), leisure's (joy, family, friends…), both admin and leisure for personal ones (health), else admin |
+| A task | its panel: **For** | by its tags and project: work's (a client's project, a task an extension brought as work, such as GitHub's, the categories you call work), leisure's (joy, family, friends…), both admin and leisure for personal ones (health), else admin |
 
 Mail addresses are the one place nothing is guessed for you: saying what each address is for is what separates a business address from a personal one.
 

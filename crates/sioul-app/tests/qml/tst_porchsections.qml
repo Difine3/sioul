@@ -63,6 +63,8 @@ Item {
         property var asked: []
         property var flags: ({})
         // This device's training on the Porch (`spam::card`), and the card put away: [turn_on].
+        property string invite: ""
+        property var settingsSet: []
         property string learn: ""
         property var learnAway: []
 
@@ -85,6 +87,13 @@ Item {
         }
         function spamCard() {
             return mock.learn
+        }
+        function githubInvite() {
+            return mock.invite
+        }
+        function setSetting(key, value) {
+            mock.settingsSet = mock.settingsSet.concat([key + "=" + value])
+            return ""
         }
         function spamCardAway(again) {
             mock.learnAway = mock.learnAway.concat([again])
@@ -399,6 +408,32 @@ Item {
             verify(card.visible && named(card, "learnCardAgain").length === 0, "no Try again after a first training")
             card.said = null
             mock.learn = ""
+        }
+
+        // Sioul's own GitHub connector was on: the invitation, its Enable asks the move, and
+        // it is said again at the next look until the move was made.
+        function test_github_s_invitation_is_said_once_and_enable_asks_the_move() {
+            const card = all(porch, i => i.objectName === "githubInvite")[0]
+            verify(card !== undefined && !card.visible, "nothing to say: no card")
+            mock.invite = "GitHub now comes as an extension."
+            card.look()
+            wait(50)
+            verify(card.visible)
+            const enable = named(card, "githubInviteEnable")
+            compare(enable.length, 1)
+            mouseClick(enable[0])
+            wait(50)
+            compare(mock.settingsSet, ["github.move=true"], "Enable asks the move")
+            verify(!card.visible, "gone for now")
+            verify(!mock.viewFlag("github-invite-left"), "not put away for good: it comes back if the move did not happen")
+            card.look()
+            wait(50)
+            verify(card.visible, "the move not made: said again at the next look")
+            mock.invite = ""
+            card.look()
+            wait(50)
+            verify(!card.visible, "the move made: nothing to say")
+            mock.settingsSet = []
         }
 
         // The "?": its help once, in a tooltip; pressed, in its popup.

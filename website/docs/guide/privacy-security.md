@@ -225,7 +225,7 @@ Fetching changes nothing on the server: no message is marked read by being fetch
 | The server a contact's card names for its photo | a request for the picture, with nothing of yours | only when you press **Load the photo** on that card, once |
 | Anthropic | the subject and the first 4,000 characters of the text of each message in an address you protect, codes and account numbers masked | only with **Let the AI read it first**, and your own key |
 | The AI agent you connect, and its provider | what it reads | only if you connect one ([Using an AI agent](ai-agent.md)) |
-| GitHub | your token; searches for your issues and pull requests | only if you turn GitHub on |
+| GitHub, through its extension | your token; searches for your issues and pull requests | only if you enable the GitHub extension |
 | Your Bitwarden server, and its own security-key page when your key is your second step | your login, to open your vault | when you unlock your vault |
 | Your Nextcloud (Murena's included) | the sharing folder's sealed files; to join through its sign-in, the questions of its login flow, then the app password it gave, given back when you cancel or stop sharing | only if Sioul keeps that folder in step itself, or fetches it from there as a backup; when you choose **Sign in to Murena** or **Sign in to another Nextcloud** |
 | ClamAV's update servers | a request for virus signatures | once a day, only when your system keeps none of its own |

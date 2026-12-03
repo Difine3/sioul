@@ -95,6 +95,29 @@ fn is_zero_count(n: &usize) -> bool {
     *n == 0
 }
 
+/// A set of tasks an extension brought, as last seen here: every set it ever
+/// named is kept, with where its tasks went.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct BroughtTasks {
+    pub id: String,
+    pub name: String,
+    /// The items its last answer held.
+    #[serde(default)]
+    pub items: usize,
+    /// The task list its tasks go into, by its place ("account/id"), as this
+    /// device last wrote them; the shared setting (`[extensions.lists]`)
+    /// says it for every device. "" none: not brought.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub list: String,
+    /// When its tasks were last read and written here (seconds since 1970); 0 never.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub read: i64,
+    /// Why its tasks were not written at the last refresh: one word
+    /// (`tasks::Problem::word`, "refused" when some task was not); none when they were.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub problem: Option<String>,
+}
+
 /// The most agendas, and the most sets of contacts, the record keeps of one extension.
 pub const MOST_KEPT: usize = 64;
 
@@ -121,6 +144,9 @@ pub struct Installed {
     /// The sets of contacts it brought (`MOST_KEPT` at most).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub contacts: Vec<BroughtSet>,
+    /// The sets of tasks it brought (`MOST_KEPT` at most).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tasks: Vec<BroughtTasks>,
     /// Its last problem, one word Sioul says in a sentence ("sign-in",
     /// "unreachable", "refused", "changed", "stopped-time", …); none when the last run went well.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -141,7 +167,7 @@ pub struct Installed {
 
 impl Installed {
     pub fn new(offer: Offer) -> Self {
-        Self { offer, enabled: true, waiting: None, signed_in: false, last_run: 0, last_brought: 0, agendas: Vec::new(), contacts: Vec::new(), problem: None, detail: String::new(), leaving: false }
+        Self { offer, enabled: true, waiting: None, signed_in: false, last_run: 0, last_brought: 0, agendas: Vec::new(), contacts: Vec::new(), tasks: Vec::new(), problem: None, detail: String::new(), leaving: false }
     }
 
     /// Its last problem noted, with its detail as the card shows it
@@ -210,6 +236,46 @@ pub fn file_path(offer: &Offer) -> PathBuf {
 /// Where an extension's log is kept, on this device only.
 pub fn log_path(id: &str) -> PathBuf {
     crate::config::state_dir().join("extensions").join(format!("{id}.log"))
+}
+
+/// Where an extension's memo is kept (`reply::RefreshReply::memo`), on this
+/// device only: never shared, never sent, never logged.
+pub fn memo_path(id: &str) -> PathBuf {
+    crate::config::state_dir().join("extensions").join(format!("{id}.memo"))
+}
+
+/// The memo an extension left on this device; none when it left none, or it
+/// does not read (handed back as `null`: the extension starts afresh).
+pub fn memo(id: &str) -> Option<String> {
+    let path = memo_path(id);
+    if crate::files::metadata(&path).map_or(true, |m| m.len() > super::reply::MOST_MEMO as u64) {
+        return None;
+    }
+    // One heavier than a call carries (a file written by hand) is no memo: the extension starts afresh.
+    crate::files::read_to_string(path).ok().filter(|memo| super::reply::memo_weight(memo) <= super::reply::MOST_MEMO)
+}
+
+/// A reply's memo kept: none keeps the one kept, "" forgets it, a text replaces it.
+pub fn keep_memo(id: &str, memo: Option<&str>) -> Result<(), String> {
+    let path = memo_path(id);
+    match memo {
+        None => Ok(()),
+        Some("") => forget_memo(id),
+        Some(text) => {
+            if let Some(folder) = path.parent() {
+                crate::files::create_dir_all(folder).map_err(|e| format!("{}: {e}", folder.display()))?;
+            }
+            crate::filelock::replace(&path, text.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))
+        }
+    }
+}
+
+/// Remove: the memo forgotten.
+pub fn forget_memo(id: &str) -> Result<(), String> {
+    match crate::files::remove_file(memo_path(id)) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e.to_string()),
+        _ => Ok(()),
+    }
 }
 
 /// The state at `path`; an absent or unreadable one is empty. Each offer it
@@ -510,5 +576,27 @@ mod tests {
         std::fs::write(&unreadable, "serial = [").unwrap();
         assert!(load(&unreadable).accept(super::super::LOWEST_SERIAL - 1, "old").is_err(), "a record that no longer reads gives no way back");
         let _ = std::fs::remove_file(&unreadable);
+    }
+
+    /// A memo kept, handed back, kept by a reply without one, replaced,
+    /// forgotten by "" and by Remove.
+    #[test]
+    fn a_memo_is_kept_replaced_and_forgotten() {
+        crate::config::stand_ins_only();
+        let id = "memo-test";
+        let _ = forget_memo(id);
+        assert_eq!(memo(id), None);
+        keep_memo(id, Some("etag=1")).unwrap();
+        assert_eq!(memo(id).as_deref(), Some("etag=1"));
+        keep_memo(id, None).unwrap();
+        assert_eq!(memo(id).as_deref(), Some("etag=1"), "a reply without one keeps it");
+        keep_memo(id, Some("etag=2")).unwrap();
+        assert_eq!(memo(id).as_deref(), Some("etag=2"));
+        keep_memo(id, Some("")).unwrap();
+        assert_eq!(memo(id), None);
+        keep_memo(id, Some("x")).unwrap();
+        forget_memo(id).unwrap();
+        forget_memo(id).unwrap();
+        assert_eq!(memo(id), None);
     }
 }

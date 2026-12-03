@@ -15,6 +15,9 @@
 //! - [`cards`]: a set of contacts written into an address book of the
 //!   person's own, through the contacts' door, each card bound to its person
 //!   by a mark, additively, never deleted;
+//! - [`tasks`]: a set of tasks written into a task list of the person's
+//!   own, each task bound to its item by a mark (or adopted by its link),
+//!   the service's state followed only when it changes, never deleted;
 //! - [`state`]: what this device enabled, accepted and last saw.
 //!
 //! The engine that runs a file, what an extension may ask and the store live
@@ -26,6 +29,7 @@ pub mod manifest;
 pub mod reply;
 pub mod signature;
 pub mod state;
+pub mod tasks;
 
 /// The interface's version Sioul speaks (docs/extensions.md).
 pub const INTERFACE: u32 = 1;
@@ -42,10 +46,11 @@ pub const LOWEST_SERIAL: u64 = 1;
 /// (Windows' 2560 bytes, less a margin; `sioul_sync::secret::ENTRY_BYTES`).
 pub const SECRET_BYTES: usize = 2400;
 
-/// The kinds of data an extension may bring in this version: agendas, and
-/// sets of contacts (added in version 1: an extension built before them
-/// never hands any back).
-pub const BRINGS: [&str; 2] = ["agenda", "contacts"];
+/// The kinds of data an extension may bring in this version: agendas, sets
+/// of contacts and sets of tasks (the last two added in version 1: an
+/// extension built before them never hands any back, and a Sioul before
+/// them shows an offer that brings them as one it cannot run).
+pub const BRINGS: [&str; 3] = ["agenda", "contacts", "tasks"];
 
 /// Whether `id` may name an extension: lower-case letters, digits and `-`,
 /// 32 at most, neither beginning nor ending with `-`. It names a keyring
@@ -144,6 +149,23 @@ pub fn card_file(mark: &str) -> String {
     event_file(mark).replace(".ics", ".vcf")
 }
 
+/// The tasks of an extension, as their marks name them: 16 hexadecimal
+/// characters, one key for all its sets (an item is one task whichever set
+/// hands it), never an agenda's nor a set of contacts' key.
+pub fn tasks_key(extension: &str) -> String {
+    digest(&["tasks", extension])[..16].to_string()
+}
+
+/// The mark Sioul binds a task to an item of an extension with
+/// (`tasks`), made as a card's is (`person_mark`):
+/// `<extension>.<tasks>.<item>@extensions.sioul`, the item as a hash of the
+/// extension's id and the item's own id (the service's, never written as it
+/// is), the same at every refresh, on every device and in every set. It is
+/// the UID of a task the door makes, and `uid_mark` reads it back.
+pub fn item_mark(extension: &str, item: &str) -> String {
+    format!("{extension}.{}.{}@{UID_DOMAIN}", tasks_key(extension), &digest(&["item", extension, item])[..32])
+}
+
 /// The category an extension's events carry, and the name the event card
 /// says they come from: its id with a capital ("skolengo" → "Skolengo"),
 /// the same in every language and on every device, readable without its manifest.
@@ -175,15 +197,34 @@ mod tests {
         }
     }
 
-    /// Version 1 takes agendas and contacts, nothing else.
+    /// Version 1 takes agendas, contacts and tasks, nothing else.
     #[test]
-    fn an_extension_may_bring_agendas_and_contacts() {
+    fn an_extension_may_bring_agendas_contacts_and_tasks() {
         let offer = |brings: &[&str]| manifest::Offer { brings: brings.iter().map(|b| b.to_string()).collect(), ..manifest::parse(manifest::SAMPLE).unwrap().offers.remove(0) };
         assert!(offer(&["agenda"]).usable());
         assert!(offer(&["contacts"]).usable());
         assert!(offer(&["agenda", "contacts"]).usable());
+        assert!(offer(&["tasks"]).usable());
+        assert!(offer(&["agenda", "contacts", "tasks"]).usable());
         assert!(!offer(&["contacts", "mail"]).usable(), "a kind this Sioul does not take");
         assert!(!offer(&[]).usable());
+    }
+
+    /// An item's mark: one for an id whatever the set, another for another id
+    /// or extension, never a lesson's nor a person's, read back, nothing of the
+    /// item's id in it, its file safe.
+    #[test]
+    fn an_item_s_mark_is_stable_safe_and_read_back() {
+        let mark = item_mark("github", "octo--org/project#12");
+        assert_eq!(mark, item_mark("github", "octo--org/project#12"));
+        assert_ne!(mark, item_mark("github", "octo--org/project#13"));
+        assert_ne!(mark, item_mark("gitlab", "octo--org/project#12"));
+        assert_ne!(tasks_key("github"), set_key("github", "tasks"));
+        assert_ne!(tasks_key("github"), agenda_key("github", "tasks"));
+        assert_eq!(uid_mark(&mark), Some(UidMark { extension: "github".into(), agenda: tasks_key("github") }));
+        assert!(!mark.contains("octo") && mark.starts_with("github.") && mark.ends_with("@extensions.sioul"));
+        let file = event_file(&item_mark("github", "../../x\r\nBEGIN:VTODO"));
+        assert!(file.starts_with("github-") && file.ends_with(".ics") && file.trim_end_matches(".ics").bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-'), "{file}");
     }
 
     #[test]

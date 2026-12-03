@@ -884,7 +884,7 @@ const fn preset(id: &'static str, entry: &'static str, when: (&'static str, &'st
 /// trainings, files handed by other applications, the extensions' refresh.
 const PRESETS: &[PresetDecl] = &[
     PresetDecl { with: &[("project", "from:project")], ..preset("conversation-follows-project", "A.2", ("message", "arrives"), ("message", "tie-to-project"), 3) },
-    PresetDecl { conditions: &[("sender-domain", "is", &["github.com"])], setting: Some("github.enabled"), ..preset("github-mail", "A.4", ("message", "arrives"), ("message", "tie-to-task"), 3) },
+    PresetDecl { conditions: &[("sender-domain", "is", &["github.com"])], ..preset("github-mail", "A.4", ("message", "arrives"), ("message", "tie-to-task"), 3) },
     PresetDecl { conditions: &[("spam", "is", &["spam"])], setting: Some("spam.actions"), ..preset("spam-filter-moves", "A.8", ("message", "arrives"), ("message", "junk"), 4) },
     PresetDecl { conditions: &[("folder", "is", &["junk"]), ("circle", "is", &["known"])], with: &[("folder", "inbox")], setting: Some("spam.proven"), ..preset("proven-mail-brought-back", "A.9", ("message", "arrives"), ("message", "move-to-folder"), 4) },
     PresetDecl { with: &[("topic", "from:topic")], ..preset("topics-given", "A.11", ("message", "arrives"), ("message", "give-topic"), 4) },

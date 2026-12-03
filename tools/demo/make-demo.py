@@ -84,6 +84,7 @@ import argparse
 import base64
 import email.header
 import email.utils
+import hashlib
 import json
 import os
 import shutil
@@ -3506,6 +3507,68 @@ folder = {toml_string(documents_at + "/" + t("Letters", "Courrier"))}
 """)
 
 
+def extension_digest(*parts: str) -> str:
+    """SHA-256 of parts, each preceded by its length (8 bytes, big-endian), as Sioul's
+    `extensions::digest` makes the marks of what an extension brings."""
+    h = hashlib.sha256()
+    for part in parts:
+        data = part.encode("utf-8")
+        h.update(len(data).to_bytes(8, "big"))
+        h.update(data)
+    return h.hexdigest()
+
+
+def item_mark(extension: str, item: str) -> str:
+    """`extensions::item_mark`: the mark of a task an extension brought."""
+    return f"{extension}.{extension_digest('tasks', extension)[:16]}.{extension_digest('item', extension, item)[:32]}@extensions.sioul"
+
+
+def write_github(p: Profile):
+    """The GitHub extension enabled and signed in on this device (its record; no file: the
+    demo runs no extension), its first two sets of tasks in the list "GitHub" kept here,
+    the other two not brought; two invented issues there as its door writes them: one it
+    made, one Sioul's own connector made before and the door bound by its link."""
+    c = p.clock
+    read = unix(c.ago(hours=1))
+    folder = p.data / "calendars" / "local" / "github"
+    p.write(folder / "displayname", "GitHub")
+    p.write(p.state / "dav" / "local" / "calendars" / "github.toml", 'components = ["VTODO"]\n')
+    sets = [("assigned", t("Assigned to you", "Qui vous sont confiés"), 1, "local/github"), ("reviews", t("Reviews asked of you", "Relectures demandées"), 1, "local/github"),
+            ("authored", t("Opened by you", "Ouverts par vous"), 3, ""), ("mentioned", t("Mentioning you", "Qui vous mentionnent"), 5, "")]
+    record = [f"checked = {read}", "", "[[extension]]", "enabled = true", "signed_in = true", f"last_run = {read}", f"last_brought = {read}", "",
+              "[extension.offer]", 'id = "github"', 'version = "0.1.0"', "interface = 1", 'name = { en = "GitHub", fr = "GitHub" }',
+              'about = { en = "Your issues and pull requests on GitHub as tasks, read with a token that reads.", fr = "Vos tickets et pull requests GitHub en tâches, lus avec un jeton qui lit." }',
+              'brings = ["tasks"]', 'hosts = ["api.github.com"]', 'credentials = ["token"]',
+              'make_token = "https://github.com/settings/personal-access-tokens/new?name=Sioul"', 'file = "github-0.1.0.wasm"', 'sha256 = "' + "0" * 64 + '"']
+    for sid, name, items, place in sets:
+        record += ["", "[[extension.tasks]]", f"id = {toml_string(sid)}", f"name = {toml_string(name)}", f"items = {items}"]
+        if place:
+            record += [f"list = {toml_string(place)}", f"read = {read}"]
+    p.write(p.state / "extensions.toml", "\n".join(record) + "\n")
+    with (p.config / "config.toml").open("a", encoding="utf-8") as config:
+        config.write('\n[extensions.lists]\n"github/assigned" = "local/github"\n"github/reviews" = "local/github"\n')
+
+    def door_line(mark: str, word: str, set_id: str, labels, assigned, why: str, address: str) -> str:
+        kept = {"set": extension_digest("contacts", "github", set_id)[:16], "wrote": {}, "labels": labels, "assigned": assigned, "why": why, "context": "octo--org/project", "address": address}
+        return "X-SIOUL-EXTENSION-STATE:" + escape(f"{mark} {word} " + json.dumps(kept, separators=(",", ":"), ensure_ascii=False))
+
+    made = c.at(c.day(-3), "10:00")
+    first = "https://github.com/octo--org/project/issues/12"
+    mark = item_mark("github", "octo--org/project#12")
+    p.write(folder / f"github-{mark.split('.')[2].split('@')[0]}.ics", vcalendar([
+        "BEGIN:VTODO", f"UID:{mark}", f"DTSTAMP:{utc(made)}", f"CREATED:{utc(made)}",
+        f"SUMMARY:{escape(t('Crash when exporting a long gallery', 'Plantage à l’export d’une longue galerie'))}", "STATUS:NEEDS-ACTION",
+        f"X-SIOUL-LINK;LINKREL=related;LABEL=octo--org/project;VALUE=URI:{first}", "CATEGORIES:Github", "X-SIOUL-AREA:WORK",
+        f"X-SIOUL-EXTENSION:{mark}", door_line(mark, "open", "assigned", ["bug", "export"], ["octo--dev"], "assigned", first), "END:VTODO"]))
+    second = "https://github.com/octo--org/project/pull/7"
+    bound = item_mark("github", "octo--org/project#7")
+    p.write(folder / "github-octo-project-7.ics", vcalendar([
+        "BEGIN:VTODO", "UID:github:octo--org/project#7", f"DTSTAMP:{utc(made)}", f"CREATED:{utc(c.at(c.day(-20), '09:00'))}",
+        f"SUMMARY:{escape(t('Faster thumbnails', 'Vignettes plus rapides'))}", "STATUS:NEEDS-ACTION", "X-SIOUL-GITHUB:open", "X-SIOUL-GITHUB-REASON:review_requested",
+        f"X-SIOUL-LINK;LINKREL=related;LABEL=octo--org/project #7;VALUE=URI:{second}", "X-SIOUL-AREA:WORK",
+        f"X-SIOUL-EXTENSION:{bound}", door_line(bound, "open", "reviews", ["performance"], ["octo--dev", "octo--reviewer"], "review", second), "END:VTODO"]))
+
+
 def main():
     global LANG, W, ONGOING, DAYS_OFF, CONFLICT, SHORTFALL
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
@@ -3550,6 +3613,8 @@ def main():
                         help="the bank account keeping more than it holds: its next payment falls short (SIOUL_DEMO_SHORTFALL=1 too)")
     parser.add_argument("--extension", action="store_true", default=bool(os.environ.get("SIOUL_DEMO_EXTENSION")),
                         help="an extension enabled here whose sign-in was refused, with its record and its log: its card's detail and Details… (SIOUL_DEMO_EXTENSION=1 too)")
+    parser.add_argument("--github", action="store_true", default=bool(os.environ.get("SIOUL_DEMO_GITHUB")),
+                        help="the GitHub extension enabled, its sets of tasks in the list GitHub, two invented issues there")
     parser.add_argument("--first-day", action="store_true", default=bool(os.environ.get("SIOUL_DEMO_FIRST_DAY")),
                         help="the Porch's cards of the first days not answered yet: Join your other devices, the topics Sioul started (SIOUL_DEMO_FIRST_DAY=1 too)")
     args = parser.parse_args()
@@ -3605,6 +3670,8 @@ def main():
     if args.household:
         write_household(profile)
     write_site_news(profile)
+    if args.github:
+        write_github(profile)
     if not args.old_layout:
         move_lists(profile, args.documents_at or str(Path(profile.notes_at).parent / "Documents"))
     print(f"{root}: a demo profile for {clock.now.isoformat()}, in {'French' if LANG == 'fr' else 'English'}" + ("" if profile.hours else ", without hours"))

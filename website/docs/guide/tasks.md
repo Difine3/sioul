@@ -20,7 +20,7 @@ A plan written as a list is a wall: every line is there at once, and the next st
 - How each day went, the time you spent and where you stopped stay in plain files on your devices. Between your devices they travel sealed, through a folder your own sync carries: the folder and its server see that something changed, never what ([Sharing](sharing.md)).
 - A list can live on this device only. It then reaches your other devices only through that sealed sharing.
 - What you rate on a task (what it costs, what it gives back, how it was) is part of the task, so it is stored on your calendar server like the rest of the task. Choose a server you trust with it, or a list kept on this device.
-- GitHub, if you turn it on, is only read, with a token of yours kept in your keyring: nothing is written to GitHub.
+- GitHub, through its extension (Settings ▸ Extensions), is only read, with a token of yours kept in your keyring: nothing is written to GitHub.
 - There is no server of Sioul's. Nothing about your tasks or your days goes anywhere you did not set up.
 
 ## Now {#now}
@@ -385,7 +385,7 @@ The ⚙ at the top of the page:
     - **Even days**: off unless you turn it on;
     - **Time for you**: on unless you turn it off.
 - **What is work** and **What is yours**: the categories that say what a task is for ([Hours](hours.md)).
-- **Code**, last: **GitHub issues and pull requests as tasks**, off unless you turn it on. Yours come into a "GitHub" list kept on this device, never on a calendar server, every thirty minutes; turning it on makes that list here, the one list Sioul makes on this device (removed, it is made again only by turning GitHub off and on). With the sharing between your devices, its part **Lists kept here** carries that list to your other devices, sealed, as it carries every list kept on a device ([What travels from this device](sharing.md#what-travels-from-this-device)). Nothing is written to GitHub.
+- **Code**, last, only where Sioul's own GitHub connector (Sioul 0.1.0 and before) was on: "GitHub now comes as an extension.", with **Enable**, which brings the same tasks into the same list, with the token Sioul already keeps. Until then those tasks stay as they are and are no longer refreshed. GitHub's issues and pull requests now come through [its extension](settings.md#extensions), into a list you choose.
 
 ### A date asked and its hour {#a-date-asked-and-its-hour}
 
@@ -698,7 +698,7 @@ Also checked, with steps at most and no waits: GNOME Evolution, GNOME Endeavour,
 - Google: OAuth 2.0 for native apps (RFC 8252) with PKCE (RFC 7636, S256), through a loopback address on a random port; the refresh token in the keyring, the access token in memory only.
 - Sharing between your devices: each record sealed with XChaCha20-Poly1305 (a random 24-byte nonce each, bound to its place), under a key made from your passphrase with Argon2id (64 MiB, 3 passes) and kept in each device's keyring. The **Time** part carries the time records, the session running, the day's reviews, the day's weather and where you stopped; **Lists kept here** carries the task lists kept on this device ([Sharing](sharing.md#what-it-protects-and-what-it-cannot-hide)).
 - Files, on Linux: the reviews in `~/.local/share/sioul/reviews/`, the time in `~/.local/share/sioul/time/`, plain TOML; the system's own data folders elsewhere.
-- GitHub, when you turn it on: its REST API, read only, with a fine-grained token kept in the keyring; issues come into a list kept on this device, which the sharing's part "Lists kept here" carries to your other devices, sealed.
+- GitHub, through its extension: its REST API, read only, with a fine-grained token kept in the extension's keyring entry; issues come into a list you choose, bound by their link to the tasks you already have, never doubled.
 
 ### From the command line {#from-the-command-line}
 

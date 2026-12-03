@@ -1054,7 +1054,8 @@ mod tests {
             assert!(matches!(crate::google::grant_for(crate::google::Purpose::Mail, "someone@example.org"), Err(SyncError::Keyring(_))));
             assert!(matches!(crate::google::access_token_for(crate::google::Purpose::Mail, "someone@example.org", false), Err(SyncError::Keyring(_))), "never \"sign in to Google again\"");
             assert!(matches!(crate::loginflow::kept("someone", "cloud.example.org"), Err(SyncError::Keyring(_))));
-            assert!(matches!(crate::github::token(), Err(SyncError::Keyring(_))));
+            // The old GitHub connector's token, read for the move to its extension.
+            assert!(matches!(named_checked("GitHub token"), Err(SyncError::Keyring(_))));
             assert!(matches!(crate::shield_ai::api_key(), Err(SyncError::Keyring(_))));
         }
         go.send(()).unwrap();

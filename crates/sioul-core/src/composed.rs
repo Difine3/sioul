@@ -221,11 +221,6 @@ fn list_id(list: &Collection) -> String {
     format!("{}/{}", list.account, list.id)
 }
 
-/// The GitHub list: written by its sync only (docs/github.md); steps of an issue go in your own lists.
-fn is_github(list: &Collection) -> bool {
-    list.account == vdir::LOCAL && list.id == crate::github::LIST_ID
-}
-
 /// `uid` made a step of `bigger` (the module's rules). `lists`: the task
 /// lists there are; `provider`: who keeps each. `confirm`: what the bigger
 /// task's list would not keep was said, and the move goes on.
@@ -253,9 +248,10 @@ pub fn demote(tasks: &[Task], uid: &str, bigger: &str, lists: &[Collection], pro
     if task.parent() == Some(bigger) {
         return Ok(Change::default());
     }
-    // In the bigger task's list when it can be written (not GitHub's: your steps of an issue stay in yours).
+    // In the bigger task's list when it can be written: an extension's tasks are
+    // ordinary tasks in a list of the person's, its door touching only its own.
     let own = lists.iter().find(|c| list_id(c) == task.list_id);
-    let target = lists.iter().find(|c| !c.read_only && !is_github(c) && list_id(c) == whole.list_id).or(own);
+    let target = lists.iter().find(|c| !c.read_only && list_id(c) == whole.list_id).or(own);
     let keeper = target.map(provider).unwrap_or(Provider::Dav);
     let members = family(tasks, task);
     if keeper == Provider::GoogleTasks && (whole.parent().is_some() || members.len() > 1) {

@@ -4064,24 +4064,13 @@ task-limited = This list is on Google Tasks: what Google does not keep is greyed
 
 # GitHub, once asked: issues and pull requests as tasks.
 set-code-group = Code
-set-github = GitHub issues and pull requests as tasks
-set-github-help = For those who work on GitHub: what is yours comes into a “GitHub” list on this device, every thirty minutes, and GitHub's notification mail is tied to it. Turning this on makes that list here; Sioul makes no other list on this device by itself. Nothing is written to GitHub.
-github-no-list = GitHub's list is not on this device: turn GitHub off and on again in the tasks' settings to make it here.
-set-github-token = GitHub token
-set-github-token-help = A fine-grained token that reads issues and pull requests, nothing more, kept in the system keyring. “Make a token on GitHub” opens GitHub's page with its rights filled in: choose the repositories (all of yours, or some), make it, and paste it here.
-set-github-token-kept = A token is kept.
-set-github-token-none = No token yet: nothing comes from GitHub.
-set-github-token-forget = Forget the token
-set-github-token-make = Make a token on GitHub
-set-github-assigned = Assigned to you
-set-github-assigned-help = Issues and pull requests whose assignees include you.
-set-github-reviews = Your review asked
-set-github-reviews-help = Pull requests whose review is asked of you by name.
-set-github-created = Opened by you
-set-github-created-help = Your own issues and pull requests, while open.
-set-github-mentioned = Mentioning you
-set-github-mentioned-help = Where someone wrote your name. Often many: off unless you want them.
-sync-error-github-token = GitHub refused the token: a new one goes in the task settings, “Code”.
+set-github-move = Enable
+set-github-move-help = GitHub now comes as an extension. Enable brings the same tasks into the same list, with the token Sioul already keeps: nothing else to set up. Until then your GitHub tasks stay as they are and are no longer refreshed.
+github-invite = GitHub now comes as an extension. Enable brings your GitHub tasks back to life in the same list, with the token Sioul already keeps.
+github-invite-enable = Enable
+github-moving = GitHub comes as an extension now: its tasks stay in the same list.
+github-moved = GitHub's tasks now come through its extension, in the same list.
+github-moved-routes = These projects' routes name GitHub's sender alone and no longer place new issues; add the repository's name to them, as [owner/repo]: { $projects }.
 note-not-here = Not on this device yet: it may still be syncing (Nextcloud, Dropbox).
 ui-new = New
 new-mail = A message
@@ -4357,6 +4346,35 @@ extension-book-new-here = A new address book on this device only
 extension-book-for = The address book for { $name }
 extension-book-chosen = The contacts of { $name } go into this address book from now on.
 extension-book-not-kept = The address book chosen could not be kept in your settings.
+extension-brings-tasks = It brings tasks: each of its sets goes into a task list of yours that you choose, or is not brought. A task you already have with the same link is kept as it is and only marked; what you change on a task stays yours.
+extension-tasks-not-brought = Not brought. Choose a task list to bring these tasks.
+extension-tasks-gone = The task list chosen for it is gone, or can no longer receive these tasks: nothing was written. Choose another.
+extension-tasks-refused = Some of its tasks could not be written into { $list }; the extension's log on this device says how many.
+extension-tasks-read = Into { $list }: { $tasks ->
+        [one] one task
+       *[other] { $tasks } tasks
+    }, read { $when }.
+extension-tasks-next = Its tasks go into { $list } at the next refresh.
+extension-list-not-brought = Not brought
+extension-list-new = A new list on { $account }
+extension-list-new-here = A new list on this device only
+extension-list-for = The task list for { $name }
+extension-list-chosen = The tasks of { $name } go into this list from now on.
+extension-list-stopped = The tasks of { $name } are no longer brought; those already here stay as they are.
+extension-list-not-kept = The task list chosen could not be kept in your settings.
+extension-task-from-line = From { $name }, through Sioul: these notes follow { $name } until you change them.
+extension-cred-token = Access token
+extension-make-token = Make one on { $site }
+task-brought-section = From { $name }
+task-brought-labels = Labels
+task-brought-assigned = Assigned to
+task-brought-why = Why it is yours
+task-brought-why-assigned = It is assigned to you.
+task-brought-why-review = Your review is asked.
+task-brought-why-authored = You opened it.
+task-brought-why-mentioned = You are mentioned in it.
+task-brought-why-other = It concerns you.
+task-brought-gone = { $name } no longer lists it as yours.
 extension-remove-contacts-stay = Its contacts stay in your address books, as they are: Sioul never deletes a card.
 # An extension's sign-in page, on a computer: the site's name always in sight above the page.
 sign-in-window-title = Sign in on { $host }

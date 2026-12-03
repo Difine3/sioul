@@ -209,8 +209,14 @@ pub enum Call<'a> {
     /// redirect sign-in). The values are passed to the extension this once,
     /// in the call's JSON, and hidden from every log line (`engine::call`).
     SignIn { choice: Option<&'a str>, credentials: &'a [(manifest::CredField, String)] },
-    /// Sioul wants the extension's data now.
-    Refresh,
+    /// Sioul wants the extension's data now, handing back the memo its last
+    /// refresh left on this device (none: `null`), and the ids of its sets of
+    /// tasks and of contacts that have a list or an address book chosen in
+    /// the shared settings (`brought`): what Sioul writes, so that the
+    /// extension may ask its service only those. It still hands every set, so
+    /// that each one's line shows with its chooser. A Sioul before it sends
+    /// no such key, which an extension reads as "all of them".
+    Refresh { memo: Option<&'a str>, brought: &'a [String] },
 }
 
 /// A call of the interface, as JSON, in Sioul's language now.
@@ -226,7 +232,7 @@ pub fn call_text(call: Call<'_>, french: bool) -> String {
             }
             object
         }
-        Call::Refresh => serde_json::json!({ "interface": sioul_core::extensions::INTERFACE, "call": "refresh", "lang": lang }),
+        Call::Refresh { memo, brought } => serde_json::json!({ "interface": sioul_core::extensions::INTERFACE, "call": "refresh", "lang": lang, "memo": memo, "brought": brought }),
     };
     text.to_string()
 }

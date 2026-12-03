@@ -1160,6 +1160,50 @@ pub struct DetailView {
     /// The office hours it follows (`office_view`): None when it needs no
     /// open office and involves no office whose card has hours.
     pub office: Option<OfficeView>,
+    /// Where it comes from, when an extension brought it (`brought_view`):
+    /// its section "From GitHub"; None for a task of the person's own.
+    pub brought: Option<BroughtView>,
+}
+
+/// What a task an extension brought says of where it comes from, as its
+/// card's section shows it: "From GitHub", then its labels, who it is
+/// assigned to, why it is the person's, each a row of a label and a value
+/// (plain text: the service's words, never Sioul's voice).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct BroughtView {
+    pub title: String,
+    pub rows: Vec<(String, String)>,
+}
+
+/// The name an extension is said by: its name in the signed list this
+/// device accepted, in the language spoken, else its id with a capital
+/// (`extensions::category`), as a device that does not run it says it.
+pub fn extension_name(extension: &str, french: bool) -> String {
+    crate::extensions::state::load(&crate::extensions::state::path())
+        .get(extension)
+        .map(|installed| installed.offer.name.said(french).to_string())
+        .filter(|name| !name.trim().is_empty())
+        .unwrap_or_else(|| crate::extensions::category(extension))
+}
+
+/// A task's section "From …" (`BroughtView`): none for a task no extension brought.
+pub fn brought_view(cx: &Context, task: &Task) -> Option<BroughtView> {
+    let about = task.brought.as_ref()?;
+    let name = extension_name(&about.extension, cx.tr.language().starts_with("fr"));
+    let mut rows = Vec::new();
+    if !about.kept.labels.is_empty() {
+        rows.push((cx.say("task-brought-labels", &[]), about.kept.labels.join(", ")));
+    }
+    if !about.kept.assigned.is_empty() {
+        rows.push((cx.say("task-brought-assigned", &[]), about.kept.assigned.join(", ")));
+    }
+    if crate::extensions::reply::WHY.contains(&about.kept.why.as_str()) {
+        rows.push((cx.say("task-brought-why", &[]), cx.say(&format!("task-brought-why-{}", about.kept.why), &[])));
+    }
+    if about.word == crate::extensions::tasks::Word::Gone {
+        rows.push((String::new(), cx.say("task-brought-gone", &[("name", name.clone())])));
+    }
+    Some(BroughtView { title: cx.say("task-brought-section", &[("name", name)]), rows })
 }
 
 /// The hours a task follows, as its panel says them.
@@ -1261,6 +1305,7 @@ pub fn detail(cx: &Context, task: &Task, sessions: &[crate::timelog::Session], r
         pin: pin_view(cx, &task.uid),
         pin_minutes: crate::blocks::default_minutes(task, cx.planned(&task.uid).map(|p| p.laid).filter(|l| *l > 0), 30),
         office: office_view(cx, task),
+        brought: brought_view(cx, task),
     }
 }
 

@@ -1,99 +1,54 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-//! GitHub, for those who work there; off unless asked in the task settings
-//! (docs/github.md). Issues and pull requests that are yours (assigned to you,
-//! your review asked; what you opened or where you are mentioned when you ask
-//! for it) become tasks in a local list, "GitHub", never sent anywhere.
-//! GitHub's notification mail is tied to its task.
+//! GitHub, as the core knows it now that its issues come through an
+//! extension (docs/github.md): what stays in the core, and the move.
 //!
-//! What GitHub says is written into a task when GitHub changes it: its title,
-//! its link, and whether it is open (kept as `X-SIOUL-GITHUB`, so a task you
-//! marked done or dropped here stays so until GitHub's state changes). What
-//! you add here (a date, a length, steps, a project) stays.
+//! - **Its notification mail** stays the core's to read, since mail never
+//!   crosses into an extension's sandbox: the issue a message is about, from
+//!   its thread's root (`thread_of`), and the addresses that issue's task
+//!   carries as its link (`addresses`), so that the message is tied to the
+//!   task, in any list, whatever made it: Sioul's own connector of 0.1.0
+//!   and before, the GitHub extension's door, or the person by hand.
+//! - **The move** from Sioul's own connector to the extension (`[github]
+//!   enabled` on a device): its four switches become the extension's four
+//!   sets' list (`sets`), its list stays where it is (`LIST_ID`), its token
+//!   is handed over from the keyring entry it was kept in (`TOKEN_ENTRY`),
+//!   its old tasks get the area work written once (`with_work`), and the
+//!   routes that name GitHub's sender, which no longer place new issues, are
+//!   said once (`sender_routes`).
 
 use crate::card::Card;
+use crate::config::GithubSettings;
 use crate::lines;
-use crate::tasks::{self, Link};
-use jiff::Zoned;
-use serde::{Deserialize, Serialize};
 
-/// The list GitHub's tasks go to: kept on this computer only.
+/// The id of the extension GitHub's issues come through.
+pub const EXTENSION: &str = "github";
+/// The list Sioul's own connector kept them in, on this device (`local/github`):
+/// the list the extension's sets are given at the move.
 pub const LIST_NAME: &str = "GitHub";
 pub const LIST_ID: &str = "github";
-const STATE: &str = "X-SIOUL-GITHUB";
-const REASON: &str = "X-SIOUL-GITHUB-REASON";
+/// The keyring entry Sioul's own connector kept its token under: handed to
+/// the extension's sign-in at the move, then forgotten.
+pub const TOKEN_ENTRY: &str = "GitHub token";
+/// GitHub's notification mail's sender, always (GitHub's documentation,
+/// "Email notification headers").
+pub const SENDER: &str = "notifications@github.com";
 
-/// An issue or a pull request, as GitHub lists it.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Issue {
-    /// "owner/repo".
-    pub repo: String,
-    pub number: u64,
-    pub title: String,
-    /// Its page.
-    pub url: String,
-    pub pull: bool,
-    /// "open" or "closed".
-    pub state: String,
-    /// "completed", "not_planned", "duplicate", "reopened", or "".
-    pub state_reason: String,
-    /// RFC 3339, when closed.
-    pub closed_at: String,
-    /// RFC 3339, its last change.
-    pub updated_at: String,
-    /// Why it is yours: "assign", "review_requested", "author", "mention".
-    pub reason: String,
-}
-
-impl Issue {
-    /// What GitHub says of it, in one word: "open", "completed", "not_planned", "duplicate".
-    fn state_key(&self) -> &str {
-        match (self.state.as_str(), self.state_reason.as_str()) {
-            ("open", _) => "open",
-            (_, "not_planned" | "duplicate") => self.state_reason.as_str(),
-            _ => "completed",
-        }
-    }
-}
-
-/// How strongly an issue is yours: an assignment first, a mention last.
-pub fn rank(reason: &str) -> u8 {
-    match reason {
-        "assign" => 0,
-        "review_requested" => 1,
-        "author" => 2,
-        _ => 3,
-    }
-}
-
-/// The task's UID: "github:owner/repo#12".
-pub fn uid(repo: &str, number: u64) -> String {
-    format!("github:{repo}#{number}")
-}
-
-/// "github:owner/repo#12" → ("owner/repo", 12).
-pub fn parse_uid(uid: &str) -> Option<(String, u64)> {
-    let (repo, number) = uid.strip_prefix("github:")?.rsplit_once('#')?;
-    Some((repo.to_string(), number.parse().ok()?))
-}
-
-/// Why a task's issue was yours, as last written.
-pub fn reason_of(text: &str) -> String {
-    lines::unfold(text).iter().find(|l| lines::name(l) == REASON).map(|l| lines::value(l).trim().to_string()).unwrap_or_default()
-}
-
-/// The task's file: "github-owner-repo-12.ics".
-pub fn file_name(repo: &str, number: u64) -> String {
-    let repo: String = repo.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.' { c } else { '-' }).collect();
-    format!("github-{repo}-{number}.ics")
+/// The extension's sets the connector's switches stand for, each given the
+/// GitHub list at the move when its switch is on: assigned, reviews asked,
+/// opened by the person (`created`), mentioning the person.
+pub fn sets(settings: &GithubSettings) -> Vec<&'static str> {
+    [("assigned", settings.assigned), ("reviews", settings.reviews), ("authored", settings.created), ("mentioned", settings.mentioned)].into_iter().filter(|(_, on)| *on).map(|(set, _)| set).collect()
 }
 
 /// The issue or pull request a GitHub notification mail is about, from its
 /// thread's root (In-Reply-To, else Message-ID): `<owner/repo/issues/12@github.com>`,
 /// `<owner/repo/pull/12/c345@github.com>`, `<owner/repo/issue/12/issue_event/6@github.com>`.
+/// Only for a message from GitHub's sender; whether its signature proves it
+/// is the caller's to check (the Porch's `Trust::Verified`).
 pub fn thread_of(card: &Card) -> Option<(String, u64)> {
-    if card.from_address.as_deref() != Some("notifications@github.com") {
+    if card.from_address.as_deref() != Some(SENDER) {
         return None;
     }
     let root = card.headers.first("In-Reply-To").or(card.message_id.as_deref())?;
@@ -104,171 +59,178 @@ pub fn thread_of(card: &Card) -> Option<(String, u64)> {
     }
     let parts: Vec<&str> = path.split('/').collect();
     match parts.as_slice() {
-        [owner, repo, "issues" | "issue" | "pull", number, ..] => Some((format!("{owner}/{repo}"), number.parse().ok()?)),
+        [owner, repo, "issues" | "issue" | "pull", number, ..] if !owner.is_empty() && !repo.is_empty() => Some((format!("{owner}/{repo}"), number.parse().ok()?)),
         _ => None,
     }
 }
 
-/// The lines GitHub owns in a task, as it says them now.
-fn status_lines(issue: &Issue) -> Vec<String> {
-    let mut out = match issue.state_key() {
-        "open" => vec!["STATUS:NEEDS-ACTION".to_string()],
-        "not_planned" | "duplicate" => vec!["STATUS:CANCELLED".to_string()],
-        _ => vec!["STATUS:COMPLETED".to_string()],
+/// The two addresses of one issue or pull request on GitHub (GitHub sends
+/// one to the other): what its task's link may be.
+pub fn addresses(repo: &str, number: u64) -> [String; 2] {
+    [format!("https://github.com/{repo}/issues/{number}"), format!("https://github.com/{repo}/pull/{number}")]
+}
+
+/// The task an issue's mail is tied to: the one, in any list, whose link is
+/// that issue's address (either form, compared as addresses); a step of
+/// another last. None when no task carries it: mail about an issue that is
+/// not one of the person's tasks makes nothing.
+pub fn task_of_issue<'a>(tasks: &'a [crate::tasks::Task], repo: &str, number: u64) -> Option<&'a crate::tasks::Task> {
+    let wanted: Vec<String> = addresses(repo, number).iter().map(|a| crate::extensions::tasks::address_key(a)).collect();
+    // Its links, and the address the extension's door keeps for it (its link written once: a
+    // repository renamed since keeps its task, whose numeric id did not change).
+    let carries = |task: &crate::tasks::Task| {
+        task.links.iter().any(|link| wanted.contains(&crate::extensions::tasks::address_key(&link.uri)))
+            || task.brought.as_ref().is_some_and(|b| !b.kept.address.is_empty() && wanted.contains(&crate::extensions::tasks::address_key(&b.kept.address)))
     };
-    if issue.state_key() == "completed"
-        && let Ok(at) = issue.closed_at.parse::<jiff::Timestamp>()
-    {
-        out.push(format!("COMPLETED:{}", at.strftime("%Y%m%dT%H%M%SZ")));
+    tasks.iter().filter(|t| carries(t)).min_by_key(|t| (t.parent().is_some(), t.created))
+}
+
+/// The ties GitHub's notification mail just arrived makes (`judged`, as the
+/// Porch judged it on arrival, its guards kept): each message whose
+/// signature proves GitHub's sender (`Trust::Verified`) and whose thread
+/// names an issue, tied to the task, in any list, whose link is that issue's
+/// address (`task_of_issue`), and to that task's first project; none already
+/// there (`ties`). The tasks are read (`tasks`) only when such a message came.
+pub fn issue_ties(judged: &[crate::porch::Triaged], ties: &crate::links::LocalLinks, tasks: impl FnOnce() -> Vec<crate::tasks::Task>) -> Vec<crate::links::Edge> {
+    ties_of(judged.iter().map(|t| (&t.card, t.trust)), ties, tasks)
+}
+
+/// `issue_ties`, from each message's card and its verdict.
+fn ties_of<'a>(messages: impl Iterator<Item = (&'a Card, crate::trust::Trust)>, ties: &crate::links::LocalLinks, tasks: impl FnOnce() -> Vec<crate::tasks::Task>) -> Vec<crate::links::Edge> {
+    let mut out: Vec<crate::links::Edge> = Vec::new();
+    let mut tasks = Some(tasks);
+    let mut read: Vec<crate::tasks::Task> = Vec::new();
+    for (card, trust) in messages {
+        if trust != crate::trust::Trust::Verified {
+            continue;
+        }
+        let (Some((repo, number)), Some(mid)) = (thread_of(card), card.message_id.as_deref()) else { continue };
+        if let Some(read_now) = tasks.take() {
+            read = read_now();
+        }
+        let Some(task) = task_of_issue(&read, &repo, number) else { continue };
+        let from = crate::links::mail_uri(mid);
+        let mut tie = |to: String, how: &str| {
+            let edge = crate::links::Edge { from: from.clone(), to, how: how.to_string() };
+            if !ties.links.contains(&edge) && !out.contains(&edge) {
+                out.push(edge);
+            }
+        };
+        tie(crate::links::task_uri(&task.uid), "link");
+        if let Some(project) = task.projects.first() {
+            tie(crate::links::project_uri(project), "project");
+        }
     }
-    out.push(format!("{STATE}:{}", issue.state_key()));
     out
 }
 
-fn link(issue: &Issue) -> String {
-    tasks::link_line(&Link { uri: issue.url.clone(), label: format!("{} #{}", issue.repo, issue.number), rel: "related".into() })
+/// Whether a message's first bytes may be GitHub's notification (its
+/// sender's address among them): only those are judged further, so that
+/// each fetch reads no other message twice.
+pub fn may_be_from_github(head: &[u8]) -> bool {
+    head.windows(SENDER.len()).any(|w| w.eq_ignore_ascii_case(SENDER.as_bytes()))
 }
 
-/// A new task for an issue, in `project` when one of your projects takes it.
-pub fn new_task(issue: &Issue, project: Option<&str>, now: &Zoned) -> String {
-    let stamp = now.timestamp().strftime("%Y%m%dT%H%M%SZ").to_string();
-    let mut out = vec!["BEGIN:VCALENDAR".to_string(), "VERSION:2.0".into(), "PRODID:-//Sioul//Sioul//EN".into(), "BEGIN:VTODO".into()];
-    out.push(format!("UID:{}", uid(&issue.repo, issue.number)));
-    out.push(format!("DTSTAMP:{stamp}"));
-    out.push(format!("CREATED:{stamp}"));
-    out.push(format!("SUMMARY:{}", lines::escape(&issue.title)));
-    out.extend(status_lines(issue));
-    out.push(format!("{REASON}:{}", issue.reason));
-    out.push(link(issue));
-    if let Some(project) = project {
-        out.push(tasks::project_line(project));
-    }
-    out.extend(["END:VTODO".to_string(), "END:VCALENDAR".to_string()]);
-    lines::fold(&out)
-}
-
-/// A task's text with what GitHub changed written in; None when nothing
-/// changed. Its open or closed state only when GitHub's changed since it was
-/// last written: done or dropped here stays so.
-pub fn updated(text: &str, issue: &Issue, project: Option<&str>, now: &Zoned) -> Option<String> {
-    let source = lines::unfold(text);
-    let value_of = |name: &str| source.iter().find(|l| lines::name(l) == name).map(|l| lines::unescape(lines::value(l).trim()));
-    let mut dropped: Vec<&str> = Vec::new();
-    let mut added: Vec<String> = Vec::new();
-    if value_of("SUMMARY").as_deref() != Some(issue.title.as_str()) {
-        dropped.push("SUMMARY");
-        added.push(format!("SUMMARY:{}", lines::escape(&issue.title)));
-    }
-    if value_of(STATE).as_deref() != Some(issue.state_key()) {
-        dropped.extend(["STATUS", "COMPLETED", STATE]);
-        added.extend(status_lines(issue));
-    }
-    if value_of(REASON).as_deref() != Some(issue.reason.as_str()) {
-        dropped.push(REASON);
-        added.push(format!("{REASON}:{}", issue.reason));
-    }
-    let ours = |l: &str| lines::name(l) == "LINK" && lines::value(l).contains("://github.com/");
-    let link = link(issue);
-    let relinked = !source.iter().any(|l| *l == link);
-    if relinked {
-        added.push(link);
-    }
-    if let Some(project) = project
-        && !source.iter().any(|l| lines::name(l) == "REFID")
-    {
-        added.push(tasks::project_line(project));
-    }
-    if added.is_empty() {
+/// A task Sioul's own connector made (`UID:github:owner/repo#12`) with its
+/// area written once, work (the list `local/github` was work until the
+/// move); none for any other task, or one that says its area already.
+pub fn with_work(text: &str, now: &jiff::Zoned) -> Option<String> {
+    let unfolded = lines::unfold(text);
+    let ours = unfolded.iter().any(|l| lines::name(l) == "UID" && lines::value(l).trim().starts_with("github:"));
+    if !ours || unfolded.iter().any(|l| lines::name(l) == "X-SIOUL-AREA") {
         return None;
     }
-    tasks::replace_lines(text, |l| dropped.contains(&lines::name(l).as_str()) || (relinked && ours(l)), added, now).ok()
+    crate::tasks::add_lines(text, &["X-SIOUL-AREA:WORK".to_string()], now).ok()
 }
 
-/// GitHub no longer lists it as yours (unassigned, or closed before Sioul
-/// saw it): dropped here, unless already done or dropped. None when nothing changes.
-pub fn gone(text: &str, now: &Zoned) -> Option<String> {
-    let source = lines::unfold(text);
-    let state = source.iter().find(|l| lines::name(l) == STATE).map(|l| lines::value(l).trim().to_string());
-    if state.as_deref() != Some("open") {
-        return None;
+/// The projects whose routes name GitHub's sender (its address, or the
+/// domain github.com): those placed issues by the fake message Sioul's own
+/// connector made from that sender, and no longer place new ones, which the
+/// extension's door asks the routes of by their subject `[owner/repo] Title`
+/// alone (their mail they still place). Their titles, each once.
+pub fn sender_routes(store: &crate::projects::ProjectStore) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for project in &store.projects {
+        let names = project.routes.iter().any(|r| r.from_addresses.iter().any(|a| a.eq_ignore_ascii_case(SENDER)) || r.from_domains.iter().any(|d| d.trim_start_matches('@').eq_ignore_ascii_case("github.com")));
+        if names && !out.contains(&project.title) {
+            out.push(project.title.clone());
+        }
     }
-    let open = source.iter().find(|l| lines::name(l) == "STATUS").is_none_or(|l| matches!(lines::value(l).trim(), "NEEDS-ACTION" | "IN-PROCESS"));
-    let mut added = vec![format!("{STATE}:gone")];
-    if open {
-        added.push("STATUS:CANCELLED".into());
-    }
-    tasks::replace_lines(text, |l| lines::name(l) == STATE || (open && lines::name(l) == "STATUS"), added, now).ok()
-}
-
-/// What GitHub last said of a task: "open", "completed"…, "gone"; None for a task not from GitHub.
-pub fn state_of(text: &str) -> Option<String> {
-    lines::unfold(text).iter().find(|l| lines::name(l) == STATE).map(|l| lines::value(l).trim().to_string())
-}
-
-/// A mail-like card for an issue, for your projects' routes: from
-/// notifications@github.com, its subject as GitHub's mail writes it.
-pub fn as_card(issue: &Issue) -> Card {
-    let mut card = Card::from_bytes(b"From: GitHub <notifications@github.com>\r\nSubject: x\r\n\r\n").unwrap_or_else(|| unreachable!("a fixed message parses"));
-    card.subject = format!("[{}] {} ({} #{})", issue.repo, issue.title, if issue.pull { "PR" } else { "Issue" }, issue.number);
-    card
+    out
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn issue(state: &str, reason: &str) -> Issue {
-        Issue {
-            repo: "example/project".into(),
-            number: 12,
-            title: "Crash when exporting".into(),
-            url: "https://github.com/example/project/issues/12".into(),
-            state: state.into(),
-            state_reason: reason.into(),
-            closed_at: if state == "closed" { "2026-10-03T10:00:00Z".into() } else { String::new() },
-            reason: "assign".into(),
-            ..Issue::default()
-        }
-    }
-
     #[test]
     fn a_mail_finds_its_issue() {
         let mail = |headers: &str| Card::from_bytes(format!("From: Someone <notifications@github.com>\r\n{headers}Subject: Re: x\r\n\r\nbody").as_bytes()).unwrap();
-        assert_eq!(thread_of(&mail("Message-ID: <example/project/issues/12@github.com>\r\n")), Some(("example/project".into(), 12)));
+        assert_eq!(thread_of(&mail("Message-ID: <octo--org/project/issues/12@github.com>\r\n")), Some(("octo--org/project".into(), 12)));
         assert_eq!(thread_of(&mail("Message-ID: <o/r/pull/7/c99@github.com>\r\nIn-Reply-To: <o/r/pull/7@github.com>\r\n")), Some(("o/r".into(), 7)));
         assert_eq!(thread_of(&mail("Message-ID: <o/r/issue/5/issue_event/1@github.com>\r\n")), Some(("o/r".into(), 5)));
         assert_eq!(thread_of(&mail("Message-ID: <o/r/commit/abc/1@github.com>\r\n")), None);
+        assert_eq!(thread_of(&mail("Message-ID: <o/r/issues/1@example.org>\r\n")), None);
         let other = Card::from_bytes(b"From: x@example.org\r\nMessage-ID: <o/r/issues/1@github.com>\r\n\r\n").unwrap();
         assert_eq!(thread_of(&other), None);
+        assert_eq!(addresses("octo--org/project", 12), ["https://github.com/octo--org/project/issues/12".to_string(), "https://github.com/octo--org/project/pull/12".to_string()]);
     }
 
+    /// A mail's issue finds its task by the task's link, whatever made it, in
+    /// either form; none for an issue no task carries.
     #[test]
-    fn github_changes_what_it_owns_only() {
-        let now = Zoned::now();
-        let zone = jiff::tz::TimeZone::UTC;
-        let text = new_task(&issue("open", ""), Some("project"), &now);
-        let task = tasks::task_of_text(&text, &zone).unwrap();
-        assert_eq!((task.uid.as_str(), task.status, task.projects.clone()), ("github:example/project#12", tasks::Status::NeedsAction, vec!["project".to_string()]));
-        assert_eq!(task.links[0].uri, "https://github.com/example/project/issues/12");
-        // Nothing changed there: nothing written.
-        assert_eq!(updated(&text, &issue("open", ""), Some("project"), &now), None);
-        // Done here while still open there: stays done.
-        let done = tasks::set_status(&text, tasks::Status::Completed, &zone, &now).unwrap();
-        assert_eq!(updated(&done, &issue("open", ""), None, &now), None);
-        // Closed as not planned there: dropped here.
-        let closed = updated(&done, &issue("closed", "not_planned"), None, &now).unwrap();
-        assert_eq!(tasks::task_of_text(&closed, &zone).unwrap().status, tasks::Status::Cancelled);
-        // Reopened there: open here again; a new title too.
-        let mut again = issue("open", "reopened");
-        again.title = "Crash when exporting to TIFF".into();
-        let reopened = tasks::task_of_text(&updated(&closed, &again, None, &now).unwrap(), &zone).unwrap();
-        assert_eq!((reopened.status, reopened.title.as_str()), (tasks::Status::NeedsAction, "Crash when exporting to TIFF"));
-        // No longer yours: dropped, once.
-        let left = gone(&text, &now).unwrap();
-        assert_eq!(tasks::task_of_text(&left, &zone).unwrap().status, tasks::Status::Cancelled);
-        assert_eq!(gone(&left, &now), None);
-        assert_eq!(as_card(&issue("open", "")).subject, "[example/project] Crash when exporting (Issue #12)");
-        assert_eq!(parse_uid("github:example/project#12"), Some(("example/project".into(), 12)));
-        assert_eq!(reason_of(&text), "assign");
+    fn an_issue_finds_its_task_by_its_link() {
+        let task = |uid: &str, link: &str, created: i64| crate::tasks::Task { uid: uid.into(), created, links: vec![crate::tasks::Link { uri: link.into(), label: String::new(), rel: "related".into() }], ..crate::tasks::Task::default() };
+        let tasks = vec![task("mine", "https://GitHub.com/octo--org/project/pull/12/", 20), task("github:octo--org/project#13", "https://github.com/octo--org/project/issues/13", 10), task("other", "https://github.com/octo--org/project/issues/120", 5)];
+        assert_eq!(task_of_issue(&tasks, "octo--org/project", 12).map(|t| t.uid.as_str()), Some("mine"), "a task made by hand, its pull form");
+        assert_eq!(task_of_issue(&tasks, "octo--org/project", 13).map(|t| t.uid.as_str()), Some("github:octo--org/project#13"));
+        assert_eq!(task_of_issue(&tasks, "octo--org/project", 1), None);
+        assert!(may_be_from_github(b"From: Someone <Notifications@GitHub.com>\r\n") && !may_be_from_github(b"From: someone@example.org\r\n"));
+    }
+
+    /// Proven mail about an issue ties to its task by address and to its
+    /// project; unproven mail, or about an issue no task carries, ties
+    /// nothing; a tie already there is not made twice; the tasks are read
+    /// only when GitHub's mail came.
+    #[test]
+    fn proven_mail_ties_to_the_task_carrying_its_issue() {
+        use crate::trust::Trust;
+        let mail = |id: &str| Card::from_bytes(format!("From: Someone <notifications@github.com>\r\nMessage-ID: <{id}>\r\nSubject: Re: x\r\n\r\nbody").as_bytes()).unwrap();
+        let task = crate::tasks::Task { uid: "mine".into(), projects: vec!["octo".into()], links: vec![crate::tasks::Link { uri: "https://github.com/octo--org/project/pull/7".into(), label: String::new(), rel: "related".into() }], ..crate::tasks::Task::default() };
+        let (proven, forged, other) = (mail("octo--org/project/issues/7@github.com"), mail("octo--org/project/issues/7/c1@github.com"), mail("octo--org/project/issues/8@github.com"));
+        let none = crate::links::LocalLinks::default();
+        let made = ties_of([(&proven, Trust::Verified), (&forged, Trust::Forged), (&other, Trust::Verified)].into_iter(), &none, || vec![task.clone()]);
+        assert_eq!(made.iter().map(|e| (e.to.as_str(), e.how.as_str())).collect::<Vec<_>>(), vec![("sioul:task/mine", "link"), ("sioul:project/octo", "project")]);
+        let kept = crate::links::LocalLinks { links: made.clone() };
+        assert!(ties_of([(&proven, Trust::Verified)].into_iter(), &kept, || vec![task.clone()]).is_empty(), "never twice");
+        let read = std::cell::Cell::new(false);
+        let other_mail = Card::from_bytes(b"From: x@example.org\r\nMessage-ID: <a@example.org>\r\n\r\n").unwrap();
+        ties_of([(&other_mail, Trust::Verified)].into_iter(), &none, || {
+            read.set(true);
+            Vec::new()
+        });
+        assert!(!read.get(), "no GitHub mail: no task read");
+    }
+
+    /// The four switches become the sets given the list: the first two by default.
+    #[test]
+    fn the_switches_become_the_sets() {
+        let settings: GithubSettings = toml::from_str("enabled = true").unwrap();
+        assert_eq!(sets(&settings), vec!["assigned", "reviews"]);
+        let all: GithubSettings = toml::from_str("enabled = true\ncreated = true\nmentioned = true\nreviews = false").unwrap();
+        assert_eq!(sets(&all), vec!["assigned", "authored", "mentioned"]);
+    }
+
+    /// The connector's old tasks get work, once; a task that says its area, or another task, nothing.
+    #[test]
+    fn the_old_tasks_get_work_once() {
+        let now = jiff::Timestamp::from_second(1_795_000_000).unwrap().to_zoned(jiff::tz::TimeZone::UTC);
+        let task = |uid: &str, more: &str| format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nBEGIN:VTODO\r\nUID:{uid}\r\nSUMMARY:Issue 12\r\n{more}END:VTODO\r\nEND:VCALENDAR\r\n");
+        let old = task("github:octo--org/project#12", "");
+        let worked = with_work(&old, &now).unwrap();
+        assert_eq!(crate::tasks::task_of_text(&worked, &jiff::tz::TimeZone::UTC).unwrap().area, "work");
+        assert_eq!(with_work(&worked, &now), None, "once");
+        assert_eq!(with_work(&task("github:octo--org/project#13", "X-SIOUL-AREA:LEISURE\r\n"), &now), None, "an area of its own stays");
+        assert_eq!(with_work(&task("mine-1", ""), &now), None);
     }
 }
