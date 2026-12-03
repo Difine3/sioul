@@ -96,7 +96,7 @@ The screen is a process of its own (`sioul-app --store-gate`), which the window 
 
 ## Ways back {#ways-back}
 
-The root key lives in the keyring alone until the person keeps a way back. Each way is an option the person chooses (the rule of 24 November: no lock beyond the system's, each protection explained), offered once at the first sealing and always on the card "What Sioul keeps here" (Settings ▸ Your folder and sharing), with what it protects against; none is made without being asked. Each is the root key sealed under another secret, kept in clear in `store.toml` (both copies, `[[ways]]`: an older Sioul passes over them), and each is checked against the store before it is kept and when it is used (`sealed::key_opens`):
+The root key lives in the keyring alone until the person keeps a way back. Each way is an option the person chooses (the rule of 24 November: no lock beyond the system's, each protection explained), offered once at the first sealing and always on the card "What Sioul keeps here" (Settings ▸ Sharing), with what it protects against; none is made without being asked. Each is the root key sealed under another secret, kept in clear in `store.toml` (both copies, `[[ways]]`: an older Sioul passes over them), and each is checked against the store before it is kept and when it is used (`sealed::key_opens`):
 
 | Way | Sealed how | Protects against | Cannot |
 |---|---|---|---|

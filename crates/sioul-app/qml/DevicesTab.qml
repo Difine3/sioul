@@ -106,7 +106,7 @@ ColumnLayout {
 
     // This device's kind changed: saved as any setting (ParametersPage.qml).
     signal save(string key, var value, var shown)
-    // Your folder and sharing asked for: where this device's parts are switched.
+    // Sharing asked for: where this device's parts are switched.
     signal sharingAsked
     // A part a door opened, laid out: to be brought into view (ParametersPage.qml scrolls to it).
     signal shown(var item)
@@ -722,7 +722,7 @@ ColumnLayout {
                                 // Its sharing: when it last opened (while in use; else it is said in sight),
                                 // when it last shared, its Sioul (an older one said calmly, in its own
                                 // sentence), what it shares (read only; this device's own are switched in
-                                // Your folder and sharing).
+                                // Sharing).
                                 GridLayout {
                                     Layout.fillWidth: true
                                     columns: tab.wide ? 4 : 1

@@ -5566,7 +5566,7 @@ SioulWindow {
                 const script = "const a = document.getElementById('a'); a.href = URL.createObjectURL(new Blob([new Uint8Array(" + size + ")], { type: " + JSON.stringify(type) + " })); a.click();"
                 view.loadHtml("<!doctype html><meta charset=utf-8><body><a id=a download=" + JSON.stringify(name) + ">file</a><script>" + script + "</script></body>", view.url)
             }
-            // Settings ▸ Your folder and sharing before sharing, pictures only
+            // Settings ▸ Sharing before sharing, pictures only
             // (SIOUL_GRAB_STEPS=share-panel, a phone's with SIOUL_GRAB_PHONE): how
             // a device reaches the folder, then the form for a Nextcloud Sioul
             // keeps in step itself (showing it asks nothing of the server).
@@ -5592,7 +5592,7 @@ SioulWindow {
             // Joining your other devices through your Nextcloud's own sign-in
             // (SIOUL_GRAB_STEPS=join, docs/database.md), on a demo profile, which
             // reaches no server: the Porch's card on a device that does not share
-            // yet; Settings ▸ Your folder and sharing, its sign-in offered; then the
+            // yet; Settings ▸ Sharing, its sign-in offered; then the
             // panel's steps stood in for (`JoinPanel.stand`, as join.rs says them):
             // signing in in the browser, the folder found, joined. Then a sharing
             // device's sights, the panel shown as sharing: "Add a device" on a
@@ -6004,7 +6004,7 @@ SioulWindow {
                 () => window.close()
             ]
             // The projects' file under its first name (make-demo.py --old-projects,
-            // docs/notes-folder.md): Settings ▸ Your folder and sharing offers to
+            // docs/notes-folder.md): Settings ▸ Sharing offers to
             // rename it; renamed there, the first project's page and its form read as before.
             readonly property var projectsFileSteps: [
                 () => window.showParameters("case_store"),

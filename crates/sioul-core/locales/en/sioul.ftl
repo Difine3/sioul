@@ -11975,7 +11975,7 @@ store-left-plain = { $count ->
    *[other] { $count } files could not be sealed and stay in clear where they are, read as before: the next start tries again.
 }
 store-not-sealed = What Sioul keeps on this computer stays in clear for now: your system's keyring did not keep the key that seals it ({ $why }). Nothing is lost, and Sioul tries again at each start. If this lasts, check that your keyring (KWallet, GNOME Keyring) is open and up to date.
-store-lists-clear = Sioul's own lists (projects, budgets, health, money) are still in your notes folder, in clear there, as before: they are sealed once they move to Sioul's own folder (Settings ▸ Your folder and sharing ▸ Where Sioul keeps its lists).
+store-lists-clear = Sioul's own lists (projects, budgets, health, money) are still in your notes folder, in clear there, as before: they are sealed once they move to Sioul's own folder (Settings ▸ Sharing ▸ Where Sioul keeps its lists).
 # Clients and their files (docs/clients.md): the words of what the core keeps and says.
 clients-file-invite = Keep notes and records about this client…
 clients-folder-no-longer = No longer in your template

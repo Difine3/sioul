@@ -8,7 +8,7 @@
 // there is proposed, or a place is typed; the passphrase typed once joins it
 // (twice for a new sharing, offered only once every place was looked at and
 // none found); a look that could not go through says so, with "Look again";
-// then what came is said, and what still needs a sign-in here. In Settings ▸ Your folder and sharing (SharePanel.qml), which
+// then what came is said, and what still needs a sign-in here. In Settings ▸ Sharing (SharePanel.qml), which
 // the Porch's card opens on a device that does not share yet.
 
 pragma ComponentBehavior: Bound

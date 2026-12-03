@@ -897,7 +897,7 @@ Item {
                 // your other devices by themselves (docs/database.md, "Removed
                 // notes"): said once, calmly. Nothing has to be pressed: once
                 // shown a few seconds, it is not said again when the Porch is
-                // left; Settings ▸ Your folder and sharing says it as long as it lasts.
+                // left; Settings ▸ Sharing says it as long as it lasts.
                 Repeater {
                     model: page.withheld
 
