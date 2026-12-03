@@ -648,12 +648,20 @@ fn put(path: &Path, text: Option<&str>) -> Result<(), String> {
 pub fn apply(dir: &Path, kind: &str, names: Vec<String>, changes: Vec<Change>, now: i64) -> Result<Done, String> {
     let fail = |e: std::io::Error| format!("{}: {e}", dir.display());
     crate::files::create_dir_all(dir).map_err(fail)?;
-    let id = std::iter::once(format!("{now}-{kind}")).chain((2..1000).map(|n| format!("{now}-{kind}-{n}"))).find(|id| !dir.join(format!("{id}.json")).present()).ok_or_else(|| format!("{}: full", dir.display()))?;
-    let done = Done { id: id.clone(), at: now, kind: kind.to_string(), names, changes };
-    let record = dir.join(format!("{id}.json"));
-    let temporary = dir.join(format!("{id}.json.new"));
-    crate::files::write(&temporary, serde_json::to_string(&done).map_err(|e| e.to_string())?).map_err(fail)?;
-    crate::files::rename(&temporary, &record).map_err(fail)?;
+    // An id free in this second, and its record written, one call at a time in this
+    // process: two changes in one second (two windows' actions, two tests) found the
+    // same id free and wrote one record over the other (seen 26 November 2026).
+    let (done, record) = {
+        static CLAIM: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        let _claim = CLAIM.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let id = std::iter::once(format!("{now}-{kind}")).chain((2..1000).map(|n| format!("{now}-{kind}-{n}"))).find(|id| !dir.join(format!("{id}.json")).present()).ok_or_else(|| format!("{}: full", dir.display()))?;
+        let done = Done { id: id.clone(), at: now, kind: kind.to_string(), names, changes };
+        let record = dir.join(format!("{id}.json"));
+        let temporary = dir.join(format!("{id}.json.new"));
+        crate::files::write(&temporary, serde_json::to_string(&done).map_err(|e| e.to_string())?).map_err(fail)?;
+        crate::files::rename(&temporary, &record).map_err(fail)?;
+        (done, record)
+    };
     for (n, change) in done.changes.iter().enumerate() {
         if let Err(e) = put(&change.path, change.after.as_deref()) {
             for earlier in done.changes[..n].iter().rev() {
@@ -974,6 +982,25 @@ mod tests {
         let lines = without_rev(&merge(&lead, other, None));
         assert!(lines.contains(&"EMAIL;TYPE=pref:lou@example.org".to_string()) && lines.contains(&"PHOTO;ENCODING=b;TYPE=PNG:iVBORw0K".to_string()), "{lines:#?}");
         assert!(!lines.iter().any(|l| l.starts_with("GENDER")), "{lines:#?}");
+    }
+
+    #[test]
+    fn changes_made_in_one_second_each_keep_their_own_record() {
+        // Eight threads in one second, one kind: eight records, eight ids (TODO §4, 26 November 2026).
+        let base = std::env::temp_dir().join(format!("sioul-undo-ids-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let dir = base.join("undo");
+        let ids: Vec<String> = std::thread::scope(|scope| {
+            let made: Vec<_> = (0..8).map(|n| {
+                let dir = dir.clone();
+                scope.spawn(move || apply(&dir, "merge", vec![format!("card {n}")], Vec::new(), 1_800_000_000).unwrap().id)
+            }).collect();
+            made.into_iter().map(|h| h.join().unwrap()).collect()
+        });
+        let distinct: std::collections::BTreeSet<&String> = ids.iter().collect();
+        assert_eq!(distinct.len(), 8, "{ids:?}");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().filter(|e| e.as_ref().unwrap().path().extension().is_some_and(|x| x == "json")).count(), 8);
+        let _ = std::fs::remove_dir_all(&base);
     }
 
     #[test]
