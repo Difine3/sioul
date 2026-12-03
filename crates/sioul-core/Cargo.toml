@@ -17,6 +17,8 @@ toml.workspace = true
 toml_edit.workspace = true
 roxmltree.workspace = true
 ammonia.workspace = true
+# A captured page's DOM (bookmarks/dom.rs): the parser ammonia already brings.
+html5ever = "0.40"
 pulldown-cmark.workspace = true
 mail-builder.workspace = true
 calcard.workspace = true

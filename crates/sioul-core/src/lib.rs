@@ -221,6 +221,7 @@ pub mod capabilities;
 pub mod chain;
 pub mod clients;
 pub mod capacity;
+pub mod bookmarks;
 pub mod capture;
 pub mod changes;
 pub mod checklist;

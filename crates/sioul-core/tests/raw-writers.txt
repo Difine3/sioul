@@ -812,7 +812,6 @@ sioul-learn/src/lib.rs	unlocked	1	crate::files::OpenOptions::new()
 # sioul-learn/src/supervised.rs: the spam filter's training files: no item.
 sioul-learn/src/supervised.rs	drop	1	crate::files::remove_file(&self.0)
 sioul-learn/src/supervised.rs	write_learning	1	crate::files::File::create(path)
-sioul-learn/src/supervised.rs	train	1	crate::files::rename(&fresh, dirs.language())
 sioul-learn/src/supervised.rs	train	1	crate::corpus::write_whole(&dirs.trained(), text.as_bytes())
 
 # sioul-learn/src/topics.rs: the file the topics' classifier learns from, in the cache, removed whatever happens: no item.
@@ -822,7 +821,6 @@ sioul-learn/src/topics.rs	learn	1	crate::files::File::create(&path)
 # sioul-learn/src/train.rs: the spam filter's training files: no item.
 sioul-learn/src/train.rs	drop	1	crate::files::remove_file(&self.0)
 sioul-learn/src/train.rs	train_with	1	crate::files::File::create(&token_path)
-sioul-learn/src/train.rs	train_with	1	crate::files::rename(&fresh, dirs.language())
 sioul-learn/src/train.rs	train_with	1	corpus::write_whole(&dirs.trained(), text.as_bytes())
 
 
@@ -1224,3 +1222,19 @@ sioul-sync/src/plain.rs	both	2	crate::files::remove_file(&aside)
 sioul-sync/src/plain.rs	conflict	1	crate::files::rename(&from, &to)
 sioul-sync/src/plain.rs	conflict	2	crate::files::remove_file(aside)
 sioul-sync/src/plain.rs	remove_here	1	crate::files::rename(&path, &to)
+
+# sioul-app/src/bookmarks.rs: a page the web view saved into Sioul's held folder (cache, Chromium's file), removed once read into the store: no item.
+sioul-app/src/bookmarks.rs	page_saved	1	crate::files::remove_file(held)
+
+# sioul-cli/src/spam/jobs.rs: a spam job's log, written through the store's door (state): no item.
+sioul-cli/src/spam/jobs.rs	log	1	crate::files::write_whole(&path, &file(id, "log.new"), text)
+
+# sioul-core/src/bookmarks/mod.rs: the bookmarks written in clear into a folder the person chose, on demand (the export): no item.
+sioul-core/src/bookmarks/mod.rs	export	1	crate::files::write(own.join("bookmark.toml"), text)
+sioul-core/src/bookmarks/mod.rs	export	1	crate::files::write(free_place(&own, &file_name(name)), bytes.bytes)
+sioul-core/src/bookmarks/mod.rs	export	1	crate::files::write(free_place(&own, "text.md"), text)
+sioul-core/src/bookmarks/mod.rs	export	1	crate::files::write(place.join(door::name_of(&path)), opened.bytes)
+
+# sioul-learn/src/lib.rs: fastText's model, written in the cache's learning folder, then through the store's door (data/spam): no item.
+sioul-learn/src/lib.rs	save_language	1	crate::files::remove_file(&plain)
+sioul-learn/src/lib.rs	save_language	1	crate::files::write_whole(&target, &target.with_extension("bin.new"), saved?)

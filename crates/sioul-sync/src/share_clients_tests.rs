@@ -257,3 +257,20 @@ fn an_older_device_holds_the_part_shut_and_a_device_in_clear_never_takes_it() {
     assert!(!phone.path("data/clients").exists() && says_any(&base.join("phone"), &["Studio Exemple", "latex"]).is_none(), "nothing of a client on the device in clear");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// Bookmarks are not shared yet (docs/bookmarks.md): no part of the
+/// sharing, every part on, carries `data/bookmarks/` by accident, neither a
+/// store under it nor a folder store above it; a store's own files
+/// (`data/sealed`) are never a store of the sharing either.
+#[test]
+fn no_part_carries_bookmarks_yet() {
+    let base = std::env::temp_dir().join(format!("sioul-share-bookmarks-{}", std::process::id()));
+    let roots = Roots { config: base.join("config"), data: base.join("data"), state: base.join("state") };
+    let bookmarks = roots.data.join("bookmarks");
+    let config = sioul_core::config::Config::default();
+    for store in stores_of(&config, &roots, &|_| true) {
+        assert!(!store.path.starts_with(&bookmarks), "{} carries {}", store.name, store.path.display());
+        assert!(!(store.folder && bookmarks.starts_with(&store.path)), "{} carries the folder above bookmarks", store.name);
+        assert!(!store.name.contains("bookmark"), "{}", store.name);
+    }
+}

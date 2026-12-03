@@ -69,6 +69,8 @@ pub enum Kind {
     Site,
     /// A call of one of your phones (`calls::Object`): who, when, how long, which way.
     Call,
+    /// A bookmark (`bookmarks`): a web address or a file kept as knowledge about the world.
+    Bookmark,
     Web,
     File,
     Other,
@@ -98,6 +100,7 @@ pub fn kind_of(uri: &str) -> Kind {
             "movement" => Kind::Movement,
             "call" => Kind::Call,
             "client" => Kind::Client,
+            "bookmark" => Kind::Bookmark,
             // A message without a Message-ID: `sioul:mail/<account>/<digest>`.
             "mail" => Kind::Mail,
             _ => Kind::Other,
@@ -999,6 +1002,16 @@ impl World<'_> {
             Kind::Client => {
                 out.key = uri.clone();
                 out.found = self.ties.is_some_and(|t| t.index.named(&uri).is_some());
+            }
+            // A bookmark, by its title as the store keeps it; not found while the store is not open.
+            Kind::Bookmark => {
+                out.key = uri.clone();
+                out.title = id.clone();
+                if let Some(mark) = crate::bookmarks::id_of(&uri).and_then(|id| crate::bookmarks::opened().ok().and_then(|door| crate::bookmarks::get(door.as_ref(), &id).ok())) {
+                    out.title = mark.title;
+                    out.detail = mark.address.or(mark.file).unwrap_or_default();
+                    out.found = true;
+                }
             }
             Kind::Web | Kind::File | Kind::Other => {
                 let file = uri.get(..5).is_some_and(|s| s.eq_ignore_ascii_case("file:"));

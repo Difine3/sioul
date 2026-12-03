@@ -4666,6 +4666,7 @@ dependencies = [
  "fluent-syntax",
  "hkdf",
  "hmac",
+ "html5ever",
  "icu_normalizer",
  "jiff",
  "krilla",

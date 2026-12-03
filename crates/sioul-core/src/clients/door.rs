@@ -318,20 +318,29 @@ impl Door for Memory {
 /// errors keep no content: a path in them is made of ids alone.
 pub struct Sealed {
     store: std::sync::Arc<crate::sealed::Store>,
+    /// Written twice always, whatever the clients' part does: for files no
+    /// part carries to another device (the bookmarks, `bookmarks::opened`).
+    here_only: bool,
 }
 
 impl Sealed {
     pub fn new(store: std::sync::Arc<crate::sealed::Store>) -> Sealed {
-        Sealed { store }
+        Sealed { store, here_only: false }
     }
 
-    fn how(expect: Expect) -> crate::sealed::How {
+    /// The same door for files that exist on this device alone (nothing
+    /// carries them elsewhere): each written twice in the store.
+    pub fn here_only(store: std::sync::Arc<crate::sealed::Store>) -> Sealed {
+        Sealed { store, here_only: true }
+    }
+
+    fn how(&self, expect: Expect) -> crate::sealed::How {
         let expect = match expect {
             Expect::Any => crate::sealed::Expect::Any,
             Expect::Absent => crate::sealed::Expect::Absent,
             Expect::Generation(g) => crate::sealed::Expect::Generation(g),
         };
-        crate::sealed::How { only_here: !travels(), expect, ..crate::sealed::How::default() }
+        crate::sealed::How { only_here: self.here_only || !travels(), expect, ..crate::sealed::How::default() }
     }
 }
 
@@ -365,12 +374,12 @@ impl Door for Sealed {
 
     fn write(&self, path: &str, bytes: &[u8], expect: Expect) -> Result<u64, Error> {
         let at = logical(path)?;
-        self.store.write(&at, bytes, Sealed::how(expect)).map(|w| w.generation).map_err(|e| of_store(path, e))
+        self.store.write(&at, bytes, self.how(expect)).map(|w| w.generation).map_err(|e| of_store(path, e))
     }
 
     fn write_unversioned(&self, path: &str, bytes: &[u8], expect: Expect) -> Result<u64, Error> {
         let at = logical(path)?;
-        let how = crate::sealed::How { unversioned: true, ..Sealed::how(expect) };
+        let how = crate::sealed::How { unversioned: true, ..self.how(expect) };
         self.store.write(&at, bytes, how).map(|w| w.generation).map_err(|e| of_store(path, e))
     }
 
