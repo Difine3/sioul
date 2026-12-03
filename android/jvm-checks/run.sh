@@ -69,7 +69,8 @@
 #   sources, as android.jar's NotificationChannel cannot be made here).
 # - AlarmCardCheck: the system's next-alarm card opens the phone's alarms
 #   (AlarmClock.ACTION_SHOW_ALARMS), Sioul only when no app shows them, and
-#   the manifest lets Sioul see the clock apps (read from the sources).
+#   the manifest lets Sioul see the clock apps; a waking that comes while
+#   something rings rings its own ten minutes (read from the sources).
 # - StepsCheck: the background service's steps asked for later
 #   (StepService.Later.of: a folder's never in place of a message's), the
 #   files that bring a step (StepService.othersFile), whether the texts'

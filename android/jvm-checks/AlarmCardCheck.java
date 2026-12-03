@@ -62,6 +62,15 @@ public final class AlarmCardCheck
         String manifest = new String(Files.readAllBytes(root.resolve(Paths.get("android", "package", "AndroidManifest.xml"))), StandardCharsets.UTF_8);
         String queries = manifest.contains("<queries>") ? manifest.substring(manifest.indexOf("<queries>"), manifest.indexOf("</queries>")) : "";
         expect("the manifest lets Sioul see the clock apps", queries.contains("<action android:name=\"android.intent.action.SHOW_ALARMS\" />"));
+        // A waking that comes while something rings rings its own ten minutes
+        // (WakeRinger.RING_FOR_MS), never what is left of the ring before it:
+        // the service and the bare ring both arm them again (review of the
+        // batch of 3 December 2026, S3).
+        String ringer = code(new String(Files.readAllBytes(sources.resolve("WakeRinger.java")), StandardCharsets.UTF_8));
+        expect("the service arms a waking's ten minutes again when it comes while something rings",
+               ringer.matches("(?s).*else if \\(!trial\\) \\{\\s*handler\\.removeCallbacks\\(enough\\);\\s*handler\\.postDelayed\\(enough, RING_FOR_MS\\);.*"));
+        expect("the bare ring arms a waking's ten minutes again when it comes while it rings",
+               ringer.matches("(?s).*if \\(bare != null\\) \\{\\s*if \\(!trial\\) \\{\\s*BARE\\.removeCallbacks\\(BARE_ENOUGH\\);\\s*BARE\\.postDelayed\\(BARE_ENOUGH, RING_FOR_MS\\);.*"));
         System.out.println("AlarmCardCheck: " + (checked - failed) + " of " + checked + " held");
         if (failed > 0)
             System.exit(1);

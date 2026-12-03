@@ -166,7 +166,8 @@ public final class WakeRinger extends Service
     public int onStartCommand(Intent intent, int flags, int id)
     {
         long at = intent == null ? System.currentTimeMillis() : intent.getLongExtra(WakeAlarms.AT, System.currentTimeMillis());
-        begin(intent != null && intent.getBooleanExtra(WakeAlarms.TRIAL, false), intent != null && intent.getBooleanExtra(WakeAlarms.LAST, false), running == this);
+        boolean trial = intent != null && intent.getBooleanExtra(WakeAlarms.TRIAL, false);
+        begin(trial, intent != null && intent.getBooleanExtra(WakeAlarms.LAST, false), running == this);
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
                 startForeground(NOTE, note(this, at), ServiceInfo.FOREGROUND_SERVICE_TYPE_SYSTEM_EXEMPTED);
@@ -186,6 +187,11 @@ public final class WakeRinger extends Service
         if (running != this) {
             running = this;
             play();
+        } else if (!trial) {
+            // A waking over what rings: its own ten minutes, from now, never what
+            // is left of the ring before it (RING_FOR_MS).
+            handler.removeCallbacks(enough);
+            handler.postDelayed(enough, RING_FOR_MS);
         }
         // The player keeps the phone awake while it plays; beeps need the hold kept until the end.
         if (player != null)
@@ -443,8 +449,14 @@ public final class WakeRinger extends Service
     {
         begin(trial, lastTry, bare != null);
         context.getSystemService(NotificationManager.class).notify(NOTE, note(context, at));
-        if (bare != null)
+        if (bare != null) {
+            // A waking over what rings: its own ten minutes, from now.
+            if (!trial) {
+                BARE.removeCallbacks(BARE_ENOUGH);
+                BARE.postDelayed(BARE_ENOUGH, RING_FOR_MS);
+            }
             return;
+        }
         bare = RingtoneManager.getRingtone(context, Settings.System.DEFAULT_ALARM_ALERT_URI);
         if (bare == null)
             bare = RingtoneManager.getRingtone(context, Settings.System.DEFAULT_NOTIFICATION_URI);
