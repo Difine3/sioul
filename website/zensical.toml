@@ -33,6 +33,7 @@ nav = [
       { "Parents" = "guide/for-parents.md" },
       { "Consultants and freelancers" = "guide/clients.md" },
       { "Developers" = "guide/for-developers.md" },
+      { "Co-working" = "guide/for-coworking.md" },
     ] },
     { "The window" = [
       { "The Porch" = "guide/porch.md" },
