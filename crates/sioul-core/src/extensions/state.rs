@@ -26,8 +26,27 @@ pub struct State {
     /// When the manifest was last read (seconds since 1970).
     #[serde(default)]
     pub checked: i64,
-    #[serde(default, rename = "extension")]
+    /// Each read apart (`readable_entries`): one this Sioul cannot read is
+    /// passed over alone, never the whole record.
+    #[serde(default, rename = "extension", deserialize_with = "readable_entries")]
     pub extensions: Vec<Installed>,
+}
+
+/// The record's extensions, each entry read apart: one this Sioul cannot read
+/// (a credential kind or a field a newer Sioul wrote, before this one was
+/// installed again on the same device) is passed over alone, so that the
+/// others, the serial and the manifest accepted stay. Read whole, one such
+/// entry made the record read as empty, and its next change wrote it so:
+/// every extension of the device no longer enabled.
+fn readable_entries<'de, D: serde::Deserializer<'de>>(entries: D) -> Result<Vec<Installed>, D::Error> {
+    let raw = Vec::<toml::Value>::deserialize(entries)?;
+    Ok(raw.into_iter().filter_map(|entry| entry.try_into().ok()).collect())
+}
+
+/// A waiting offer, when this Sioul can read it; none otherwise, the entry kept (`readable_entries`).
+fn readable_offer<'de, D: serde::Deserializer<'de>>(offer: D) -> Result<Option<Offer>, D::Error> {
+    let raw = Option::<toml::Value>::deserialize(offer)?;
+    Ok(raw.and_then(|offer| offer.try_into().ok()))
 }
 
 /// An agenda an extension brought, as last seen here: every agenda it ever
@@ -129,7 +148,7 @@ pub struct Installed {
     #[serde(default)]
     pub enabled: bool,
     /// A newer version that asks for more, waiting for the person's yes.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none", deserialize_with = "readable_offer")]
     pub waiting: Option<Offer>,
     /// Whether a sign-in is kept in this device's keyring.
     #[serde(default)]
@@ -562,6 +581,35 @@ mod tests {
         std::fs::write(&path, toml::to_string(&state).unwrap()).unwrap();
         let read = load(&path);
         assert_eq!(read.extensions.iter().map(|i| i.offer.id.as_str()).collect::<Vec<_>>(), vec!["timetable"]);
+        let _ = std::fs::remove_file(&path);
+    }
+
+    /// An entry this Sioul cannot read (a newer Sioul's credential kind, left
+    /// on the device when an older build was installed again) is passed over
+    /// alone: the other extensions, the serial and the manifest accepted stay,
+    /// and so does an entry whose waiting offer alone does not read.
+    #[test]
+    fn an_entry_of_a_newer_sioul_leaves_the_others_in_the_record() {
+        let path = std::env::temp_dir().join(format!("sioul-extensions-newer-{}.toml", std::process::id()));
+        let offer = crate::extensions::manifest::parse(crate::extensions::manifest::SAMPLE).unwrap().offers.remove(0);
+        let newer = crate::extensions::manifest::Offer { id: "newer".into(), ..offer.clone() };
+        let mut waits = Installed::new(crate::extensions::manifest::Offer { id: "waits".into(), ..offer.clone() });
+        waits.waiting = Some(crate::extensions::manifest::Offer { id: "waits".into(), ..offer.clone() });
+        let mut state = State { extensions: vec![Installed::new(offer.clone()), Installed::new(newer), waits], ..State::default() };
+        state.accept(super::super::LOWEST_SERIAL + 3, "a").unwrap();
+        let text = toml::to_string(&state).unwrap();
+        // The second entry's offer, and the third's waiting offer, as a newer Sioul writes them: a kind this one lacks.
+        let mut parts: Vec<String> = text.split("[[extension]]").map(str::to_string).collect();
+        assert_eq!(parts.len(), 4, "{text}");
+        parts[2] = parts[2].replacen("[extension.offer]", "[extension.offer]\ncredentials = [\"a-kind-of-a-newer-sioul\"]", 1);
+        parts[3] = parts[3].replacen("[extension.waiting]", "[extension.waiting]\ncredentials = [\"a-kind-of-a-newer-sioul\"]", 1);
+        let text = parts.join("[[extension]]");
+        assert!(toml::from_str::<toml::Value>(&text).is_ok() && text.matches("a-kind-of-a-newer-sioul").count() == 2, "{text}");
+        std::fs::write(&path, &text).unwrap();
+        let read = load(&path);
+        assert_eq!(read.extensions.iter().map(|i| i.offer.id.as_str()).collect::<Vec<_>>(), vec!["timetable", "waits"]);
+        assert_eq!(read.serial, super::super::LOWEST_SERIAL + 3);
+        assert!(read.get("waits").unwrap().waiting.is_none(), "the waiting offer alone passed over");
         let _ = std::fs::remove_file(&path);
     }
 
