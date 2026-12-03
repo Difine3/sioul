@@ -46,6 +46,9 @@ Where you work, check the law.
 
 ## Choosing a Nextcloud host {#choosing-a-nextcloud-host}
 
+!!! warning "A pointer, not a guarantee"
+    What this section says of hosts and of the law is a pointer, as read on the dates given in the sources. Sioul guarantees nothing about any host, its certificate or its contract, and offers and rules change. What holds is what the law, the Agency's list and your contract say on the day you sign: checking them is yours.
+
 Two kinds of offer fit, both at a host certified for what it does for you:
 
 - **A Nextcloud the host runs for you.** It installs Nextcloud, updates it and backs it up; you only sign in. Its certificate must cover running the system and its backups, not only the data centre, and name the service you take. The simplest choice for one practitioner.

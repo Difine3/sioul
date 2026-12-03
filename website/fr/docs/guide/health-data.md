@@ -46,6 +46,9 @@ Là où vous exercez, vérifiez la loi.
 
 ## Choisir un hébergeur Nextcloud {#choosing-a-nextcloud-host}
 
+!!! warning "Une piste, pas une garantie"
+    Ce que cette section dit des hébergeurs et de la loi est une piste, telle que lue aux dates données dans les sources. Sioul ne garantit rien d’un hébergeur, de son certificat ni de son contrat, et les offres comme les règles changent. Ce qui vaut, c’est ce que disent la loi, la liste de l’Agence et votre contrat le jour où vous signez : les vérifier vous revient.
+
 Deux sortes d’offres conviennent, toutes deux chez un hébergeur certifié pour ce qu’il fait pour vous :
 
 - **Un Nextcloud que l’hébergeur fait tourner pour vous.** Il installe Nextcloud, le met à jour et le sauvegarde ; vous ne faites que vous connecter. Son certificat doit couvrir l’exploitation du système et ses sauvegardes, pas seulement le centre de données, et nommer le service que vous prenez. Le choix le plus simple pour un praticien seul.
