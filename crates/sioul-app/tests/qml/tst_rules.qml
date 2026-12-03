@@ -89,13 +89,18 @@ Item {
                   sentence: "When a message arrives from anyone at impots.example: tie it to the project Taxes 2025.", problem: "", unknown: false, rule: { id: "r4", on: true, when: { type: "message", event: "arrives", if: [{ field: "sender-domain", test: "is", value: ["impots.example"] }] }, then: { type: "none", action: "tell", with: {} } }, lately: [] },
                 { id: "read:route:1", kind: "kept", on: true, switchable: false, when: "When a message arrives", whenKey: "message/arrives", whenOrder: 0, conditions: "from anyone at shop.example", then: "tie it to the project Shop", thenKey: "message/tie-to-project", thenName: "tie it to a project", mark: "kept", markText: "Kept with the project Shop, among its routes; changed on its page.",
                   sentence: "When a message arrives from anyone at shop.example: tie it to the project Shop.", problem: "", unknown: false, rule: {}, open: { kind: "project", uri: "sioul:project/shop", key: "shop" }, openText: "Open the project", lately: [] },
+                { id: "r5", kind: "own", preset: "payment-refused-task", on: true, switchable: true, when: "When a message arrives", whenKey: "message/arrives", whenOrder: 0, conditions: "saying a payment was refused", then: "make a task from the model “Pay a bill”", thenKey: "task/make", thenName: "make a task from a model", mark: "changed", markText: "Made from a preset, changed since.",
+                  sentence: "When a message says a payment was refused: make a task from the model “Pay a bill”, due in 5 days.", problem: "", unknown: false, lately: [],
+                  rule: { id: "r5", on: true, preset: "payment-refused-task", when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "task", action: "make", with: { model: "pay", days: 5 } } },
+                  presetRule: { id: "preset:payment-refused-task", on: true, preset: "payment-refused-task", when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "task", action: "make", with: { model: "pay", days: 1 } } } },
                 { id: "preset:missed-call-task", kind: "preset", preset: "missed-call-task", on: true, switchable: true, when: "When a call is missed", whenKey: "call/is-missed", whenOrder: 5000, conditions: "from someone in your address books", then: "make a task to call them back", thenKey: "task/call-back", thenName: "make a task to call them back", mark: "", markText: "",
                   sentence: "When a call from someone in your address books is missed, a task to call them back is made.", problem: "", unknown: false, lately: [],
                   rule: { id: "preset:missed-call-task", on: true, preset: "missed-call-task", when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "none", action: "tell", with: {} } },
                   choices: [{ id: "in", text: "Their calls you missed", on: true }, { id: "out", text: "Your calls that did not reach them", on: false }], threshold: { kind: "settings:porch.voicemail_seconds", uri: "", key: "" } },
-                { id: "preset:payment-refused-task", kind: "preset", preset: "payment-refused-task", on: true, switchable: true, when: "When a message arrives", whenKey: "message/arrives", whenOrder: 0, conditions: "saying a payment was refused", then: "make a task from a model", thenKey: "task/make", thenName: "make a task from a model", mark: "", markText: "",
+                { id: "preset:payment-refused-task", kind: "preset", preset: "payment-refused-task", on: true, switchable: true, when: "When a message arrives", whenKey: "message/arrives", whenOrder: 0, conditions: "saying a payment was refused", then: "make a task from a model", thenKey: "task/make", thenName: "make a task from a model", mark: "star", markText: "As its preset has it.",
                   sentence: "When a message says a payment was refused, a task to pay again is made.", problem: "", unknown: false, lately: [],
-                  rule: { id: "preset:payment-refused-task", on: true, preset: "payment-refused-task", when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "task", action: "make", with: { model: "pay", days: 1 } } } }],
+                  rule: { id: "preset:payment-refused-task", on: true, preset: "payment-refused-task", when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "task", action: "make", with: { model: "pay", days: 1 } } },
+                  presetRule: { id: "preset:payment-refused-task", on: true, preset: "payment-refused-task", when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "task", action: "make", with: { model: "pay", days: 1 } } } }],
         })
         function rulesView() {
             return JSON.stringify(mock.view)
@@ -246,8 +251,8 @@ Item {
         // One row per rule, five columns; sorted by what happens first, then by its words; a
         // click on a head sorts by it, again the other way round.
         function test_one_row_per_rule_sorted_by_its_columns() {
-            compare(tab.shown.length, 7)
-            compare(tab.shown.map(r => r.id).join(","), "r2,r1,r4,read:route:1,preset:payment-refused-task,r3,preset:missed-call-task", "by what happens, then the conditions, then what it does")
+            compare(tab.shown.length, 8)
+            compare(tab.shown.map(r => r.id).join(","), "r2,r1,r4,read:route:1,preset:payment-refused-task,r5,r3,preset:missed-call-task", "by what happens, then the conditions, then what it does")
             verify(!find(tab, "rulesHead").visible && find(tab, "rulesSortNarrow").visible, "a phone: the sort in a list")
             const row = tab.line("r1")
             verify(row !== null)
@@ -274,7 +279,7 @@ Item {
             compare(tab.shown.map(r => r.id).join(","), "r3,preset:missed-call-task")
             tab.whenFilter = ""
             tab.thenFilter = "task/make"
-            compare(tab.shown.map(r => r.id).join(","), "r2,preset:payment-refused-task")
+            compare(tab.shown.map(r => r.id).join(","), "r2,preset:payment-refused-task,r5")
             tab.thenFilter = ""
             compare(tab.triggers.map(t => t.id).join(","), "message/arrives,call/is-missed", "each once, in the declarations' order")
             tab.query = "nothing like this"
@@ -294,7 +299,7 @@ Item {
             keyClick(Qt.Key_Down)
             compare(table.current, 1)
             keyClick(Qt.Key_End)
-            compare(table.current, 6)
+            compare(table.current, 7)
             keyClick(Qt.Key_Home)
             keyClick(Qt.Key_Space)
             compare(calls("setRuleOn").length, 1)
@@ -432,6 +437,41 @@ Item {
             const sent = calls("saveRule")
             compare(sent.length, 1)
             compare([sent[0].rule.id, sent[0].rule.then.with.days].join("|"), "preset:payment-refused-task|3")
+        }
+
+        // Her points of 2 December: ★ a rule as its preset has it, ☆ one changed since, whose card
+        // puts it back as the preset has it (its id and switch kept); a preset's "when" and action
+        // can be changed too; any rule can be duplicated, the copy opened new to change.
+        function test_marks_put_back_and_duplicate() {
+            compare(find(tab.line("preset:payment-refused-task"), "ruleMarkNarrow").text, "★")
+            compare(find(tab.line("r5"), "ruleMarkNarrow").text, "☆")
+            tab.openRow(tab.shown.find(r => r.id === "r5"))
+            let form = editor()
+            tryVerify(() => form.opened)
+            const back = find(form.footer, "rulePutBack")
+            verify(back.visible)
+            back.clicked()
+            let sent = calls("saveRule")
+            compare(sent.length, 1)
+            compare([sent[0].rule.id, sent[0].rule.then.with.days, sent[0].rule.on].join("|"), "r5|1|true", "the preset's details, its own id")
+            verify(!form.opened)
+            // As its preset has it: nothing to put back.
+            tab.openRow(tab.shown.find(r => r.id === "preset:payment-refused-task"))
+            tryVerify(() => form.opened)
+            verify(!find(form.footer, "rulePutBack").visible)
+            verify(find(form.contentItem, "ruleAction").enabled, "a preset's action is yours to change")
+            verify(find(form.contentItem, "ruleWhen").enabled)
+            form.close()
+            // Duplicate: the copy, new, in the same editor; saved without an id.
+            tab.openRow(tab.shown.find(r => r.id === "r1"))
+            tryVerify(() => form.opened)
+            find(form.footer, "ruleDuplicate").clicked()
+            tryVerify(() => form.opened && form.draft.id === "")
+            compare(form.draft.when.if[0].value[0], "impots.example", "the same rule")
+            compare(form.title, "rules-editor-new")
+            form.save()
+            sent = calls("saveRule")
+            compare([sent[1].rule.id, sent[1].rule.then.action].join("|"), "|tie-to-project")
         }
 
         // A call's "when" offers only what can follow it: the call's task and its closing, never a

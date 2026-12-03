@@ -64,6 +64,40 @@ SafeDialog {
     signal saved(string id)
     // Remove pressed at the foot: the table removes it (Undo in the status line), or asks first.
     signal removeAsked(var row)
+    // Duplicate pressed: the table opens the copy, new, in this editor.
+    signal duplicateAsked(var rule)
+
+    // "Put back as the preset has it": a preset's own details as shipped, or a rule made from
+    // a preset given the preset's "when" and "then" again (its id, its switch kept); saved with Undo.
+    function putBack() {
+        const preset = form.row ? form.row.presetRule : null
+        if (!preset)
+            return
+        let back = form.copy(preset)
+        if (form.row.kind !== "preset") {
+            back = form.copy(form.row.rule)
+            back.when = form.copy(preset.when)
+            back.then = form.copy(preset.then)
+        }
+        const answer = JSON.parse(form.sioul.saveRule(JSON.stringify(back), false) || "{}")
+        if (answer.error) {
+            form.refused = answer.error
+            return
+        }
+        form.close()
+        form.saved(answer.id || "")
+    }
+
+    // A copy of the rule as it stands in the card, new, to change before saving.
+    function duplicate() {
+        const copy = form.copy(form.draft)
+        copy.id = ""
+        copy.on = true
+        delete copy.since
+        delete copy.origin
+        form.close()
+        form.duplicateAsked(copy)
+    }
 
     // A rule to change (its JSON as the list gives it), or a draft to fill (a
     // message's example, `rulesFromMessage`); none for a new one.
@@ -384,7 +418,7 @@ SafeDialog {
             // ---------------------------------------------------- When
             Section {
                 objectName: "ruleWhen"
-                enabled: !form.presetMode && !form.viewOnly
+                enabled: !form.viewOnly
                 Layout.fillWidth: true
                 theme: form.theme
                 title: form.sioul.text("rules-when")
@@ -533,7 +567,7 @@ SafeDialog {
                     sioul: form.sioul
                     theme: form.theme
                     objectName: "ruleAction"
-                    enabled: !form.presetMode && !form.viewOnly
+                    enabled: !form.viewOnly
                     Layout.fillWidth: true
                     things: form.actionsHere.map(a => ({ id: a.type + "/" + a.action, name: a.name, available: a.available }))
                     chosen: form.draft && form.draft.then.action !== "" ? form.draft.then.type + "/" + form.draft.then.action : ""
@@ -869,6 +903,20 @@ SafeDialog {
         onAccepted: form.save()
         onRejected: form.close()
 
+        // Back as its preset has it: shown once it was changed (☆).
+        Button {
+            objectName: "rulePutBack"
+            visible: form.row !== null && form.row.mark === "changed" && !!form.row.presetRule && !form.viewOnly
+            text: form.sioul.text("rules-put-back")
+            onClicked: form.putBack()
+        }
+        // A copy to change: yours or a preset's.
+        Button {
+            objectName: "ruleDuplicate"
+            visible: form.row !== null && form.row.kind !== "kept" && form.row.unknown !== true && !form.viewOnly
+            text: form.sioul.text("rules-duplicate")
+            onClicked: form.duplicate()
+        }
         // A rule of yours: removed at once, Undo in the status line.
         Button {
             objectName: "ruleRemove"

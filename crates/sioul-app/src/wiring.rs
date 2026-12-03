@@ -150,7 +150,8 @@ struct Row {
     then_key: String,
     #[serde(rename = "thenName")]
     then_name: String,
-    /// Its mark: "twin" (another rule does it), "kept" (kept elsewhere), "" none; and the mark in words.
+    /// Its mark: "star" (as its preset has it), "changed" (made from a preset, changed since), "twin"
+    /// (another rule does it), "kept" (kept elsewhere), "" none; and the mark in words.
     mark: &'static str,
     #[serde(rename = "markText")]
     mark_text: String,
@@ -176,6 +177,27 @@ struct Row {
     /// A call's preset: the voicemail threshold, which the Porch's list of calls reads too, where it is set.
     #[serde(skip_serializing_if = "Option::is_none")]
     threshold: Option<Open>,
+    /// The preset it was made from, or is, as Sioul ships it: what "Put back as the preset has it" writes.
+    #[serde(rename = "presetRule", skip_serializing_if = "Option::is_none")]
+    preset_rule: Option<serde_json::Value>,
+}
+
+/// A preset's rule as Sioul ships it, by the preset's id.
+fn shipped(preset: &str) -> Option<Rule> {
+    declare::presets().into_iter().find(|p| p.id == preset).map(|p| p.rule)
+}
+
+/// A row made from a preset, or a preset's own: ★ while it does what the preset says, ☆ once
+/// changed (its "when", its action or its details), and the preset's rule for "Put back". A
+/// twin keeps its own mark, which matters more.
+fn mark_preset(row: &mut Row, rule: &Rule, preset: &Rule) {
+    row.preset_rule = Some(serde_json::to_value(preset).unwrap_or_default());
+    if !row.mark.is_empty() {
+        return;
+    }
+    let same = rule.when == preset.when && rule.then == preset.then;
+    row.mark = if same { "star" } else { "changed" };
+    row.mark_text = tr().text(if same { "rules-mark-star" } else { "rules-mark-changed" }, None);
 }
 
 #[derive(Serialize)]
@@ -367,6 +389,10 @@ pub(crate) fn view(shared: &Shared) -> String {
             row.mark = "twin";
             row.mark_text = tr().text("rules-twin", None);
         }
+        if let Some(preset) = shipped(&rule.preset) {
+            row.preset = rule.preset.clone();
+            mark_preset(&mut row, rule, &preset);
+        }
         out.rows.push(row);
     }
     out.count = list.rules.len();
@@ -417,6 +443,7 @@ pub(crate) fn view(shared: &Shared) -> String {
             row.threshold = Some(Open { kind: "settings:porch.voicemail_seconds".into(), uri: String::new(), key: String::new() });
         }
         row.lately = lately(&acts, &rule.id, &names);
+        mark_preset(&mut row, &rule, &preset.rule);
         out.rows.push(row);
     }
     json(&out)
@@ -681,13 +708,19 @@ pub(crate) fn preview(qt: QtThread, asked: String) {
 /// A rule saved (JSON) through the store: {id, error}. Said in the status
 /// line; "also for the last 30 days", once each, off the window's thread.
 pub(crate) fn save(qt: &QtThread, shared: &Arc<Shared>, given: &str, also: bool) -> String {
-    let rule = match parsed(given) {
+    let mut rule = match parsed(given) {
         Ok(rule) => rule,
         Err(e) => return json(&serde_json::json!({ "id": "", "error": e })),
     };
-    // A preset's parameters, changed in the same editor: kept with its settings (`[presets.<id>]`).
-    if let Some(id) = rule.id.strip_prefix("preset:") {
-        return save_preset(qt, shared, id, &rule);
+    if let Some(id) = rule.id.strip_prefix("preset:").map(str::to_string) {
+        // What it watches or what it does changed: your own rule made from it, in its place (saved
+        // on, the preset is turned off below, with one Undo); its details alone: kept with its
+        // settings (`[presets.<id>]`).
+        let reshaped = shipped(&id).is_some_and(|p| p.when != rule.when || p.then.kind != rule.then.kind || p.then.action != rule.then.action);
+        if !reshaped {
+            return save_preset(qt, shared, &id, &rule);
+        }
+        rule = Rule { id: String::new(), on: true, preset: id, ..rule };
     }
     // The rule as it was, when this changes one of yours: Undo puts it back.
     let put = Rules::change(&store::path(), |list| {
@@ -1150,6 +1183,25 @@ mod tests {
         assert!(parsed(&null.to_string()).is_err());
         let typed = parsed(&serde_json::json!({ "when": { "type": "message", "event": "arrives", "if": [{ "field": "sender-domain", "test": "is", "value": ["bob@example.org"] }] }, "then": { "type": "message", "action": "tie-to-project", "with": { "project": "taxes" } } }).to_string()).unwrap();
         assert_eq!(typed.problem(), Some("rules-problem-domain"), "an address under a domain is refused");
+    }
+
+    /// A rule made from a preset: ★ while it says what the preset says, ☆ once its "when", its
+    /// action or a detail changed, the preset's rule kept for "Put back"; a twin keeps its mark.
+    #[test]
+    fn a_rule_made_from_a_preset_is_marked_by_what_changed() {
+        let preset = shipped("payment-refused-task").expect("a preset of the engine");
+        let mut same = Rule { id: "r".into(), preset: "payment-refused-task".into(), ..preset.clone() };
+        let mut row = Row::default();
+        mark_preset(&mut row, &same, &preset);
+        assert_eq!(row.mark, "star");
+        assert!(row.preset_rule.is_some());
+        same.then.with.insert("days".into(), store::Param::Number(5));
+        let mut row = Row::default();
+        mark_preset(&mut row, &same, &preset);
+        assert_eq!(row.mark, "changed");
+        let mut row = Row { mark: "twin", ..Row::default() };
+        mark_preset(&mut row, &same, &preset);
+        assert_eq!(row.mark, "twin", "a twin's mark matters more");
     }
 
     /// The starts leave out what the Porch holds: only messages judged and

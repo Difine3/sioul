@@ -20,6 +20,10 @@
 // tasks, a refused payment's task…) is a row too, its switch here, its one
 // place; its card holds its details and its choices. There is no presets'
 // tab: "Add a rule…" offers the presets as templates that fill a new rule.
+// The mark column: ★ a rule as its preset has it, ☆ one made from a preset
+// and changed since (its card offers "Put back as the preset has it"). A
+// card also offers Duplicate: the copy opens new, to change before saving.
+// A rule is turned off by its switch and stays in the table.
 // Every
 // sentence comes from the core (`rulesView`, one function: the card and the
 // status line say the same words). "Add a rule…" offers its starts
@@ -760,6 +764,7 @@ ColumnLayout {
                 theme: tab.theme
                 onSaved: tab.reload()
                 onRemoveAsked: row => tab.remove(row)
+                onDuplicateAsked: rule => Qt.callLater(() => tab.edit(rule))
             }
         }
     }
