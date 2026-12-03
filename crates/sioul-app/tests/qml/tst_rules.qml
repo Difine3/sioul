@@ -70,22 +70,25 @@ Item {
             ]
         })
         property var choices: ({ project: [{ id: "taxes", name: "Taxes 2025", available: true }], model: [{ id: "pay", name: "Pay a bill", available: true }], topic: [], contact: [] })
-        // The list, as `rulesView` gives it.
+        // The table, as `rulesView` gives it.
         property var view: ({
-            readOnly: false, note: "", count: 3,
-            groups: [{ heading: "When a message arrives", sets: [
-                { when: "When a message arrives from anyone at impots.example:", rules: [
-                    { id: "r1", own: true, on: true, sentence: "When a message arrives from anyone at impots.example: tie it to the project Taxes 2025.", then: "tie it to the project Taxes 2025", problem: "", unknown: false, off: "",
-                      rule: { id: "r1", on: true, when: { type: "message", event: "arrives", if: [{ field: "sender-domain", test: "is", value: ["impots.example"] }] }, then: { type: "message", action: "tie-to-project", with: { project: "taxes" } } },
-                      lately: [
-                          { line: "Tue 24 Nov 09:20, “Rent”: The moment does not let a notice come now.", act: { at: 3, rule: "r1", object: "mid:c@impots.example" }, object: "mid:c@impots.example", undo: false, notThis: true },
-                          { line: "Tue 24 Nov 09:12: “Notice” tied to the project Taxes 2025.", act: { at: 1, rule: "r1", object: "mid:a@impots.example", act: "tie" }, object: "mid:a@impots.example", undo: true, notThis: false },
-                          { line: "Mon 23 Nov 08:00: “Old” tied to the project Taxes 2025. Taken back since.", act: { at: 0, rule: "r1", object: "mid:b@impots.example", act: "tie" }, object: "mid:b@impots.example", undo: false, notThis: false }] },
-                    { id: "r2", own: true, on: true, sentence: "When a message arrives from anyone at impots.example: make a task from the model “Pay a bill”.", then: "make a task from the model “Pay a bill”", problem: "", unknown: false, off: "", rule: { id: "r2" }, lately: [] }] },
-                { when: "When a message arrives from anyone at new.example:", rules: [
-                    { id: "r3", own: true, on: true, sentence: "When a newer Sioul's rule arrives.", then: "", problem: "Written by a newer Sioul.", unknown: true, off: "", rule: { id: "r3" }, lately: [] }] }],
-                places: [{ id: "project:shop", title: "The project Shop: one rule", kept: "Kept with the project Shop, among its routes; changed on its page.", open: { kind: "project", uri: "sioul:project/shop", key: "shop" }, openText: "Open the project",
-                           rules: [{ id: "read:route:1", own: false, on: true, sentence: "When a message arrives from anyone at shop.example: tie it to the project Shop.", off: "" }] }] }],
+            readOnly: false, note: "", count: 4,
+            rows: [
+                { id: "r1", kind: "own", on: true, switchable: true, when: "When a message arrives", whenKey: "message/arrives", whenOrder: 0, conditions: "from anyone at impots.example", then: "tie it to the project Taxes 2025", thenKey: "message/tie-to-project", thenName: "tie it to a project", mark: "", markText: "",
+                  sentence: "When a message arrives from anyone at impots.example: tie it to the project Taxes 2025.", problem: "", unknown: false,
+                  rule: { id: "r1", on: true, when: { type: "message", event: "arrives", if: [{ field: "sender-domain", test: "is", value: ["impots.example"] }] }, then: { type: "message", action: "tie-to-project", with: { project: "taxes" } } },
+                  lately: [
+                      { line: "Tue 24 Nov 09:20, “Rent”: The moment does not let a notice come now.", act: { at: 3, rule: "r1", object: "mid:c@impots.example" }, object: "mid:c@impots.example", undo: false, notThis: true },
+                      { line: "Tue 24 Nov 09:12: “Notice” tied to the project Taxes 2025.", act: { at: 1, rule: "r1", object: "mid:a@impots.example", act: "tie" }, object: "mid:a@impots.example", undo: true, notThis: false },
+                      { line: "Mon 23 Nov 08:00: “Old” tied to the project Taxes 2025. Taken back since.", act: { at: 0, rule: "r1", object: "mid:b@impots.example", act: "tie" }, object: "mid:b@impots.example", undo: false, notThis: false }] },
+                { id: "r2", kind: "own", on: false, switchable: true, when: "When a message arrives", whenKey: "message/arrives", whenOrder: 0, conditions: "from anyone at impots.example", then: "make a task from the model “Pay a bill”", thenKey: "task/make", thenName: "make a task from a model", mark: "", markText: "",
+                  sentence: "When a message arrives from anyone at impots.example: make a task from the model “Pay a bill”.", problem: "", unknown: false, rule: { id: "r2", on: false, when: { type: "message", event: "arrives", if: [{ field: "sender-domain", test: "is", value: ["impots.example"] }] }, then: { type: "none", action: "tell", with: {} } }, lately: [] },
+                { id: "r3", kind: "own", on: true, switchable: true, when: "When a call is missed", whenKey: "call/is-missed", whenOrder: 5000, conditions: "", then: "tell you", thenKey: "none/tell", thenName: "tell you", mark: "", markText: "",
+                  sentence: "When a newer Sioul's rule arrives.", problem: "Written by a newer Sioul.", unknown: true, rule: { id: "r3", on: true, when: { type: "message", event: "arrives", if: [{ field: "sender-domain", test: "is", value: ["impots.example"] }] }, then: { type: "none", action: "tell", with: {} } }, lately: [] },
+                { id: "r4", kind: "own", on: true, switchable: true, when: "When a message arrives", whenKey: "message/arrives", whenOrder: 0, conditions: "from anyone at impots.example", then: "tie it to the project Taxes 2025", thenKey: "message/tie-to-project", thenName: "tie it to a project", mark: "twin", markText: "The same as another rule: it does nothing more.",
+                  sentence: "When a message arrives from anyone at impots.example: tie it to the project Taxes 2025.", problem: "", unknown: false, rule: { id: "r4", on: true, when: { type: "message", event: "arrives", if: [{ field: "sender-domain", test: "is", value: ["impots.example"] }] }, then: { type: "none", action: "tell", with: {} } }, lately: [] },
+                { id: "read:route:1", kind: "kept", on: true, switchable: false, when: "When a message arrives", whenKey: "message/arrives", whenOrder: 0, conditions: "from anyone at shop.example", then: "tie it to the project Shop", thenKey: "message/tie-to-project", thenName: "tie it to a project", mark: "kept", markText: "Kept with the project Shop, among its routes; changed on its page.",
+                  sentence: "When a message arrives from anyone at shop.example: tie it to the project Shop.", problem: "", unknown: false, rule: {}, open: { kind: "project", uri: "sioul:project/shop", key: "shop" }, openText: "Open the project", lately: [] }],
             presets: [{ heading: "Mail", presets: [
                 { id: "codes-told", sentence: "When a message holds a code, it is shown at once and told.", off: false, open: null, openText: "", offered: false },
                 { id: "new-mail-told", sentence: "When new mail arrives, Sioul tells you of it.", off: true, open: { kind: "settings:reminders.mail" }, openText: "Change it where it is set", offered: false }] },
@@ -226,8 +229,12 @@ Item {
         function init() {
             mock.calls = []
             tab.part = "own"
-            tab.unfolded = ({})
             tab.removing = ""
+            tab.query = ""
+            tab.whenFilter = ""
+            tab.thenFilter = ""
+            tab.sortKey = "when"
+            tab.sortUp = true
             tab.reload()
             // Every card of the tab closed (the editor, the starts, a question).
             for (const kid of tab.children) {
@@ -237,45 +244,98 @@ Item {
             waitForRendering(tab)
         }
 
-        // Grouped by what happens; the two rules of one "when" together under it, each by
-        // what it does; a rule kept elsewhere folded with its place.
-        function test_rules_are_grouped_by_what_happens() {
-            const group = find(tab, "rulesGroup:0")
-            verify(group !== null)
-            compare(group.title, "When a message arrives")
-            compare(find(find(tab, "rule:r1"), "ruleWords").text, "•  tie it to the project Taxes 2025")
-            const place = find(tab, "rulesPlace:project:shop")
-            verify(place !== null)
-            compare(place.title, "The project Shop: one rule")
-            verify(!place.made, "folded: its sentences made when first opened")
+        // One row per rule, five columns; sorted by what happens first, then by its words; a
+        // click on a head sorts by it, again the other way round.
+        function test_one_row_per_rule_sorted_by_its_columns() {
+            compare(tab.shown.length, 5)
+            compare(tab.shown.map(r => r.id).join(","), "r2,r1,r4,read:route:1,r3", "by what happens, then the conditions, then what it does")
+            verify(!find(tab, "rulesHead").visible && find(tab, "rulesSortNarrow").visible, "a phone: the sort in a list")
+            const row = tab.line("r1")
+            verify(row !== null)
+            compare(find(row, "ruleWords").text, "from anyone at impots.example → tie it to the project Taxes 2025", "two lines on a phone")
+            tab.sortBy("then")
+            compare(tab.shown[0].id, "r2", "make… before tie…")
+            tab.sortBy("then")
+            compare(tab.shown[tab.shown.length - 1].id, "r2", "pressed again: the other way round")
+            tab.sortBy("on")
+            compare(tab.shown[tab.shown.length - 1].id, "r2", "the one off last")
+            tab.sortBy("when")
+            compare(find(tab.line("r4"), "ruleProblem").text, "The same as another rule: it does nothing more.", "a twin says it under its row")
+            compare(find(tab.line("r4"), "ruleMarkNarrow").text, "=")
+            compare(find(tab.line("read:route:1"), "ruleMarkNarrow").text, "↗")
+            compare(past(tab, []).join("; "), "", "nothing past 412 points")
         }
 
-        // Switched off and removed: what the list asks of Sioul; a newer Sioul's rule asked first.
+        // The words and the two filters narrow the rows; accents and case aside.
+        function test_search_and_filters() {
+            tab.query = "SHÔP"
+            compare(tab.shown.map(r => r.id).join(","), "read:route:1")
+            tab.query = ""
+            tab.whenFilter = "call/is-missed"
+            compare(tab.shown.map(r => r.id).join(","), "r3")
+            tab.whenFilter = ""
+            tab.thenFilter = "task/make"
+            compare(tab.shown.map(r => r.id).join(","), "r2")
+            tab.thenFilter = ""
+            compare(tab.triggers.map(t => t.id).join(","), "message/arrives,call/is-missed", "each once, in the declarations' order")
+            tab.query = "nothing like this"
+            verify(find(tab, "rulesNoneFound").visible)
+            tab.query = ""
+        }
+
+        // The keyboard: no letter; Down from the search into the table, Up and Down, End,
+        // Enter opens the card, Space turns the rule on or off.
+        function test_the_keyboard_browses_the_table() {
+            const search = find(tab, "rulesSearch")
+            search.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            const table = find(tab, "rulesTable")
+            verify(table.activeFocus)
+            compare(table.current, 0)
+            keyClick(Qt.Key_Down)
+            compare(table.current, 1)
+            keyClick(Qt.Key_End)
+            compare(table.current, 4)
+            keyClick(Qt.Key_Home)
+            keyClick(Qt.Key_Space)
+            compare(calls("setRuleOn").length, 1)
+            compare([calls("setRuleOn")[0].id, calls("setRuleOn")[0].on].join("|"), "r2|true", "the first row, off, turned on")
+            keyClick(Qt.Key_Return)
+            tryVerify(() => editor().opened)
+            compare(editor().draft.id, "r2")
+            editor().close()
+            keyClick(Qt.Key_Up)
+            verify(search.activeFocus, "Up from the first row: back to the search")
+        }
+
+        // A row of yours: its switch, its card on a tap; Remove at the card's foot (Undo in the
+        // status line); a newer Sioul's rule shown only, its removal asked first.
         function test_a_rule_switched_off_and_removed() {
-            const line = find(tab, "rule:r1")
-            const toggle = find(line, "ruleSwitch")
+            const toggle = find(tab.line("r1"), "ruleSwitchNarrow")
             verify(toggle.visible && toggle.checked)
             mouseClick(toggle)
-            compare(calls("setRuleOn").length, 1)
             compare([calls("setRuleOn")[0].id, calls("setRuleOn")[0].on].join("|"), "r1|false")
-            // On a phone, Edit and Remove under the sentence.
-            verify(!find(line, "ruleRemove").visible)
-            mouseClick(find(line, "ruleRemoveNarrow"))
+            verify(!find(tab.line("read:route:1"), "ruleSwitchNarrow").visible, "kept elsewhere: no switch here")
+            tab.openRow(tab.shown.find(r => r.id === "r1"))
+            tryVerify(() => editor().opened)
+            const remove = find(editor().footer, "ruleRemove")
+            verify(remove.visible)
+            remove.clicked()
             compare(calls("removeRule").length, 1)
             compare(calls("removeRule")[0].id, "r1")
-            // A rule a newer Sioul wrote cannot be put back: asked, then removed.
-            const newer = find(tab, "rule:r3")
-            verify(!find(newer, "ruleEditNarrow").enabled, "never edited here")
-            mouseClick(find(newer, "ruleRemoveNarrow"))
+            verify(!editor().opened)
+            tab.openRow(tab.shown.find(r => r.id === "r3"))
+            tryVerify(() => editor().opened)
+            verify(editor().viewOnly && !editor().footer.mainEnabled, "never edited here")
+            find(editor().footer, "ruleRemove").clicked()
             compare(calls("removeRule").length, 1, "not yet: asked first")
             compare(tab.removing, "r3")
         }
 
-        // A rule of yours opened by its sentence: the same editor, filled in, titled as a change;
+        // A rule of yours opened from its row: the same editor, filled in, titled as a change;
         // Save sends it with its id, so that it replaces the rule in its place.
         function test_a_rule_of_yours_is_edited_in_its_place() {
-            const words = find(find(tab, "rule:r1"), "ruleWords")
-            mouseClick(words)
+            mouseClick(find(tab.line("r1"), "ruleWords"))
             const form = editor()
             tryVerify(() => form.opened)
             compare(form.title, "rules-editor-edit")
@@ -288,10 +348,6 @@ Item {
             compare(sent.length, 1)
             compare([sent[0].rule.id, sent[0].rule.then.type, sent[0].rule.then.action].join("|"), "r1|none|tell", "the same rule, changed")
             verify(!form.opened)
-            // A rule a newer Sioul wrote: its sentence opens nothing.
-            mouseClick(find(find(tab, "rule:r3"), "ruleWords"))
-            wait(50)
-            verify(!editor().opened)
         }
 
         // A preset the engine runs: its row opens the same editor on its parameters, its "when" and
@@ -319,16 +375,18 @@ Item {
             tab.part = "own"
         }
 
-        // What it did lately: folded, made when first opened, kept open when the list is read
-        // again; Undo only where the rule wrote it, Not for this one only where it waits.
+        // What it did lately, in the row's card: Undo only where the rule wrote it, Not for this
+        // one only where it waits; none for a rule that did nothing.
         function test_what_it_did_lately() {
-            let fold = find(find(tab, "rule:r1"), "ruleLately")
-            verify(fold.visible)
-            compare(fold.title, "rules-lately 3")
-            verify(!fold.made, "made when first unfolded")
-            verify(!find(find(tab, "rule:r2"), "ruleLately").visible, "nothing done: no fold")
-            fold.want(true)
-            tryVerify(() => fold.made)
+            tab.openRow(tab.shown.find(r => r.id === "r2"))
+            tryVerify(() => editor().opened)
+            verify(!find(editor().contentItem, "ruleLately").visible, "nothing done: no part")
+            editor().close()
+            tab.openRow(tab.shown.find(r => r.id === "r1"))
+            tryVerify(() => editor().opened)
+            const part = find(editor().contentItem, "ruleLately")
+            verify(part.visible)
+            compare(part.title, "rules-lately 3")
             const undos = []
             const notThese = []
             const walk = item => {
@@ -341,33 +399,23 @@ Item {
                 for (const kid of item.children || [])
                     walk(kid)
             }
-            walk(fold)
+            walk(part)
             compare(undos.map(b => b.visible).join(","), "false,true,false", "Undo on the done line alone")
             compare(notThese.map(b => b.visible).join(","), "true,false,false", "Not for this one on the waiting line alone")
             undos[1].clicked()
             compare(calls("undoRuleAct")[0].act.object, "mid:a@impots.example")
             notThese[0].clicked()
             compare([calls("ruleNotForThisOne")[0].rule, calls("ruleNotForThisOne")[0].object].join("|"), "r1|mid:c@impots.example")
-            // Read again (another device wrote): the fold stays open.
-            tab.reload()
-            waitForRendering(tab)
-            fold = find(find(tab, "rule:r1"), "ruleLately")
-            verify(fold.open, "kept open")
+            editor().close()
         }
 
-        // Kept elsewhere: where, and its link, once for the place; no switch, no Edit, no ✕.
+        // Kept elsewhere: a row like any, marked ↗, no switch; opened, it goes where it is kept.
         function test_a_rule_kept_elsewhere_opens_where_it_is_kept() {
-            const place = find(tab, "rulesPlace:project:shop")
-            place.want(true)
-            tryVerify(() => place.made)
-            const line = find(place, "rule:read:route:1")
+            const line = tab.line("read:route:1")
             verify(line !== null)
-            verify(find(line, "ruleSwitch") === null && find(line, "ruleEdit") === null)
-            const link = find(place, "ruleOpen")
-            verify(link.visible)
-            compare(link.text, "Open the project")
-            link.activated()
+            mouseClick(find(line, "ruleWords"))
             compare([calls("reminderOpened")[0].kind, calls("reminderOpened")[0].key].join("|"), "project|shop")
+            verify(!editor() || !editor().opened, "no card of its own")
         }
 
         // Presets: grouped by what they watch, each its written sentence; off said in words; a

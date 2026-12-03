@@ -200,6 +200,17 @@ pub fn when_part(rule: &Rule, names: &Names, tr: &Translator) -> String {
     format!("{head} {list}")
 }
 
+/// Its conditions alone, as phrases joined by "and" (or "or" when one is
+/// enough): the rules' table's column ("from anyone at impots.example and
+/// with “avis” in its subject"). "" when it has none.
+pub fn conditions_part(rule: &Rule, names: &Names, tr: &Translator) -> String {
+    let phrases: Vec<String> = rule.when.conditions.iter().map(|c| condition(rule, c, names, tr)).collect();
+    if phrases.is_empty() {
+        return String::new();
+    }
+    joined(tr, &phrases, if rule.when.join == Join::Any { "rule-join-or" } else { "rule-join-and" })
+}
+
 /// What its value is, as the declarations say for this field and test.
 fn value_of(rule: &Rule, c: &Condition) -> Value {
     declare::of(&rule.when.kind).and_then(|t| t.field(&c.field)).and_then(|f| f.test(&c.test)).map_or(Value::Text, |t| t.value)

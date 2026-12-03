@@ -1,29 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-// Settings ▸ Rules (« Règles »; docs/rules.md, "The view"): one flat list of
-// sentences, "when this happens, do that", grouped under what happens
-// ("When a message arrives"), the rules that share the same "when" shown
-// together under it, each then by its own bullet. Your own rules, each with
-// its switch, Edit, ✕ (Undo in the status line; a rule a newer Sioul wrote,
-// which cannot be put back, asked first) and "What it did lately": each
-// result as it stands now (done, taken back, left as it was, taken out by
-// the antivirus, waiting), Undo only where the rule wrote it, "Not for this
-// one" only where it waits. The rules kept today in their own places (a
-// project's routes and the tasks they make, a budget's mail rules, Mail's
-// filters, a topic's senders) are in the same groups, said by the same
-// words, read-only: one fold per place, which says where they are kept and
-// opens that place; nothing of them is copied. One button, "Add a rule…",
-// offers its starts (RuleStart.qml); the editor (RuleEditor.qml) opens on
-// one. A second tab, a conscious choice away: Presets, the rules that come
-// with Sioul, grouped by what they watch, each its own written sentence,
-// "Off where it is set." when its setting is off, and a link to where that
-// setting lives (a switch is drawn once, there); a preset the engine runs
-// (the calls' tasks) has its switch here, its one place, and its choices
-// under its sentence (which calls make a task), and "Copy to make my own". Every sentence of a rule
-// comes from the core (`rulesView`, one function: the editor and the status
-// line say the same words). Everything opened on demand is made the first
-// time; a fold stays as it was when the list is read again.
+// Settings ▸ Rules (« Règles »; docs/rules.md, "The view"): one table, a
+// row per rule and five columns: on or off, When (what happens), its
+// conditions, Then (what it does), and a mark. A click on a column's head
+// sorts by it, a second click the other way round; a search field and two
+// filters (by what happens, by what it does) narrow the rows. On a phone
+// the same columns fold into a row of two lines, and the column sorted by
+// is chosen in a list. The keyboard browses it without a letter (BÉPO): Tab
+// from the search to the filters, the heads and the table; in the table, Up
+// and Down, Home and End, Page Up and Page Down, Enter to open, Space to
+// turn on or off. A row opens its card (RuleEditor.qml): the rule, what it
+// did lately, and at its foot Remove (Undo in the status line; a rule a
+// newer Sioul wrote, which cannot be put back, asked first). A rule kept in
+// its own place (a project's route, a budget's mail rule, Mail's filters, a
+// topic's senders) is a row too, marked ↗, opened where it is kept. A rule
+// another one does already is marked = and says so under its row. Every
+// sentence comes from the core (`rulesView`, one function: the card and the
+// status line say the same words). "Add a rule…" offers its starts
+// (RuleStart.qml).
 
 pragma ComponentBehavior: Bound
 
@@ -39,41 +34,150 @@ ColumnLayout {
     required property var sioul
     required property var theme
 
-    // What `rulesView` gives: {groups: [{heading, sets: [{when, rules}], places: [{id, title, kept, open, openText, rules}]}],
-    // presets: [{heading, presets: [{id, sentence, off, open, openText, offered, engine, choices: [{id, text, on}]}]}], readOnly, note, count}.
-    property var view: ({ groups: [], presets: [], readOnly: false, note: "", count: 0 })
+    // What `rulesView` gives: {rows: [{id, kind, on, switchable, when, whenKey, whenOrder, conditions, then,
+    // thenKey, thenName, mark, markText, sentence, problem, unknown, rule, open, openText, lately}],
+    // presets: [{heading, presets}], readOnly, note, count, migrate, migrateText}.
+    property var view: ({ rows: [], presets: [], readOnly: false, note: "", count: 0 })
     // The tab shown: your rules, or the presets.
     property string part: "own"
-    // The folds open, by their ids ("lately:<rule>", "place:<id>"): kept as the list is read again.
-    property var unfolded: ({})
     // A rule a newer Sioul wrote, waiting for its removal to be confirmed.
     property string removing: ""
     // What converting the older settings would do, once asked (`rulesMigratePlan`), and whether it is shown.
     property var migratePlan: null
     property bool migrateShown: false
-    // On a phone: the buttons under each sentence rather than beside it.
+    // The words searched for, the "when" and the action the rows are narrowed to ("" any).
+    property string query: ""
+    property string whenFilter: ""
+    property string thenFilter: ""
+    // The column sorted by, and which way.
+    property string sortKey: "when"
+    property bool sortUp: true
+    // On a phone: two lines a row, the sort chosen in a list.
     readonly property bool narrow: tab.width < 520
+    // The table's columns, in order.
+    readonly property var columns: [{ id: "on", text: "rules-col-on" }, { id: "when", text: "rules-col-when" }, { id: "conditions", text: "rules-col-conditions" }, { id: "then", text: "rules-col-then" }, { id: "mark", text: "rules-col-mark" }]
+    readonly property int cellGap: tab.theme.labelGap
     // The editor, once made.
     readonly property var editor: editorLater.item
     // "Add a rule…"'s card, once made (the window's pictures).
     readonly property var starts: startLater.item
 
+    // What happens and what is done, each once, for the filters: {id, name, available}.
+    readonly property var triggers: tab.distinct("whenKey", "when", "whenOrder")
+    readonly property var actions: tab.distinct("thenKey", "thenName", "thenName")
+    // The rows the words and the filters keep, in the order chosen.
+    readonly property var shown: {
+        const words = tab.folded(tab.query.trim())
+        const kept = (tab.view.rows || []).filter(r => (tab.whenFilter === "" || r.whenKey === tab.whenFilter) && (tab.thenFilter === "" || r.thenKey === tab.thenFilter) && (words === "" || tab.folded([r.sentence, r.when, r.conditions, r.then, r.markText].join(" ")).includes(words)))
+        const key = tab.sortKey
+        const way = tab.sortUp ? 1 : -1
+        const text = (a, b) => String(a).localeCompare(String(b))
+        const by = (a, b) => {
+            switch (key) {
+            case "on":
+                return (a.on === b.on ? 0 : a.on ? -1 : 1)
+            case "conditions":
+                return text(a.conditions, b.conditions)
+            case "then":
+                return text(a.then, b.then)
+            case "mark":
+                return text(a.mark, b.mark)
+            default:
+                return a.whenOrder - b.whenOrder
+            }
+        }
+        // Ties in what happens, then in the words: the same order every time.
+        return kept.slice().sort((a, b) => way * by(a, b) || a.whenOrder - b.whenOrder || text(a.conditions, b.conditions) || text(a.then, b.then) || text(a.id, b.id))
+    }
+
     function reload() {
         tab.view = JSON.parse(tab.sioul.rulesView() || "null") || tab.view
-        if (tab.view.presets.length === 0)
+        // A card open on a row: what it did lately, as it stands now.
+        if (tab.editor && tab.editor.opened && tab.editor.row)
+            tab.editor.row = (tab.view.rows || []).find(r => r.id === tab.editor.row.id) || tab.editor.row
+        if ((tab.view.presets || []).length === 0)
             tab.part = "own"
     }
 
-    // A fold opened or closed: kept by its id.
-    function fold(id, open) {
-        const kept = Object.assign({}, tab.unfolded)
-        kept[id] = open
-        tab.unfolded = kept
+    // Words compared without case or accents.
+    function folded(text) {
+        let out = String(text || "").toLowerCase()
+        try {
+            out = out.normalize("NFD").replace(/[̀-ͯ]/g, "")
+        } catch (e) {}
+        return out
     }
 
-    // A rule to change, or a new one (null), or a draft made elsewhere.
-    function edit(rule) {
-        editorLater.now().edit(rule)
+    // Each value of a row's key once, named, in the order of `order`.
+    function distinct(key, name, order) {
+        const seen = {}
+        const out = []
+        for (const row of tab.view.rows || []) {
+            if (seen[row[key]])
+                continue
+            seen[row[key]] = true
+            out.push({ id: row[key], name: row[name], available: true, order: row[order] })
+        }
+        return out.sort((a, b) => (typeof a.order === "number" ? a.order - b.order : String(a.order).localeCompare(String(b.order))))
+    }
+
+    // A column's width on a computer: the switch's and the mark's fixed, the words' shared.
+    function widthOf(id) {
+        const fixed = { on: 52, mark: 44 }
+        if (fixed[id] !== undefined)
+            return fixed[id]
+        const words = Math.max(120, tab.width - fixed.on - fixed.mark - 4 * tab.cellGap)
+        return Math.floor(words * (id === "when" ? 0.24 : 0.38))
+    }
+
+    // A mark as the table draws it.
+    function glyph(mark) {
+        return ({ twin: "=", kept: "↗", star: "★", changed: "☆" })[mark] || ""
+    }
+
+    // A column's head pressed: sorted by it, or the other way round.
+    function sortBy(id) {
+        if (tab.sortKey === id)
+            tab.sortUp = !tab.sortUp
+        else {
+            tab.sortKey = id
+            tab.sortUp = true
+        }
+    }
+
+    // A row kept in view in the page that scrolls it.
+    function reveal(item) {
+        if (!item)
+            return
+        let up = tab.parent
+        while (up && !(up instanceof Flickable))
+            up = up.parent
+        const flick = up as Flickable
+        if (flick === null)
+            return
+        const top = item.mapToItem(flick.contentItem, 0, 0).y
+        if (top < flick.contentY)
+            flick.contentY = Math.max(0, top - 8)
+        else if (top + item.height > flick.contentY + flick.height)
+            flick.contentY = Math.min(flick.contentHeight - flick.height, top + item.height - flick.height + 8)
+    }
+
+    // A row's switch: the rule on or off, said by Sioul; the table read again.
+    function toggle(row) {
+        if (row.switchable !== true || tab.view.readOnly)
+            return
+        tab.sioul.setRuleOn(row.id, !(row.on !== false))
+        tab.reload()
+    }
+
+    // A row opened: yours in its card; one kept elsewhere where it is kept.
+    function openRow(row) {
+        if (row.kind === "kept") {
+            if (row.open)
+                tab.sioul.reminderOpened(row.open.kind, row.open.uri || "", row.open.key || "")
+            return
+        }
+        editorLater.now().edit(row.rule, tab.view.readOnly || row.unknown === true, row)
     }
 
     // A rule shown only, in the same editor (a preset Sioul runs its own way today).
@@ -92,14 +196,19 @@ ColumnLayout {
             tab.show(preset.rule)
     }
 
-    // ✕: removed at once with Undo; one a newer Sioul wrote, which nothing here can put back, asked first.
-    function remove(line) {
-        if (line.unknown) {
-            tab.removing = line.id
+    // A rule to change, or a new one (null), or a draft made elsewhere.
+    function edit(rule) {
+        editorLater.now().edit(rule)
+    }
+
+    // Removed at once with Undo; one a newer Sioul wrote, which nothing here can put back, asked first.
+    function remove(row) {
+        if (row.unknown) {
+            tab.removing = row.id
             confirmLater.now().ask(tab.sioul.text("rules-remove-newer-title"), tab.sioul.text("rules-remove-newer"), tab.sioul.text("rules-remove-for-good"))
             return
         }
-        tab.sioul.removeRule(line.id)
+        tab.sioul.removeRule(row.id)
     }
 
     // A start chosen in "Add a rule…": the editor on a blank rule, a message's draft, a preset's copy.
@@ -126,19 +235,14 @@ ColumnLayout {
         startLater.close()
     }
 
-    // A rule's line, by its id (tests and the window's pictures).
+    // A rule's row, by its id (tests and the window's pictures).
     function line(id) {
-        const find = item => {
-            if (item.objectName === "rule:" + id)
+        for (let i = 0; i < rowsRepeater.count; i++) {
+            const item = rowsRepeater.itemAt(i)
+            if (item && item.objectName === "rule:" + id)
                 return item
-            for (let i = 0; i < item.children.length; i++) {
-                const found = find(item.children[i])
-                if (found)
-                    return found
-            }
-            return null
         }
-        return find(tab)
+        return null
     }
 
     Layout.fillWidth: true
@@ -273,7 +377,7 @@ ColumnLayout {
     // Nothing yet: one line that invites.
     Label {
         objectName: "rulesNone"
-        visible: tab.part === "own" && tab.view.groups.length === 0
+        visible: tab.part === "own" && tab.view.rows.length === 0
         Layout.fillWidth: true
         text: tab.sioul.text("rules-none")
         textFormat: Text.PlainText
@@ -281,304 +385,390 @@ ColumnLayout {
         color: tab.theme.muted
     }
 
-    // What happens, one frame each: your rules by their "when", then one fold per place that keeps rules of its own.
-    Repeater {
-        model: tab.part === "own" ? tab.view.groups : []
 
-        delegate: Section {
-            id: group
+    // A few words, what happens and what it does: the rows shown narrowed.
+    Flow {
+        objectName: "rulesFind"
+        visible: tab.part === "own" && tab.view.rows.length > 0
+        Layout.fillWidth: true
+        spacing: tab.theme.labelGap
 
-            required property var modelData
-            required property int index
+        TextField {
+            id: searchField
 
-            objectName: "rulesGroup:" + group.index
-            Layout.fillWidth: true
-            Layout.topMargin: tab.theme.labelGap
+            objectName: "rulesSearch"
+            width: tab.narrow ? tab.width : Math.min(320, tab.width)
+            placeholderText: tab.sioul.text("rules-search")
+            Accessible.name: placeholderText
+            onTextEdited: tab.query = text
+            // Down: into the table, on its first row.
+            Keys.onDownPressed: table.enter()
+        }
+        RuleCombo {
+            objectName: "rulesFilterWhen"
+            sioul: tab.sioul
             theme: tab.theme
-            title: group.modelData.heading
-            body.spacing: tab.theme.sectionGap
+            width: tab.narrow ? tab.width : implicitWidth
+            things: [{ id: "", name: tab.sioul.text("rules-filter-any-when"), available: true }].concat(tab.triggers)
+            chosen: tab.whenFilter
+            Accessible.name: tab.sioul.text("rules-filter-when")
+            onPicked: id => tab.whenFilter = id
+        }
+        RuleCombo {
+            objectName: "rulesFilterThen"
+            sioul: tab.sioul
+            theme: tab.theme
+            width: tab.narrow ? tab.width : implicitWidth
+            things: [{ id: "", name: tab.sioul.text("rules-filter-any-then"), available: true }].concat(tab.actions)
+            chosen: tab.thenFilter
+            Accessible.name: tab.sioul.text("rules-filter-then")
+            onPicked: id => tab.thenFilter = id
+        }
+    }
+
+    // The columns' heads: each sorts the table by its column, again the other way round.
+    RowLayout {
+        objectName: "rulesHead"
+        visible: tab.part === "own" && tab.view.rows.length > 0 && !tab.narrow
+        Layout.fillWidth: true
+        spacing: tab.cellGap
+
+        Repeater {
+            model: tab.columns
+
+            delegate: Button {
+                id: head
+
+                required property var modelData
+
+                objectName: "rulesSort:" + head.modelData.id
+                Layout.preferredWidth: tab.widthOf(head.modelData.id)
+                flat: true
+                leftPadding: 2
+                rightPadding: 2
+                font.weight: tab.sortKey === head.modelData.id ? Font.DemiBold : Font.Normal
+                text: tab.sioul.text(head.modelData.text) + (tab.sortKey === head.modelData.id ? (tab.sortUp ? "  ▲" : "  ▼") : "")
+                Accessible.name: tab.sioul.text(head.modelData.text) + ", " + tab.sioul.text("rules-sort-by")
+                contentItem: Label {
+                    text: head.text
+                    textFormat: Text.PlainText
+                    font: head.font
+                    elide: Text.ElideRight
+                    horizontalAlignment: Text.AlignLeft
+                    color: tab.theme.muted
+                }
+                onClicked: tab.sortBy(head.modelData.id)
+                Keys.onReturnPressed: tab.sortBy(head.modelData.id)
+                Keys.onEnterPressed: tab.sortBy(head.modelData.id)
+            }
+        }
+    }
+    // On a phone: the column it is sorted by, chosen in a list, and its way round.
+    RowLayout {
+        objectName: "rulesSortNarrow"
+        visible: tab.part === "own" && tab.view.rows.length > 0 && tab.narrow
+        Layout.fillWidth: true
+        spacing: tab.theme.labelGap
+
+        RuleCombo {
+            Layout.fillWidth: true
+            sioul: tab.sioul
+            theme: tab.theme
+            things: tab.columns.map(c => ({ id: c.id, name: tab.sioul.text("rules-sort-by") + " " + tab.sioul.text(c.text).toLowerCase(), available: true }))
+            chosen: tab.sortKey
+            Accessible.name: tab.sioul.text("rules-sort-by")
+            onPicked: id => {
+                tab.sortKey = id
+                tab.sortUp = true
+            }
+        }
+        Button {
+            objectName: "rulesSortWay"
+            text: tab.sortUp ? "▲" : "▼"
+            Accessible.name: tab.sioul.text(tab.sortUp ? "rules-sort-up" : "rules-sort-down")
+            onClicked: tab.sortUp = !tab.sortUp
+        }
+    }
+
+    // Nothing the words or the filters keep: said once.
+    Label {
+        objectName: "rulesNoneFound"
+        visible: tab.part === "own" && tab.view.rows.length > 0 && tab.shown.length === 0
+        Layout.fillWidth: true
+        text: tab.sioul.text("rules-none-found")
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        color: tab.theme.muted
+    }
+
+    // The rows. The keyboard: Tab reaches the table on its current row; Up and Down move,
+    // Home and End go to the ends, Page Up and Page Down by ten; Enter opens the row's card;
+    // Space turns the rule on or off. No letter does anything (BÉPO).
+    FocusScope {
+        id: table
+
+        objectName: "rulesTable"
+        visible: tab.part === "own" && tab.shown.length > 0
+        Layout.fillWidth: true
+        implicitHeight: rowsColumn.implicitHeight
+        activeFocusOnTab: true
+        Accessible.role: Accessible.Table
+        Accessible.name: tab.sioul.text("settings-tab-rules")
+
+        // The row the keyboard is on, by its place among the rows shown.
+        property int current: 0
+
+        // From the search field: the first row.
+        function enter() {
+            table.current = 0
+            table.forceActiveFocus()
+        }
+        function move(by) {
+            if (tab.shown.length === 0)
+                return
+            table.current = Math.max(0, Math.min(tab.shown.length - 1, table.current + by))
+            Qt.callLater(() => tab.reveal(rowsRepeater.itemAt(table.current)))
+        }
+
+        Keys.onUpPressed: event => {
+            if (table.current === 0)
+                searchField.forceActiveFocus()
+            else
+                table.move(-1)
+        }
+        Keys.onDownPressed: table.move(1)
+        Keys.onPressed: event => {
+            if (event.key === Qt.Key_Home) {
+                table.move(-tab.shown.length)
+                event.accepted = true
+            } else if (event.key === Qt.Key_End) {
+                table.move(tab.shown.length)
+                event.accepted = true
+            } else if (event.key === Qt.Key_PageUp) {
+                table.move(-10)
+                event.accepted = true
+            } else if (event.key === Qt.Key_PageDown) {
+                table.move(10)
+                event.accepted = true
+            } else if (event.key === Qt.Key_Return || event.key === Qt.Key_Enter) {
+                if (tab.shown[table.current])
+                    tab.openRow(tab.shown[table.current])
+                event.accepted = true
+            } else if (event.key === Qt.Key_Space) {
+                if (tab.shown[table.current])
+                    tab.toggle(tab.shown[table.current])
+                event.accepted = true
+            }
+        }
+        onActiveFocusChanged: {
+            if (activeFocus && table.current >= tab.shown.length)
+                table.current = Math.max(0, tab.shown.length - 1)
+        }
+
+        ColumnLayout {
+            id: rowsColumn
+
+            width: table.width
+            spacing: 0
 
             Repeater {
-                model: group.modelData.sets
+                id: rowsRepeater
 
-                delegate: ColumnLayout {
-                    id: set
+                model: tab.shown
+
+                // One rule: on a computer one line of five columns, on a phone the same in two lines.
+                delegate: Rectangle {
+                    id: line
 
                     required property var modelData
+                    required property int index
+                    readonly property var row: line.modelData
+                    readonly property bool isCurrent: table.current === line.index
+                    readonly property bool on: line.row.on !== false
 
-                    readonly property bool shared: set.modelData.rules.length > 1
-
+                    objectName: "rule:" + line.row.id
                     Layout.fillWidth: true
-                    spacing: tab.theme.rowGap
+                    implicitHeight: lineColumn.implicitHeight + 2 * tab.theme.labelGap
+                    radius: tab.theme.radius
+                    color: line.isCurrent && table.activeFocus ? tab.theme.chosenTint : hover.hovered ? tab.theme.hover : "transparent"
+                    border.width: line.isCurrent && table.activeFocus ? 1 : 0
+                    border.color: tab.theme.focusEdge
+                    Accessible.role: Accessible.Row
+                    Accessible.name: line.row.sentence + (line.row.markText ? ". " + line.row.markText : "") + (line.on ? "" : ". " + tab.sioul.text("rules-off"))
 
-                    // Their one "when", said once.
-                    Label {
-                        visible: set.shared
-                        Layout.fillWidth: true
-                        text: set.modelData.when
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        font.weight: Font.DemiBold
-                        color: tab.theme.text
+                    HoverHandler {
+                        id: hover
+
+                        cursorShape: Qt.PointingHandCursor
                     }
-                    Repeater {
-                        model: set.modelData.rules
+                    TapHandler {
+                        onTapped: {
+                            table.current = line.index
+                            tab.openRow(line.row)
+                        }
+                    }
+                    // A line between rows.
+                    Rectangle {
+                        anchors.left: parent.left
+                        anchors.right: parent.right
+                        anchors.bottom: parent.bottom
+                        height: 1
+                        color: tab.theme.line
+                    }
 
-                        // One rule of yours: its switch, its sentence (under a shared "when", what
-                        // it does), Edit and ✕; what it did lately, folded.
-                        delegate: ColumnLayout {
-                            id: line
+                    ColumnLayout {
+                        id: lineColumn
 
-                            required property var modelData
-                            readonly property var rule: line.modelData
-                            readonly property bool on: line.rule.on !== false
+                        x: 0
+                        y: tab.theme.labelGap
+                        width: line.width
+                        spacing: 2
 
-                            objectName: "rule:" + line.rule.id
+                        // A computer: the five columns.
+                        RowLayout {
+                            visible: !tab.narrow
                             Layout.fillWidth: true
-                            Layout.leftMargin: set.shared ? tab.theme.indent : 0
-                            spacing: 2
+                            spacing: tab.cellGap
 
-                            RowLayout {
-                                Layout.fillWidth: true
-                                spacing: tab.theme.labelGap
+                            Item {
+                                Layout.preferredWidth: tab.widthOf("on")
+                                Layout.alignment: Qt.AlignTop
+                                implicitHeight: wideSwitch.implicitHeight
 
                                 Switch {
+                                    id: wideSwitch
+
                                     objectName: "ruleSwitch"
-                                    Layout.alignment: Qt.AlignTop
+                                    visible: line.row.switchable === true
+                                    focusPolicy: Qt.NoFocus
                                     checked: line.on
-                                    enabled: !tab.view.readOnly
                                     Accessible.name: tab.sioul.text("rules-switch")
                                     ToolTip.visible: hovered
                                     ToolTip.text: tab.sioul.text("rules-switch")
                                     ToolTip.delay: 400
-                                    // Said in the status line by Sioul; the list read again.
                                     onToggled: {
-                                        tab.sioul.setRuleOn(line.rule.id, checked)
-                                        tab.reload()
-                                    }
-                                }
-                                ColumnLayout {
-                                    Layout.fillWidth: true
-                                    // What the row leaves it: its words wrap, never widening the row.
-                                    Layout.preferredWidth: 0
-                                    spacing: 2
-
-                                    Label {
-                                        objectName: "ruleWords"
-                                        Layout.fillWidth: true
-                                        text: set.shared ? "•  " + line.rule.then : line.rule.sentence
-                                        textFormat: Text.PlainText
-                                        wrapMode: Text.Wrap
-                                        lineHeight: 1.2
-                                        color: line.on ? tab.theme.text : tab.theme.muted
-
-                                        // The sentence opens the rule in the editor, filled in, as Edit does.
-                                        HoverHandler {
-                                            enabled: !tab.view.readOnly && !line.rule.unknown
-                                            cursorShape: Qt.PointingHandCursor
-                                        }
-                                        TapHandler {
-                                            enabled: !tab.view.readOnly && !line.rule.unknown
-                                            onTapped: tab.edit(line.rule.rule)
-                                        }
-                                    }
-                                    // Why it cannot run (a project gone, a newer Sioul's).
-                                    Label {
-                                        visible: text !== ""
-                                        Layout.fillWidth: true
-                                        text: line.rule.problem || ""
-                                        textFormat: Text.PlainText
-                                        wrapMode: Text.Wrap
-                                        font.pixelSize: 13
-                                        color: tab.theme.warm
-                                    }
-                                    // On a phone, Edit and Remove under the words.
-                                    Flow {
-                                        visible: tab.narrow
-                                        Layout.fillWidth: true
-                                        spacing: tab.theme.labelGap
-
-                                        Button {
-                                            objectName: "ruleEditNarrow"
-                                            enabled: !tab.view.readOnly && !line.rule.unknown
-                                            text: tab.sioul.text("ui-edit")
-                                            onClicked: tab.edit(line.rule.rule)
-                                        }
-                                        Button {
-                                            objectName: "ruleRemoveNarrow"
-                                            enabled: !tab.view.readOnly
-                                            text: tab.sioul.text("ui-remove")
-                                            onClicked: tab.remove(line.rule)
-                                        }
-                                    }
-                                }
-                                Button {
-                                    objectName: "ruleEdit"
-                                    visible: !tab.narrow
-                                    Layout.alignment: Qt.AlignTop
-                                    enabled: !tab.view.readOnly && !line.rule.unknown
-                                    text: tab.sioul.text("ui-edit")
-                                    onClicked: tab.edit(line.rule.rule)
-                                }
-                                ToolButton {
-                                    objectName: "ruleRemove"
-                                    visible: !tab.narrow
-                                    Layout.alignment: Qt.AlignTop
-                                    enabled: !tab.view.readOnly
-                                    text: "✕"
-                                    Accessible.name: tab.sioul.text("rules-remove")
-                                    ToolTip.visible: hovered
-                                    ToolTip.text: tab.sioul.text("rules-remove")
-                                    ToolTip.delay: 400
-                                    onClicked: tab.remove(line.rule)
-                                }
-                            }
-
-                            // What it did lately: made when first unfolded, kept open as the list is read again.
-                            Fold {
-                                objectName: "ruleLately"
-                                visible: (line.rule.lately || []).length > 0
-                                Layout.fillWidth: true
-                                Layout.leftMargin: tab.narrow ? 0 : 52
-                                theme: tab.theme
-                                title: tab.sioul.textCounted("rules-lately", (line.rule.lately || []).length)
-                                titleSize: 13
-                                controlled: true
-                                open: tab.unfolded["lately:" + line.rule.id] === true
-                                onToggled: open => tab.fold("lately:" + line.rule.id, open)
-
-                                ColumnLayout {
-                                    spacing: tab.theme.rowGap
-
-                                    Repeater {
-                                        model: line.rule.lately || []
-
-                                        delegate: ColumnLayout {
-                                            id: act
-
-                                            required property var modelData
-
-                                            Layout.fillWidth: true
-                                            spacing: 2
-
-                                            Label {
-                                                Layout.fillWidth: true
-                                                text: act.modelData.line
-                                                textFormat: Text.PlainText
-                                                wrapMode: Text.Wrap
-                                                font.pixelSize: 13
-                                                color: act.modelData.undo || act.modelData.notThis ? tab.theme.text : tab.theme.muted
-                                            }
-                                            Flow {
-                                                visible: (act.modelData.undo || act.modelData.notThis) && !tab.view.readOnly
-                                                Layout.fillWidth: true
-                                                spacing: tab.theme.labelGap
-
-                                                Button {
-                                                    objectName: "ruleActUndo"
-                                                    visible: act.modelData.undo
-                                                    font.pixelSize: 13
-                                                    text: tab.sioul.text("ui-undo")
-                                                    Accessible.name: act.modelData.line + ", " + text
-                                                    onClicked: tab.sioul.undoRuleAct(JSON.stringify(act.modelData.act))
-                                                }
-                                                Button {
-                                                    objectName: "ruleActNotThis"
-                                                    visible: act.modelData.notThis
-                                                    font.pixelSize: 13
-                                                    text: tab.sioul.text("rules-not-this-one")
-                                                    Accessible.name: act.modelData.line + ", " + text
-                                                    onClicked: tab.sioul.ruleNotForThisOne(line.rule.id, act.modelData.object)
-                                                }
-                                            }
-                                        }
+                                        table.current = line.index
+                                        tab.toggle(line.row)
                                     }
                                 }
                             }
+                            Label {
+                                objectName: "ruleWhen"
+                                Layout.preferredWidth: tab.widthOf("when")
+                                Layout.alignment: Qt.AlignTop
+                                text: line.row.when
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                color: line.on ? tab.theme.text : tab.theme.muted
+                            }
+                            Label {
+                                objectName: "ruleConditions"
+                                Layout.preferredWidth: tab.widthOf("conditions")
+                                Layout.alignment: Qt.AlignTop
+                                text: line.row.conditions || "—"
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                color: line.on ? tab.theme.text : tab.theme.muted
+                            }
+                            Label {
+                                objectName: "ruleThen"
+                                Layout.preferredWidth: tab.widthOf("then")
+                                Layout.alignment: Qt.AlignTop
+                                text: line.row.then
+                                textFormat: Text.PlainText
+                                wrapMode: Text.Wrap
+                                color: line.on ? tab.theme.text : tab.theme.muted
+                            }
+                            Label {
+                                objectName: "ruleMark"
+                                Layout.preferredWidth: tab.widthOf("mark")
+                                Layout.alignment: Qt.AlignTop
+                                horizontalAlignment: Text.AlignHCenter
+                                text: tab.glyph(line.row.mark)
+                                textFormat: Text.PlainText
+                                color: line.row.mark === "twin" ? tab.theme.warm : tab.theme.accent
+                                Accessible.name: line.row.markText || ""
+                                ToolTip.visible: markHover.hovered && text !== ""
+                                ToolTip.text: tab.theme.plain(line.row.markText || "")
+                                ToolTip.delay: 300
+
+                                HoverHandler {
+                                    id: markHover
+                                }
+                            }
                         }
-                    }
-                }
-            }
 
-            // The rules a place keeps (a project, a budget, Mail's filters, a topic): one fold,
-            // where they are kept and the link there said once, their sentences inside.
-            Repeater {
-                model: group.modelData.places
-
-                delegate: Fold {
-                    id: place
-
-                    required property var modelData
-
-                    objectName: "rulesPlace:" + place.modelData.id
-                    Layout.fillWidth: true
-                    theme: tab.theme
-                    title: place.modelData.title
-                    controlled: true
-                    open: tab.unfolded["place:" + place.modelData.id] === true
-                    onToggled: open => tab.fold("place:" + place.modelData.id, open)
-
-                    ColumnLayout {
-                        spacing: tab.theme.rowGap
-
-                        Label {
+                        // A phone: what happens and the mark, then its conditions and what it does.
+                        RowLayout {
+                            visible: tab.narrow
                             Layout.fillWidth: true
-                            text: place.modelData.kept
-                            textFormat: Text.PlainText
-                            wrapMode: Text.Wrap
-                            font.pixelSize: 13
-                            color: tab.theme.muted
-                        }
-                        Link {
-                            objectName: "ruleOpen"
-                            visible: !!place.modelData.open
-                            Layout.fillWidth: true
-                            theme: tab.theme
-                            text: place.modelData.openText || ""
-                            onActivated: tab.sioul.reminderOpened(place.modelData.open.kind, place.modelData.open.uri || "", place.modelData.open.key || "")
-                        }
-                        Repeater {
-                            model: place.modelData.rules
+                            spacing: tab.theme.labelGap
 
-                            delegate: ColumnLayout {
-                                id: kept
-
-                                required property var modelData
-
-                                objectName: "rule:" + kept.modelData.id
+                            Switch {
+                                objectName: "ruleSwitchNarrow"
+                                visible: line.row.switchable === true
+                                Layout.alignment: Qt.AlignTop
+                                focusPolicy: Qt.NoFocus
+                                checked: line.on
+                                Accessible.name: tab.sioul.text("rules-switch")
+                                onToggled: {
+                                    table.current = line.index
+                                    tab.toggle(line.row)
+                                }
+                            }
+                            ColumnLayout {
                                 Layout.fillWidth: true
+                                // What the row leaves it: its words wrap, never widening the row.
+                                Layout.preferredWidth: 0
                                 spacing: 2
 
+                                RowLayout {
+                                    Layout.fillWidth: true
+                                    spacing: tab.theme.labelGap
+
+                                    Label {
+                                        Layout.fillWidth: true
+                                        Layout.preferredWidth: 0
+                                        text: line.row.when
+                                        textFormat: Text.PlainText
+                                        wrapMode: Text.Wrap
+                                        font.weight: Font.DemiBold
+                                        color: line.on ? tab.theme.text : tab.theme.muted
+                                    }
+                                    Label {
+                                        objectName: "ruleMarkNarrow"
+                                        visible: text !== ""
+                                        Layout.alignment: Qt.AlignTop
+                                        text: tab.glyph(line.row.mark)
+                                        textFormat: Text.PlainText
+                                        color: line.row.mark === "twin" ? tab.theme.warm : tab.theme.accent
+                                        Accessible.name: line.row.markText || ""
+                                    }
+                                }
                                 Label {
                                     objectName: "ruleWords"
                                     Layout.fillWidth: true
-                                    text: kept.modelData.sentence
-
-                                    // Its own editor, where it is kept: the place's.
-                                    HoverHandler {
-                                        enabled: !!place.modelData.open
-                                        cursorShape: Qt.PointingHandCursor
-                                    }
-                                    TapHandler {
-                                        enabled: !!place.modelData.open
-                                        onTapped: tab.sioul.reminderOpened(place.modelData.open.kind, place.modelData.open.uri || "", place.modelData.open.key || "")
-                                    }
-                                    textFormat: Text.PlainText
-                                    wrapMode: Text.Wrap
-                                    lineHeight: 1.2
-                                    color: kept.modelData.on ? tab.theme.text : tab.theme.muted
-                                }
-                                // Off where it is kept, or a filter after which no other is asked.
-                                Label {
-                                    visible: text !== ""
-                                    Layout.fillWidth: true
-                                    text: kept.modelData.off || ""
+                                    text: (line.row.conditions ? line.row.conditions + " → " : "") + line.row.then
                                     textFormat: Text.PlainText
                                     wrapMode: Text.Wrap
                                     font.pixelSize: 13
-                                    color: tab.theme.muted
+                                    lineHeight: 1.15
+                                    color: line.on ? tab.theme.text : tab.theme.muted
                                 }
                             }
+                        }
+
+                        // Why it cannot run, or that another rule does it already: under the row, whole.
+                        Label {
+                            objectName: "ruleProblem"
+                            visible: text !== ""
+                            Layout.fillWidth: true
+                            Layout.leftMargin: tab.narrow ? 0 : tab.widthOf("on") + tab.cellGap
+                            text: line.row.problem || (line.row.mark === "twin" ? line.row.markText : "")
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 13
+                            color: tab.theme.warm
                         }
                     }
                 }
@@ -713,6 +903,7 @@ ColumnLayout {
         }
     }
 
+
     Later {
         id: editorLater
 
@@ -721,6 +912,7 @@ ColumnLayout {
                 sioul: tab.sioul
                 theme: tab.theme
                 onSaved: tab.reload()
+                onRemoveAsked: row => tab.remove(row)
             }
         }
     }

@@ -6074,10 +6074,10 @@ SioulWindow {
             // Settings ▸ Words (docs/words.md): the lines, a line's page, a word
             // added and one taken away, a brand of your own, back to the defaults,
             // German read too, and the way there from the Filed lane's ⚙.
-            // Settings ▸ Rules (docs/rules.md): the list with your rules and those kept elsewhere
+            // Settings ▸ Rules (docs/rules.md): the table with your rules and those kept elsewhere
             // (the demo's routes, a route that makes tasks, its budgets' mail rules, its filters, its
-            // topics' senders), what a rule did lately, the editor at each step and its preview, a
-            // rule from a message, "Add a rule…", the presets, a place's fold.
+            // topics' senders), a rule's card with what it did lately, the editor at each step and its
+            // preview, a rule from a message, "Add a rule…", the presets, the table narrowed and sorted.
             function rulesTab() {
                 return parametersPage ? parametersPage.rules : null
             }
@@ -6111,15 +6111,20 @@ SioulWindow {
                 () => {},
                 () => {},
                 () => grabber.save("rules-list"),
-                // What the first rule did lately, unfolded.
+                // The first rule's card: the rule, and what it did lately.
                 () => {
-                    const line = grabber.rulesTab().line("demo-taxes")
-                    const fold = line ? grabber.named(line, "ruleLately") : null
-                    if (fold)
-                        fold.want(true)
+                    const tab = grabber.rulesTab()
+                    const row = tab.view.rows.find(r => r.id === "demo-taxes")
+                    if (row)
+                        tab.openRow(row)
                 },
                 () => {},
-                () => grabber.save("rules-lately"),
+                () => {},
+                () => grabber.saveWindow("rules-lately"),
+                () => {
+                    if (grabber.rulesEditor())
+                        grabber.rulesEditor().close()
+                },
                 () => parametersPage.scrollBy(0.5),
                 () => {},
                 () => grabber.save("rules-list-more"),
@@ -6206,25 +6211,16 @@ SioulWindow {
                 () => parametersPage.scrollBy(0.6),
                 () => {},
                 () => grabber.save("rules-presets-more"),
-                // A place's fold opened: its rules kept elsewhere, where, and the link there.
+                // The table searched and narrowed: the rules kept in a project, sorted by what they do.
                 () => {
                     grabber.rulesTab().part = "own"
+                    parametersPage.scrollBy(-2)
                     const tab = grabber.rulesTab()
-                    const places = []
-                    const walk = item => {
-                        if (item.objectName && item.objectName.startsWith("rulesPlace:"))
-                            places.push(item)
-                        for (const kid of item.children)
-                            walk(kid)
-                    }
-                    walk(tab)
-                    if (places.length > 0) {
-                        places[0].want(true)
-                        parametersPage.bringIntoView(places[0])
-                    }
+                    tab.thenFilter = "message/tie-to-project"
+                    tab.sortBy("then")
                 },
                 () => {},
-                () => grabber.save("rules-place"),
+                () => grabber.save("rules-filtered"),
                 () => window.close()
             ]
             readonly property var wordsSteps: [

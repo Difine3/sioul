@@ -55,16 +55,21 @@ SafeDialog {
     readonly property bool narrow: form.width < 520
     // A preset's rule (`preset:<id>`): its "when" and its action are Sioul's, its parameters yours.
     readonly property bool presetMode: form.draft !== null && String(form.draft.id || "").startsWith("preset:")
-    // Shown only (a preset Sioul runs its own way today): nothing changes here.
+    // Shown only (a preset Sioul runs its own way today, a newer Sioul's rule): nothing changes here.
     property bool viewOnly: false
+    // The table's row it was opened from (RulesTab.qml): what it did lately, and Remove; null for a new rule.
+    property var row: null
 
     // Saved: the list reads its rules again (the store's change says it too).
     signal saved(string id)
+    // Remove pressed at the foot: the table removes it (Undo in the status line), or asks first.
+    signal removeAsked(var row)
 
     // A rule to change (its JSON as the list gives it), or a draft to fill (a
     // message's example, `rulesFromMessage`); none for a new one.
-    function edit(rule, viewOnly) {
+    function edit(rule, viewOnly, row) {
         form.viewOnly = viewOnly === true
+        form.row = row || null
         form.catalogue = JSON.parse(form.sioul.rulesCatalogue() || "null") || { types: [] }
         form.choices = JSON.parse(form.sioul.rulesChoices() || "null") || {}
         form.draft = rule ? form.copy(rule) : form.blank()
@@ -757,6 +762,61 @@ SafeDialog {
                     onToggled: form.alsoPast = checked
                 }
             }
+
+            // ---------------------------------------------------- What it did lately
+            // Each result as it stands now: Undo where the rule wrote it, "Not for this one" where it waits.
+            Section {
+                objectName: "ruleLately"
+                visible: form.row !== null && (form.row.lately || []).length > 0
+                Layout.fillWidth: true
+                theme: form.theme
+                title: form.row ? form.sioul.textCounted("rules-lately", (form.row.lately || []).length) : ""
+                body.spacing: form.theme.rowGap
+
+                Repeater {
+                    model: form.row ? form.row.lately || [] : []
+
+                    delegate: ColumnLayout {
+                        id: act
+
+                        required property var modelData
+
+                        Layout.fillWidth: true
+                        spacing: 2
+
+                        Label {
+                            Layout.fillWidth: true
+                            text: act.modelData.line
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            font.pixelSize: 13
+                            color: act.modelData.undo || act.modelData.notThis ? form.theme.text : form.theme.muted
+                        }
+                        Flow {
+                            visible: act.modelData.undo || act.modelData.notThis
+                            Layout.fillWidth: true
+                            spacing: form.theme.labelGap
+
+                            Button {
+                                objectName: "ruleActUndo"
+                                visible: act.modelData.undo
+                                font.pixelSize: 13
+                                text: form.sioul.text("ui-undo")
+                                Accessible.name: act.modelData.line + ", " + text
+                                onClicked: form.sioul.undoRuleAct(JSON.stringify(act.modelData.act))
+                            }
+                            Button {
+                                objectName: "ruleActNotThis"
+                                visible: act.modelData.notThis
+                                font.pixelSize: 13
+                                text: form.sioul.text("rules-not-this-one")
+                                Accessible.name: act.modelData.line + ", " + text
+                                onClicked: form.sioul.ruleNotForThisOne(form.row.id, act.modelData.object)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 
@@ -767,5 +827,17 @@ SafeDialog {
         mainEnabled: form.draft !== null && form.problem === "" && !form.viewOnly
         onAccepted: form.save()
         onRejected: form.close()
+
+        // A rule of yours: removed at once, Undo in the status line.
+        Button {
+            objectName: "ruleRemove"
+            visible: form.row !== null && form.row.kind === "own"
+            text: form.sioul.text("ui-remove")
+            onClicked: {
+                const row = form.row
+                form.close()
+                form.removeAsked(row)
+            }
+        }
     }
 }

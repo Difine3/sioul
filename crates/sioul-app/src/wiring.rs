@@ -109,9 +109,11 @@ fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
 
 // ---------------------------------------------------------------- the list
 
+/// Settings ▸ Rules as a table (`RulesTab.qml`): one row per rule, its
+/// columns already in words, and what the card opened on a row needs.
 #[derive(Serialize, Default)]
 struct View {
-    groups: Vec<Group>,
+    rows: Vec<Row>,
     presets: Vec<PresetGroup>,
     /// How many older settings can become rules (`wiring::migrate`), and the line that offers it.
     migrate: usize,
@@ -123,58 +125,47 @@ struct View {
     count: usize,
 }
 
-/// What happens, and under it the rules that answer it: yours by their
-/// "when", those kept elsewhere folded by the place that keeps them.
-#[derive(Serialize)]
-struct Group {
-    heading: String,
-    sets: Vec<Set>,
-    places: Vec<Place>,
-    /// Its place among the types and their events, for the order of the groups.
-    #[serde(skip)]
-    order: (usize, usize),
-}
-
-/// Your rules that share one "when", said once above them when they are several.
-#[derive(Serialize)]
-struct Set {
-    when: String,
-    rules: Vec<Line>,
-}
-
-/// One place that keeps rules of its own (a project, a budget, Mail's filters, the
-/// topics): where, in words, the link that opens it, its rules' sentences.
-#[derive(Serialize)]
-struct Place {
-    id: String,
-    /// "The project Taxes 2025": the fold's words, with how many rules it keeps (`title`).
-    #[serde(skip)]
-    name: String,
-    title: String,
-    kept: String,
-    open: Option<Open>,
-    #[serde(rename = "openText")]
-    open_text: String,
-    rules: Vec<Line>,
-}
-
+/// One row of the table: a rule of yours, or one kept in its own place (a
+/// project's route not converted, a budget's mail rule, a filter, a topic's
+/// sender), read-only here.
 #[derive(Serialize, Default)]
-struct Line {
+struct Row {
     id: String,
-    /// Yours, kept in the rules' list: switched, edited, removed here.
-    own: bool,
+    /// "own": yours, kept in the rules' list; "kept": kept in its own place, opened there.
+    kind: &'static str,
     on: bool,
-    sentence: String,
-    /// What it does, under a "when" said once.
+    /// Its switch can be turned here.
+    switchable: bool,
+    /// What happens ("When a message arrives"), its key ("message/arrives") and its place among the declarations.
+    when: String,
+    #[serde(rename = "whenKey")]
+    when_key: String,
+    #[serde(rename = "whenOrder")]
+    when_order: usize,
+    /// Its conditions in words; "" when it has none.
+    conditions: String,
+    /// What it does, its key ("message/tie-to-project") and the action's name for the filter.
     then: String,
+    #[serde(rename = "thenKey")]
+    then_key: String,
+    #[serde(rename = "thenName")]
+    then_name: String,
+    /// Its mark: "twin" (another rule does it), "kept" (kept elsewhere), "" none; and the mark in words.
+    mark: &'static str,
+    #[serde(rename = "markText")]
+    mark_text: String,
+    /// The whole sentence, for the search and for a reader of the screen.
+    sentence: String,
     /// Why it cannot run, in words; "" when it can.
     problem: String,
     /// Written by a newer Sioul: kept as it is, never edited here, removed only once asked.
     unknown: bool,
-    /// The rule itself, for the editor.
+    /// The rule itself, for the card.
     rule: serde_json::Value,
-    /// Kept elsewhere: off there, said in words.
-    off: String,
+    /// Kept elsewhere: what opens it there.
+    open: Option<Open>,
+    #[serde(rename = "openText")]
+    open_text: String,
     lately: Vec<Lately>,
 }
 
@@ -269,30 +260,31 @@ fn order_of(rule: &Rule) -> (usize, usize) {
     (at, event)
 }
 
-/// The group a rule goes under, made when it is the first.
-fn group_of<'a>(groups: &'a mut Vec<Group>, rule: &Rule) -> &'a mut Group {
-    let heading = words::when_heading(rule, tr());
-    match groups.iter().position(|g| g.heading == heading) {
-        Some(at) => &mut groups[at],
-        None => {
-            groups.push(Group { heading, sets: Vec::new(), places: Vec::new(), order: order_of(rule) });
-            groups.last_mut().expect("just pushed")
-        }
-    }
+/// A rule's place among the types and their events, as one number (the table's order of "when").
+fn when_order(rule: &Rule) -> usize {
+    let (kind, event) = order_of(rule);
+    kind.saturating_mul(1000).saturating_add(event.min(999))
 }
 
-/// A rule's line: its sentence and its halves, why it cannot run.
-fn line_of(rule: &Rule, names: &words::Names) -> Line {
-    Line {
+/// A rule's row: its columns in words, why it cannot run.
+fn row_of(rule: &Rule, names: &words::Names) -> Row {
+    let then_name = tr().own(&format!("rules-action-{}-{}", rule.then.kind, rule.then.action)).unwrap_or_else(|| rule.then.action.clone());
+    Row {
         id: rule.id.clone(),
         on: rule.on,
-        sentence: words::sentence(rule, names, tr()),
+        when: words::when_heading(rule, tr()),
+        when_key: format!("{}/{}", rule.when.kind, rule.when.event),
+        when_order: when_order(rule),
+        conditions: words::conditions_part(rule, names, tr()),
         then: words::then_part(rule, names, tr()),
+        then_key: format!("{}/{}", rule.then.kind, rule.then.action),
+        then_name,
+        sentence: words::sentence(rule, names, tr()),
         problem: rule.problem().map(|p| tr().text(p, None)).unwrap_or_default(),
         // Unknown here, or a later phase's: switched and removed only, changed where it was made.
         unknown: !rule.unknown.is_empty() || !declare::available(rule.needs),
         rule: serde_json::to_value(rule).unwrap_or_default(),
-        ..Line::default()
+        ..Row::default()
     }
 }
 
@@ -326,7 +318,7 @@ fn place_of(source: &readers::Source, names: &words::Names) -> (String, String, 
     }
 }
 
-/// The list as Settings ▸ Rules shows it (`View`, as JSON).
+/// The table as Settings ▸ Rules shows it (`View`, as JSON).
 pub(crate) fn view(shared: &Shared) -> String {
     let config = load_config();
     let projects = project_store(&config);
@@ -356,20 +348,20 @@ pub(crate) fn view(shared: &Shared) -> String {
     if acts.all.iter().any(|a| a.object.starts_with("sioul:call/")) {
         names.subjects.extend(crate::calls::titles());
     }
-    let mut groups: Vec<Group> = Vec::new();
+    let twins = list.twins();
     for rule in &list.rules {
-        let mut line = line_of(rule, &names);
-        line.own = true;
-        line.lately = lately(&acts, &rule.id, &names);
-        let when = words::when_shared(rule, &names, tr());
-        let group = group_of(&mut groups, rule);
-        match group.sets.iter_mut().find(|s| s.when == when) {
-            Some(set) => set.rules.push(line),
-            None => group.sets.push(Set { when, rules: vec![line] }),
+        let mut row = row_of(rule, &names);
+        row.kind = "own";
+        row.switchable = !out.read_only;
+        row.lately = lately(&acts, &rule.id, &names);
+        if twins.contains_key(&rule.id) {
+            row.mark = "twin";
+            row.mark_text = tr().text("rules-twin", None);
         }
+        out.rows.push(row);
     }
     out.count = list.rules.len();
-    // What exists today in its own place, read-only, folded by that place.
+    // What exists today in its own place, read-only: opened there.
     let ledger = config.records_root().and_then(|root| sioul_core::budget::Ledger::load(&root).ok());
     let said = sioul_core::topics::labels::Said::load();
     let read_all = readers::read_all(projects.as_ref(), ledger.as_ref(), &config.mail.filters, &said);
@@ -379,29 +371,23 @@ pub(crate) fn view(shared: &Shared) -> String {
     // A setting converted into a rule of yours shows once: as that rule.
     let converted: BTreeSet<String> = list.rules.iter().filter(|r| !r.origin.is_empty()).map(|r| format!("read:{}", r.origin)).collect();
     for read in read_all.into_iter().filter(|r| !converted.contains(&r.rule.id)) {
-        let mut line = line_of(&read.rule, &names);
+        let mut row = row_of(&read.rule, &names);
+        row.kind = "kept";
         // It runs as it does there: no problem of the engine's to say.
-        line.problem = String::new();
-        if !read.rule.on {
-            line.off = tr().text("rules-kept-off", None);
+        row.problem = String::new();
+        let (_, _, kept, open, open_text) = place_of(&read.source, &names);
+        row.mark = "kept";
+        row.mark_text = if !read.rule.on {
+            format!("{kept} {}", tr().text("rules-kept-off", None))
         } else if read.source.stop {
-            line.off = tr().text("rules-kept-filters-stop", None);
-        }
-        let (id, name, kept, open, open_text) = place_of(&read.source, &names);
-        let group = group_of(&mut groups, &read.rule);
-        match group.places.iter_mut().find(|p| p.id == id) {
-            Some(place) => place.rules.push(line),
-            None => group.places.push(Place { id, name, title: String::new(), kept, open, open_text, rules: vec![line] }),
-        }
+            format!("{kept} {}", tr().text("rules-kept-filters-stop", None))
+        } else {
+            kept
+        };
+        row.open = open;
+        row.open_text = open_text;
+        out.rows.push(row);
     }
-    // Each fold's words: the place, and how many rules it keeps.
-    for place in groups.iter_mut().flat_map(|g| g.places.iter_mut()) {
-        let mut args = tr().counted(place.rules.len());
-        args.set("name", place.name.clone());
-        place.title = tr().text("rules-place", Some(&args));
-    }
-    groups.sort_by_key(|g| g.order);
-    out.groups = groups;
     out.presets = presets(&config, projects.as_ref());
     json(&out)
 }
