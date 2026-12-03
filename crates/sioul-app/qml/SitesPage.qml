@@ -285,8 +285,9 @@ Item {
 
     // Notifications granted to every site before it asks, and kept: Sioul
     // takes them and gathers them itself, so a site never asks again. A
-    // microphone, camera or screen once allowed is forgotten when its switch
-    // is off.
+    // microphone, camera, screen or clipboard once allowed is forgotten when
+    // its switch is off: a grant kept on disk is never asked again, and the
+    // page would go on using it (decision 40, the clipboard).
     function keepPermissions() {
         if (!page.profile)
             return
@@ -296,7 +297,8 @@ Item {
             if (origin === "")
                 continue
             page.profile.queryPermission(origin, kinds.Notifications).grant()
-            const kept = [[site.microphone, kinds.MediaAudioCapture], [site.camera, kinds.MediaVideoCapture], [site.microphone && site.camera, kinds.MediaAudioVideoCapture]]
+            const kept = [[site.microphone, kinds.MediaAudioCapture], [site.camera, kinds.MediaVideoCapture], [site.microphone && site.camera, kinds.MediaAudioVideoCapture],
+                          [site.clipboard !== false, kinds.ClipboardReadWrite]]
             for (const [on, type] of kept) {
                 if (!on)
                     page.profile.queryPermission(origin, type).reset()
