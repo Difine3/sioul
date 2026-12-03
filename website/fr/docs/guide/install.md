@@ -220,6 +220,6 @@ Ce que Sioul demande ensuite, et ce qui change à l’usage : [Sur un téléph
 
 ## Ensuite {#next}
 
-[Bien démarrer](getting-started.md) : l’essentiel sur une page, de vos courriels à un second appareil.
+[Pour commencer](getting-started.md) : la base mise en place en six étapes, et une première journée calme avec elle.
 
-[Premiers pas](first-steps.md) : ajouter vos courriels, vos agendas et contacts, Google, et les sites que vous consultez.
+[La fenêtre et les connexions](first-steps.md) : la fenêtre et ses touches, et la connexion chez chaque fournisseur.

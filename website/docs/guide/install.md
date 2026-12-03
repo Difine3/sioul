@@ -220,6 +220,6 @@ What Sioul then asks for, and what changes in use: [On a phone or a tablet](firs
 
 ## Next
 
-[Getting started](getting-started.md): the essentials on one page, from your mail to a second device.
+[Getting started](getting-started.md): the base set up in six steps, and a first calm day with it.
 
-[First steps](first-steps.md): adding your mail, your calendars and contacts, Google, and the sites you check.
+[The window and signing in](first-steps.md): the window and its keys, and signing in at each provider.
