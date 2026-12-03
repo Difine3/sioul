@@ -12028,15 +12028,15 @@ bookmarks-agents-not-found = No bookmark has this address. The bookmarks tool li
 bookmarks-agents-none = No bookmark.
 bookmarks-agents-none-found = No bookmark holds these words.
 bookmarks-agents-kept = { $n ->
-        [one] One capture was made in a site's sign-in: it is kept from agents until the person opens it on its card in Sioul's Bookmarks.
-       *[other] { $n } captures were made in a site's sign-in: they are kept from agents until the person opens them on their cards in Sioul's Bookmarks.
+        [one] One capture is kept from agents (made in a site's sign-in, or closed by the person) until the person opens it on its card in Sioul's Bookmarks.
+       *[other] { $n } captures are kept from agents (made in a site's sign-in, or closed by the person) until the person opens them on their cards in Sioul's Bookmarks.
     }
 bookmarks-agents-unread = { $n ->
         [one] One bookmark's file does not open: left out.
        *[other] { $n } bookmarks' files do not open: left out.
     }
 bookmarks-agents-no-capture = This bookmark has no capture “{ $which }”: read_bookmark without `capture` lists them.
-bookmarks-agents-signed-in = This capture was made in a site's sign-in: it is kept from agents until the person opens it on its card in Sioul's Bookmarks. Its bookmark's other captures can be read.
+bookmarks-agents-signed-in = This capture is kept from agents (made in a site's sign-in, or closed by the person) until the person opens it on its card in Sioul's Bookmarks. Its bookmark's other captures can be read.
 bookmarks-exported = { $n ->
         [one] One bookmark written
        *[other] { $n } bookmarks written
@@ -12081,6 +12081,9 @@ bookmarks-kept = kept
 bookmarks-keep = Keep this one
 bookmarks-let-go = Do not keep it any more
 bookmarks-capture-remove = Remove this capture
+bookmarks-agents-close = Keep it from AI agents
+bookmarks-agents-reopen = Let AI agents read it
+bookmarks-agents-closed = kept from AI agents
 bookmarks-captured-line = Captured { $day } · { $pages ->
         [one] 1 page
        *[other] { $pages } pages

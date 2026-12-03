@@ -264,7 +264,7 @@ fn what_agents_are_not_given() {
 
     let mut served = Served::start(&root, true);
     let about = served.call("read_bookmark", json!({ "bookmark": mark.id }));
-    assert!(text(&about).contains(&open_id) && !text(&about).contains(&signed_id) && text(&about).contains("One capture was made in a site's sign-in"), "{}", text(&about));
+    assert!(text(&about).contains(&open_id) && !text(&about).contains(&signed_id) && text(&about).contains("One capture is kept from agents"), "{}", text(&about));
     let refused = served.call("read_bookmark", json!({ "bookmark": mark.id, "capture": signed_id }));
     assert_eq!(refused["isError"], true, "{refused}");
     assert!(!text(&refused).contains("Private"), "{}", text(&refused));

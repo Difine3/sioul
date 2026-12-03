@@ -11,7 +11,7 @@ use super::Error;
 use super::capture::{EndedBy, KEPT, find, list, write_record, Record};
 use crate::clients::door::Door;
 
-/// The person's word on agents for a capture made in a sign-in.
+/// The person's word on agents for a capture: any capture, one made in a sign-in or not.
 pub fn set_agents(door: &dyn Door, bookmark: &str, capture: &str, open: bool) -> Result<Record, Error> {
     let mut found = find(door, bookmark, capture)?;
     found.record.agents = Some(if open { "open" } else { "closed" }.to_string());

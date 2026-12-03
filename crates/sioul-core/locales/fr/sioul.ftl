@@ -12459,15 +12459,15 @@ bookmarks-agents-not-found = Aucun signet n’a cette adresse. L’outil bookmar
 bookmarks-agents-none = Aucun signet.
 bookmarks-agents-none-found = Aucun signet ne contient ces mots.
 bookmarks-agents-kept = { $n ->
-        [one] Une capture a été faite dans la connexion d’un site : elle reste fermée aux agents jusqu’à ce que la personne l’ouvre sur sa fiche, dans les Signets de Sioul.
-       *[other] { $n } captures ont été faites dans la connexion d’un site : elles restent fermées aux agents jusqu’à ce que la personne les ouvre sur leurs fiches, dans les Signets de Sioul.
+        [one] Une capture reste fermée aux agents (faite dans la connexion d’un site, ou fermée par la personne) jusqu’à ce que la personne l’ouvre sur sa fiche, dans les Signets de Sioul.
+       *[other] { $n } captures restent fermées aux agents (faites dans la connexion d’un site, ou fermées par la personne) jusqu’à ce que la personne les ouvre sur leurs fiches, dans les Signets de Sioul.
     }
 bookmarks-agents-unread = { $n ->
         [one] Le fichier d’un signet ne s’ouvre pas : laissé de côté.
        *[other] Les fichiers de { $n } signets ne s’ouvrent pas : laissés de côté.
     }
 bookmarks-agents-no-capture = Ce signet n’a pas de capture « { $which } » : read_bookmark sans `capture` les liste.
-bookmarks-agents-signed-in = Cette capture a été faite dans la connexion d’un site : elle reste fermée aux agents jusqu’à ce que la personne l’ouvre sur sa fiche, dans les Signets de Sioul. Les autres captures du signet peuvent être lues.
+bookmarks-agents-signed-in = Cette capture reste fermée aux agents (faite dans la connexion d’un site, ou fermée par la personne) jusqu’à ce que la personne l’ouvre sur sa fiche, dans les Signets de Sioul. Les autres captures du signet peuvent être lues.
 bookmarks-exported = { $n ->
         [one] Un signet écrit
        *[other] { $n } signets écrits
@@ -12512,6 +12512,9 @@ bookmarks-kept = gardée
 bookmarks-keep = Garder celle-ci
 bookmarks-let-go = Ne plus la garder
 bookmarks-capture-remove = Retirer cette capture
+bookmarks-agents-close = La fermer aux agents d’IA
+bookmarks-agents-reopen = La laisser lire aux agents d’IA
+bookmarks-agents-closed = fermée aux agents d’IA
 bookmarks-captured-line = Capturée le { $day } · { $pages ->
         [one] 1 page
        *[other] { $pages } pages

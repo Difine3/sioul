@@ -134,7 +134,8 @@ pub struct Record {
     /// The pinned site whose sign-in it ran in, by its id; none outside every pinned site's domain.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
-    /// The person's word on agents for a capture made in a sign-in: "open" or "closed"; unsaid, closed.
+    /// The person's word on agents: "open" or "closed"; unsaid, closed for a
+    /// capture made in a pinned site's sign-in, open for any other.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub agents: Option<String>,
     /// Kept by the person: never removed to make room.
@@ -150,10 +151,17 @@ pub struct Record {
 }
 
 impl Record {
-    /// Whether agents may read it: always, but for a capture made in a site's
-    /// sign-in, closed until the person opens it (the decision of 3 December 2026).
+    /// Whether agents may read it: the person's word first, on any capture
+    /// (Sioul knows a sign-in only by a pinned site's domain, so the person can close
+    /// any capture that shows what is theirs: review of the bookmarks, S4); unsaid,
+    /// always, but for a capture made in a pinned site's sign-in, closed until
+    /// the person opens it (the decision of 3 December 2026).
     pub fn open_to_agents(&self) -> bool {
-        self.session.is_none() || self.agents.as_deref() == Some("open")
+        match self.agents.as_deref() {
+            Some("open") => true,
+            Some("closed") => false,
+            _ => self.session.is_none(),
+        }
     }
 
     /// The name its export folder takes: when it started, in a form that sorts ("2026-12-03 19.40.12").
@@ -563,6 +571,9 @@ mod tests {
         assert!(signed.session.is_some() && !signed.open_to_agents());
         assert!(set_agents(door.as_ref(), &id, &signed.id, true).unwrap().open_to_agents());
         assert!(find(door.as_ref(), &id, &ids[2]).unwrap().record.open_to_agents());
+        // The person's word closes any capture, one made outside every pinned site too (S4).
+        assert!(!set_agents(door.as_ref(), &id, &ids[2], false).unwrap().open_to_agents());
+        assert!(!find(door.as_ref(), &id, &ids[2]).unwrap().record.open_to_agents());
     }
 
     #[test]

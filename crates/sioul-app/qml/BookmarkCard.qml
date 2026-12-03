@@ -177,7 +177,7 @@ SafeDialog {
 
                             Label {
                                 Layout.fillWidth: true
-                                text: captureRow.modelData.line + " · " + captureRow.modelData.ended + (captureRow.modelData.keep ? " · " + card.sioul.text("bookmarks-kept") : "")
+                                text: captureRow.modelData.line + " · " + captureRow.modelData.ended + (captureRow.modelData.keep ? " · " + card.sioul.text("bookmarks-kept") : "") + (captureRow.modelData.signed !== true && captureRow.modelData.open !== true ? " · " + card.sioul.text("bookmarks-agents-closed") : "")
                                 textFormat: Text.PlainText
                                 wrapMode: Text.Wrap
                                 color: card.theme.text
@@ -199,6 +199,14 @@ SafeDialog {
                                     MenuItem {
                                         text: card.sioul.text(captureRow.modelData.keep ? "bookmarks-let-go" : "bookmarks-keep")
                                         onTriggered: card.captureSet(captureRow.modelData.id, captureRow.modelData.keep ? "let-go" : "keep")
+                                    }
+                                    // Any capture can be kept from agents (Sioul knows a sign-in only by a pinned
+                                    // site's domain); one made in a pinned site's sign-in has its switch below.
+                                    MenuItem {
+                                        visible: captureRow.modelData.signed !== true
+                                        height: visible ? implicitHeight : 0
+                                        text: card.sioul.text(captureRow.modelData.open === true ? "bookmarks-agents-close" : "bookmarks-agents-reopen")
+                                        onTriggered: card.captureSet(captureRow.modelData.id, captureRow.modelData.open === true ? "agents-closed" : "agents-open")
                                     }
                                     MenuItem {
                                         text: card.sioul.text("bookmarks-capture-remove")
