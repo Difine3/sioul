@@ -58,6 +58,7 @@ nav = [
       { "Les papiers et les lettres" = "guide/papers.md" },
       { "La santé" = "guide/health.md" },
       { "Les sites" = "guide/sites.md" },
+      { "Les signets" = "guide/bookmarks.md" },
       { "Les comptes" = "guide/accounts.md" },
       { "Les paramètres" = "guide/settings.md" },
     ] },

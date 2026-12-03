@@ -117,6 +117,17 @@ The new reading tools change nothing anywhere. Health (medicines, doses, needs, 
 
 **Said in the window, with Undo** (25 October 2026, `agentwrites`): each change of an event or a task an agent makes is written as one line in `$XDG_STATE_HOME/sioul/mcp/said.jsonl` (yours alone, never shared, a day kept): what the window says ("An AI agent moved the event “Dentist” to Personnel."), and each file it wrote as it was before and after. The window reads what was added every two seconds, says it in the status line and offers **Undo**, which puts the files back only while they are still as the agent left them (a sync or you changed one since: "Too late to undo"). Its server learns of a change, and of its undoing, at the next sync. Writes go through the same consent as every tool: nothing kept from agents is found, nothing in a project closed to them is changed (`items::may_change`); tested in `mcp::tests::events_and_tasks_are_changed_one_by_one`.
 
+### Bookmarks
+Knowledge about the world the person keeps ([bookmarks.md](bookmarks.md)): web pages and files, and the captures of pages made in Sioul's web view. Read-only, listed after the general tools, `crates/sioul-cli/src/mcp/bookmarks.rs`, the same answers as `sioul bookmarks list|show|find`.
+
+| Tool | Reads |
+|---|---|
+| `bookmarks` | Every bookmark (`folder`, `category`, `words` narrow them): `sioul:bookmark/<id>`, title, web address or file, folder, categories, ties, its last capture open to agents (day, pages, rows, how it ended). |
+| `read_bookmark` | One bookmark: its note, its file's text, its captures; with `capture` ("last", or an id), that capture's text, page after page, tables kept as Markdown tables, 60,000 characters an answer, `pages` ("1-10") and `cursor` (`next_cursor`) for the rest. Resource: `sioul:bookmark/{id}`. |
+| `search_bookmarks` | Bookmarks whose title, address, note, file text or last open capture hold every word, each with the page and the line; 30 at most. |
+
+**No switch** (the decision of 3 December 2026): agents read every bookmark and its captures, the public web, whatever `[mcp]` says of projects. **The one exception**: a capture made after a sign-in (its page on the domain of a pinned site) is kept until the person opens it on its card; lists count such captures, never name them, and one asked for is refused. **The store's door alone**: bookmarks live in the sealed store, opened from the keyring as every command opens it; a locked keyring or a missing key is a plain refusal from every bookmark tool ("Sioul waits for your keyring to open…"), nothing else given; a passphrase is never asked through MCP. A page's text, a note and a file's text come between two marked lines, masked as a message is; never an archive, a DOM or a cookie.
+
 ### The spam filter's tools
 Your own spam filter ([spam-filter.md](spam-filter.md)), run, watched and judged from outside, as `sioul spam` does it (the same reports: [spam-filter.md](spam-filter.md), "Controls from outside"). Computers only; listed after the others.
 

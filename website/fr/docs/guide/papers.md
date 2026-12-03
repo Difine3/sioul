@@ -8,6 +8,8 @@ description: Les papiers et le courrier papier dans Sioul – les papiers demand
 
 La page Papiers garde les documents qu’on vous demande encore et encore (une carte d’identité, un avis d’impôt, des quittances de loyer), dit en mots où en est chacun, et vous rappelle une fois, quand le renouvellement de l’un d’eux doit commencer. Les lettres papier que vous scannez ou photographiez sont lues sur votre propre ordinateur : chacune devient une carte calme sur la page **Courrier**, et arrive sur le Porche comme un courriel. La carte dit qui a écrit, ce qui est demandé, combien et pour quand, avec « dans un délai de deux mois » changé en date, et une tâche pour cette date en un clic. Rien n’est envoyé nulle part pour être lu.
 
+Ce qui vous concerne va ici ; le savoir sur le monde (une liste publique, le PDF d’une norme, un article) va dans [Signets](bookmarks.md). Sioul ne devine jamais lequel est lequel : vous choisissez.
+
 ## Protégé par défaut {#what-is-protected}
 
 - Vos papiers et vos lettres restent sur vos appareils : leurs fichiers dans un dossier des papiers et un dossier des courriers à vous, leurs listes parmi les propres listes de Sioul (tant que vous n’avez pas déplacé ces listes, tout est dans votre dossier de notes : [Où Sioul garde ses listes](sharing.md#where-sioul-keeps-its-lists)). Il n’y a pas de serveur de Sioul.

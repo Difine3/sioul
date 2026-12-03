@@ -57,6 +57,7 @@ nav = [
       { "Papers and letters" = "guide/papers.md" },
       { "Health" = "guide/health.md" },
       { "Sites" = "guide/sites.md" },
+      { "Bookmarks" = "guide/bookmarks.md" },
       { "Accounts" = "guide/accounts.md" },
       { "Settings" = "guide/settings.md" },
     ] },
@@ -193,6 +194,7 @@ nav = [
       { "Microsoft" = "dev/microsoft.md" },
       { "GitHub" = "dev/github.md" },
       { "Sites" = "dev/sites.md" },
+      { "Bookmarks" = "dev/bookmarks.md" },
       # colour: the sites' colours.
       { "Colours on the screen" = "dev/colour.md" },
       { "Health" = "dev/health.md" },

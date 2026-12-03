@@ -8,6 +8,8 @@ description: Papers and paper letters in Sioul - the papers asked again and agai
 
 Papers keeps the documents you are asked for again and again (an identity card, a tax notice, rent receipts), says in words where each one stands, and reminds you once, when renewing one should start. Paper letters you scan or photograph are read on your own computer: each one becomes a calm card on the **Letters** page, and comes to the Porch as mail does. The card says who wrote, what it asks, how much and by when, with "within two months" turned into a date, and a task for that date in one click. Nothing is sent anywhere to be read.
 
+What is about you goes here; knowledge about the world (a public list, a norm's PDF, an article) goes in [Bookmarks](bookmarks.md). Sioul never guesses which is which: you choose.
+
 ## Protected by default {#what-is-protected}
 
 - Your papers and your letters stay on your devices: their files in a papers' folder and a letters' folder of your own, their lists among Sioul's own lists (until you move those lists, everything is in your notes folder: [Where Sioul keeps its lists](sharing.md#where-sioul-keeps-its-lists)). There is no server of Sioul's.
