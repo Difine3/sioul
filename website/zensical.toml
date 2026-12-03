@@ -27,6 +27,7 @@ nav = [
       { "Install" = "guide/install.md" },
       { "First steps" = "guide/first-steps.md" },
       { "Going further" = "guide/going-further.md" },
+      { "A second device" = "guide/second-device.md" },
       { "Working for clients" = "guide/clients.md" },
     ] },
     { "The window" = [
