@@ -184,7 +184,7 @@ pub fn stays_plain(root: Root, rest: &Path) -> bool {
         Root::Config => matches!(first, "store.toml"),
         Root::Data => matches!(first, "clamav" | "QtWebEngine" | "qtwebengine" | "memos-recording"),
         Root::State => false,
-        Root::Cache => matches!(first, "sounds" | "favicons" | "downloads" | "attachments" | "photos" | "texts" | "texts-attached" | "calls" | "chosen" | "ocr" | "spam" | "qmlcache" | "QtWebEngine" | "qtwebengine") || first.starts_with("qtpipelinecache"),
+        Root::Cache => matches!(first, "sounds" | "favicons" | "downloads" | "captures" | "attachments" | "photos" | "texts" | "texts-attached" | "calls" | "chosen" | "ocr" | "spam" | "qmlcache" | "QtWebEngine" | "qtwebengine") || first.starts_with("qtpipelinecache"),
     }
 }
 
