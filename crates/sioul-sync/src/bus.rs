@@ -97,6 +97,15 @@ pub fn connect(address: &str) -> Result<Channel, dbus::Error> {
     connect_within(address, SETUP)
 }
 
+/// `connect` for a test's own bus (`dbus-run-session`): made within two
+/// minutes rather than `SETUP`, so that a machine busy with builds beside the
+/// tests never fails one for its speed (a colord test, 26 November 2026: "the
+/// bus did not answer the connection in time").
+#[cfg(test)]
+pub fn connect_for_test(address: &str) -> Result<Channel, dbus::Error> {
+    connect_within(address, Duration::from_secs(120))
+}
+
 /// `connect`, made within `limit`: on a thread of its own, its answer waited
 /// for `limit` at most; refused at once while an earlier setup to the same
 /// bus has been under way longer than its own limit (`refused`).

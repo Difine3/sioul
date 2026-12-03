@@ -1152,7 +1152,7 @@ mod tests {
             unique.sort();
             unique
         };
-        let look = |address: &str| Connection::from(crate::bus::connect(address).unwrap());
+        let look = |address: &str| Connection::from(crate::bus::connect_for_test(address).unwrap());
         let mut stand_ins = StandIns::new("stand-in-buses");
         let (session_pid, session) = stand_ins.start("session");
         let (_, system) = stand_ins.start("system");

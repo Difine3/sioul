@@ -2040,7 +2040,7 @@ mod tests {
         let (ready, started) = std::sync::mpsc::channel::<bool>();
         let address = address.to_string();
         std::thread::spawn(move || {
-            let Some(bus) = crate::bus::connect(&address).ok().map(LocalConnection::from).filter(|bus| matches!(bus.request_name(SERVER, false, false, true), Ok(RequestNameReply::PrimaryOwner))) else {
+            let Some(bus) = crate::bus::connect_for_test(&address).ok().map(LocalConnection::from).filter(|bus| matches!(bus.request_name(SERVER, false, false, true), Ok(RequestNameReply::PrimaryOwner))) else {
                 let _ = ready.send(false);
                 return;
             };
