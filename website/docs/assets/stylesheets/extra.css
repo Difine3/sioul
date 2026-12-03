@@ -261,6 +261,9 @@
   margin-left: 0.6rem;
   white-space: nowrap;
 }
+.md-banner .sioul-version__choice[hidden] {
+  display: none;
+}
 .md-banner .sioul-version__choice select {
   font: inherit;
   color: inherit;
