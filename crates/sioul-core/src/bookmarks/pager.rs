@@ -6,7 +6,8 @@
 //! 3 December 2026: detected, never pointed at by hand):
 //!
 //! 1. **`rel="next"`**: a link (`<a>`, or `<link>` in the head) marked as the
-//!    next page, with an address of the web, not disabled;
+//!    next page, on the page's own host, not disabled (a list is never
+//!    followed onto another site: review of the bookmarks, S1);
 //! 2. **a page number in the address that grows by a step**: among the
 //!    page's links to the same host and path whose query differs only by one
 //!    of `page`, `p`, `offset` or `start`, the one whose value is the
@@ -14,6 +15,10 @@
 //!    has none). The first time, the step is the smallest growth offered
 //!    (`?page=1` from page 0: 1; `?start=20` from 0: 20); it is then kept for
 //!    the whole list, so that a link to the last page is never taken for the next.
+//!    A first page whose address has no number (`/list`, then `?page=2`) says
+//!    nothing of the step: it is learned on the next page, where the number
+//!    is in the address (`Rule::Param` with `step` 0 until then), so that a
+//!    list numbered from 1 is not followed two pages at a time (S2).
 //!
 //! No next link: the end. Nothing here runs in the page.
 
@@ -31,7 +36,8 @@ pub const PARAMETERS: [&str; 4] = ["page", "p", "offset", "start"];
 pub enum Rule {
     /// A link marked `rel="next"`.
     Rel,
-    /// A parameter of the address that grows by `step`.
+    /// A parameter of the address that grows by `step`; 0: not learned yet
+    /// (the page it was found on had no number in its address).
     Param { name: String, step: i64 },
 }
 
@@ -78,7 +84,7 @@ fn by_rel(links: &[Handle], base: &Url) -> Option<Next> {
         }
         let Some(address) = link.attr("href").and_then(|h| absolute(&h, Some(base))) else { continue };
         let Ok(url) = Url::parse(&address) else { continue };
-        if !matches!(url.scheme(), "http" | "https") || same_page(&url, base) {
+        if !matches!(url.scheme(), "http" | "https") || same_page(&url, base) || url.host_str() != base.host_str() || url.port_or_known_default() != base.port_or_known_default() {
             continue;
         }
         return Some(Next { address, rule: Rule::Rel, text: link.text().split_whitespace().collect::<Vec<_>>().join(" ") });
@@ -112,8 +118,14 @@ fn by_param(links: &[Handle], base: &Url, learned: Option<&Rule>) -> Option<Next
         Some(Rule::Param { name, .. }) => vec![name.as_str()],
         _ => PARAMETERS.to_vec(),
     };
+    // A step learned, never 0 (0: the page it was found on said nothing of it).
+    let step_learned = match learned {
+        Some(Rule::Param { step, .. }) if *step > 0 => Some(*step),
+        _ => None,
+    };
     for name in names {
         let Some(current) = value_of(&here, name) else { continue };
+        let implicit = !here.iter().any(|(k, _)| k == name);
         let mut offered: Vec<(i64, String, String)> = Vec::new();
         for link in links {
             if disabled(link) {
@@ -132,18 +144,19 @@ fn by_param(links: &[Handle], base: &Url, learned: Option<&Rule>) -> Option<Next
                 offered.push((value, address, link.text().split_whitespace().collect::<Vec<_>>().join(" ")));
             }
         }
-        let wanted = match learned {
-            Some(Rule::Param { step, .. }) => offered.iter().find(|(v, _, _)| *v == current + step),
-            _ => offered.iter().min_by_key(|(v, _, _)| *v),
+        let wanted = match step_learned {
+            Some(step) => offered.iter().find(|(v, _, _)| *v == current + step),
+            None => offered.iter().min_by_key(|(v, _, _)| *v),
         };
         if let Some((value, address, text)) = wanted {
-            let step = match learned {
-                Some(Rule::Param { step, .. }) => *step,
-                _ => value - current,
+            let step = match step_learned {
+                Some(step) => step,
+                None if implicit => 0,
+                None => value - current,
             };
             return Some(Next { address: address.clone(), rule: Rule::Param { name: name.to_string(), step }, text: text.clone() });
         }
-        if learned.is_some() {
+        if matches!(learned, Some(Rule::Param { .. })) {
             return None;
         }
     }
@@ -169,7 +182,8 @@ mod tests {
         let pager = |n: i64| format!("<a href=\"?q=x&page={}\">«</a><a href=\"?q=x&page={}\">Suivant</a><a href=\"?q=x&page=34\">Dernière</a><a href=\"/other?page=99\">elsewhere</a>", n - 1, n + 1);
         let first = next(&Dom::parse(&pager(0)), "https://example.org/l?q=x", None).unwrap();
         assert_eq!(first.address, "https://example.org/l?q=x&page=1");
-        assert_eq!(first.rule, Rule::Param { name: "page".into(), step: 1 });
+        // The first page has no number: its step is learned on the next.
+        assert_eq!(first.rule, Rule::Param { name: "page".into(), step: 0 });
         let seventh = next(&Dom::parse(&pager(7)), "https://example.org/l?q=x&page=7", Some(&first.rule)).unwrap();
         assert_eq!(seventh.address, "https://example.org/l?q=x&page=8");
         // The last page offers no page 35: the end.
@@ -179,12 +193,39 @@ mod tests {
         assert!(next(&Dom::parse("<a href=\"?q=y&page=1\">next</a>"), "https://example.org/l?q=x", None).is_none());
     }
 
+    /// A list numbered from 1 whose first page has no number (`/l`, then
+    /// `?page=2`, the current page not a link): every page, none skipped (S2).
+    #[test]
+    fn a_list_numbered_from_one_is_followed_page_by_page() {
+        let pager = |n: i64| (1..=6).filter(|p| *p != n).map(|p| format!("<a href=\"?page={p}\">{p}</a>")).collect::<String>();
+        let first = next(&Dom::parse(&pager(1)), "https://example.org/l", None).unwrap();
+        assert_eq!(first.address, "https://example.org/l?page=2");
+        assert_eq!(first.rule, Rule::Param { name: "page".into(), step: 0 }, "the step is not known yet");
+        let second = next(&Dom::parse(&pager(2)), "https://example.org/l?page=2", Some(&first.rule)).unwrap();
+        assert_eq!((second.address.as_str(), &second.rule), ("https://example.org/l?page=3", &Rule::Param { name: "page".into(), step: 1 }));
+        let third = next(&Dom::parse(&pager(3)), "https://example.org/l?page=3", Some(&second.rule)).unwrap();
+        assert_eq!(third.address, "https://example.org/l?page=4");
+    }
+
+    /// A `rel="next"` to another host is never followed (S1).
+    #[test]
+    fn rel_next_stays_on_the_host() {
+        let away = Dom::parse("<a rel=next href=\"https://account.insurer.example/claims?page=2\">Next</a>");
+        assert!(next(&away, "https://list.example/hosts", None).is_none());
+        let head = Dom::parse("<head><link rel=next href=\"https://elsewhere.example/p2\"></head><body><a href=\"?page=1\">2</a></body>");
+        assert_eq!(next(&head, "https://list.example/hosts", None).unwrap().address, "https://list.example/hosts?page=1");
+    }
+
     #[test]
     fn offsets_grow_by_their_own_step() {
         let dom = Dom::parse("<a href=\"?start=20\">2</a><a href=\"?start=40\">3</a><a href=\"?start=60\">4</a>");
-        let next = next(&dom, "https://example.org/s", None).unwrap();
-        assert_eq!(next.rule, Rule::Param { name: "start".into(), step: 20 });
-        assert_eq!(next.address, "https://example.org/s?start=20");
+        let first = next(&dom, "https://example.org/s", None).unwrap();
+        assert_eq!(first.address, "https://example.org/s?start=20");
+        // Learned on the second page, where the offset is in the address.
+        assert_eq!(first.rule, Rule::Param { name: "start".into(), step: 0 });
+        let dom = Dom::parse("<a href=\"?start=0\">1</a><a href=\"?start=40\">3</a><a href=\"?start=60\">4</a>");
+        let second = next(&dom, "https://example.org/s?start=20", Some(&first.rule)).unwrap();
+        assert_eq!((second.address.as_str(), second.rule), ("https://example.org/s?start=40", Rule::Param { name: "start".into(), step: 20 }));
     }
 
     /// A last page whose next is disabled, a button pager, a "Suivant" with no address: the end.

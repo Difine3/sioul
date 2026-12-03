@@ -386,7 +386,8 @@ impl Run {
         if self.addresses.contains(&next.address) {
             return self.finish(EndedBy::Repeat).map(|r| Step::Ended(Box::new(r)));
         }
-        if self.learned.is_none() {
+        // Learned once; a parameter's step not known on the page it was found on (0) is learned on the next.
+        if self.learned.is_none() || matches!(self.learned, Some(Rule::Param { step: 0, .. })) && self.learned.as_ref() != Some(&next.rule) {
             self.learned = Some(next.rule.clone());
             self.record.next = Some(next.rule.clone());
             write_record(self.door.as_ref(), &folder, &self.record)?;
