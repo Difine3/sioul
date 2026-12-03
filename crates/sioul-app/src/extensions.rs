@@ -653,6 +653,20 @@ fn connector_token() -> Result<Option<String>, ()> {
     sioul_sync::secret::named_checked(sioul_core::github::TOKEN_ENTRY).map(|t| t.filter(|t| !t.trim().is_empty())).map_err(|_| ())
 }
 
+/// The token Sioul's own GitHub connector kept on this device, for a Sign in…
+/// of GitHub's extension: only while its last problem is not a refused
+/// sign-in (GitHub refused that token: the form asks a new one). Reads the
+/// keyring: never on the window's thread.
+fn kept_connector_token(installed: &Installed) -> Option<String> {
+    (installed.offer.id == sioul_core::github::EXTENSION && installed.offer.credentials.contains(&CredField::Token) && may_hand_kept(installed.problem.as_deref())).then(connector_token).and_then(Result::ok).flatten()
+}
+
+/// Whether the connector's kept token may be handed at a Sign in…, by the
+/// extension's last problem: any but a refused sign-in.
+fn may_hand_kept(problem: Option<&str>) -> bool {
+    problem != Some(ProblemKind::SignIn.word())
+}
+
 /// Whether the move waits for this device: the GitHub extension not enabled
 /// here, and Sioul's own connector on here (the shared switch, or this
 /// device's keyring still keeping its token: the move is each device's own,
@@ -2363,6 +2377,15 @@ pub(crate) fn sign_in(qt: &QtThread, id: &str, choice: Option<String>) {
             crate::backend::set_status(&qt, say("extension-sign-in-busy", &[]));
             return;
         }
+        // The move from Sioul's own GitHub connector, begun by an Enable whose sign-in did not
+        // end well (offline, GitHub slow, Sioul quit meanwhile): the token it kept is handed
+        // again, as at Enable, rather than asked; never one GitHub refused, whose next Sign
+        // in… shows the form. It leaves the keyring after any good sign-in (`connector_forgotten`).
+        if let Some(token) = kept_connector_token(&installed) {
+            note(&id, "the sign-in given the token Sioul's own GitHub connector kept on this device");
+            signing_in(&qt, &id, &installed, choice, &[(CredField::Token, token)]);
+            return;
+        }
         // A credentials sign-in collects the fields through Sioul's own form
         // before the call; Cancel runs nothing. What became of the form is in
         // the log (shown, sent with which fields filled, cancelled, or its wait
@@ -3588,6 +3611,25 @@ mod tests {
                 assert!(words.own(key).is_some(), "{lang}: {key}");
             }
         }
+    }
+
+    /// The move's token, kept by Sioul's own GitHub connector, is handed again
+    /// at a Sign in… after an Enable whose sign-in did not end well, never
+    /// after GitHub refused it, and only to GitHub's extension.
+    #[test]
+    fn the_connector_s_token_is_handed_again_unless_github_refused_it() {
+        assert!(may_hand_kept(None), "Sioul quit during the sign-in: no problem noted");
+        assert!(may_hand_kept(Some("unreachable")), "offline at Enable");
+        assert!(may_hand_kept(Some("stopped-time")), "GitHub too slow");
+        assert!(!may_hand_kept(Some("sign-in")), "refused: the form asks a new one");
+        let other = sioul_core::extensions::manifest::parse(&format!(
+            "format = 1\nserial = 1\n[[extension]]\nid = \"t\"\nversion = \"1\"\ninterface = 1\nname = {{ en = \"T\", fr = \"T\" }}\nabout = {{ en = \"T\", fr = \"T\" }}\nbrings = [\"tasks\"]\nhosts = [\"api.example.org\"]\ncredentials = [\"token\"]\nfile = \"t.wasm\"\nsha256 = \"{}\"\n",
+            "0".repeat(64)
+        ))
+        .unwrap()
+        .offers
+        .remove(0);
+        assert_eq!(kept_connector_token(&Installed::new(other)), None, "another extension never gets it, nor reads the keyring for it");
     }
 
     /// A mail from a sender that wakes an extension (GitHub's notifications)

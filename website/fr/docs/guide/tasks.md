@@ -385,7 +385,7 @@ Le ⚙ en haut de la page :
     - **Des journées égales** : désactivé sauf si vous l’activez ;
     - **Du temps pour vous** : activé sauf si vous le désactivez.
 - **Ce qui est du travail** et **Ce qui est à vous** : les catégories qui disent à quoi sert une tâche ([Heures](hours.md)).
-- **Code**, en dernier, seulement là où le connecteur GitHub propre à Sioul (Sioul 0.1.0 et avant) était activé : « GitHub vient désormais par une extension. », avec **Activer**, qui apporte les mêmes tâches dans la même liste, avec le jeton que Sioul garde déjà. D’ici là, ces tâches restent telles quelles et ne sont plus mises à jour. Les tickets et pull requests de GitHub viennent désormais par [son extension](settings.md#extensions), dans une liste que vous choisissez.
+- **Code**, en dernier, seulement là où le connecteur GitHub propre à Sioul (Sioul 0.1.0 et avant) était activé : « GitHub vient désormais par une extension. », avec **Activer**, qui apporte les mêmes tâches dans la même liste, avec le jeton que Sioul garde déjà (si cette connexion échoue, hors ligne par exemple, **Se connecter…** de l’extension reprend ce jeton). D’ici là, ces tâches restent telles quelles et ne sont plus mises à jour. Les tickets et pull requests de GitHub viennent désormais par [son extension](settings.md#extensions), dans une liste que vous choisissez.
 
 ### Une date demandée et son heure {#a-date-asked-and-its-hour}
 

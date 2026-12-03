@@ -385,7 +385,7 @@ The ⚙ at the top of the page:
     - **Even days**: off unless you turn it on;
     - **Time for you**: on unless you turn it off.
 - **What is work** and **What is yours**: the categories that say what a task is for ([Hours](hours.md)).
-- **Code**, last, only where Sioul's own GitHub connector (Sioul 0.1.0 and before) was on: "GitHub now comes as an extension.", with **Enable**, which brings the same tasks into the same list, with the token Sioul already keeps. Until then those tasks stay as they are and are no longer refreshed. GitHub's issues and pull requests now come through [its extension](settings.md#extensions), into a list you choose.
+- **Code**, last, only where Sioul's own GitHub connector (Sioul 0.1.0 and before) was on: "GitHub now comes as an extension.", with **Enable**, which brings the same tasks into the same list, with the token Sioul already keeps (if that sign-in fails, offline for instance, the extension's **Sign in…** uses that token again). Until then those tasks stay as they are and are no longer refreshed. GitHub's issues and pull requests now come through [its extension](settings.md#extensions), into a list you choose.
 
 ### A date asked and its hour {#a-date-asked-and-its-hour}
 
