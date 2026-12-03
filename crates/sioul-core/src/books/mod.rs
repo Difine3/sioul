@@ -318,14 +318,31 @@ pub fn days_between(a: Date, b: Date) -> i64 {
     a.until(b).map_or(0, |s| i64::from(s.get_days()))
 }
 
-/// Whether a day is worked: Monday to Friday. Public holidays are not
-/// counted (not in Sioul's sources): a day said may come a day or two
-/// before the law's, never after.
+/// The country whose public holidays the books' days count: the books hold
+/// France's declarations (the micro-entrepreneur's, the DES), whose
+/// deadlines follow France's calendar wherever the person lives.
+pub const COUNTRY: &str = "FR";
+
+/// Whether a day is worked ("jour ouvré"): Monday to Friday, France's
+/// national public holidays left out (decision 34 of 26 November 2026); a
+/// regional day off or a vacation never moves a national deadline.
 pub fn working(day: Date) -> bool {
-    !matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday)
+    !matches!(day.weekday(), Weekday::Saturday | Weekday::Sunday) && !crate::holidays::is_national(COUNTRY, day)
 }
 
-/// `day`, or the next working day when it is not one (a weekend).
+/// Whether a day counts as a "jour ouvrable", as the customs count the
+/// DES's tenth: Monday to Saturday, France's national public holidays left
+/// out. Checked against the customs' published calendar for 2026 (douane.gouv.fr,
+/// "Calendrier du dépôt des déclarations d'échanges de biens et de services",
+/// read 3 December 2026): January's DES by 12 February, March's by 13 April,
+/// April's by 15 May, October's by 13 November, November's by 11 December,
+/// December's by 13 January 2027. Counting Monday to Friday instead would
+/// say 19 May for April's, after the law's 15 May.
+pub fn ouvrable(day: Date) -> bool {
+    day.weekday() != Weekday::Sunday && !crate::holidays::is_national(COUNTRY, day)
+}
+
+/// `day`, or the next working day when it is not one (a weekend, a public holiday).
 pub fn next_working(day: Date) -> Date {
     let mut d = day;
     while !working(d) {
@@ -334,12 +351,13 @@ pub fn next_working(day: Date) -> Date {
     d
 }
 
-/// The `n`-th working day of the month of `month` (its first day, any day of it).
+/// The `n`-th "jour ouvrable" of the month of `month` (its first day, any
+/// day of it): the DES's tenth (`ouvrable`).
 pub fn nth_working(month: Date, n: u32) -> Date {
     let mut d = month.first_of_month();
     let mut seen = 0;
     loop {
-        if working(d) {
+        if ouvrable(d) {
             seen += 1;
             if seen >= n.max(1) {
                 return d;

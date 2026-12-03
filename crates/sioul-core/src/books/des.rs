@@ -21,9 +21,10 @@
 //! la valeur de la minoration précédée du signe moins", same manual), its
 //! month not settled there: said so (P4-18). Values are declared in euros,
 //! rounded to the nearest euro (same manual): an invoice in another
-//! currency is listed in it, not added, and said. Working days are Monday
-//! to Friday: public holidays are not counted, so the day said may come a
-//! day or two before the law's, never after.
+//! currency is listed in it, not added, and said. Its tenth working day
+//! is a "jour ouvrable", as the customs count it: Monday to Saturday,
+//! France's national public holidays left out (`super::ouvrable`), the
+//! customs' published calendar's own days.
 
 use super::{Input, days_between, nth_working, shift_days, shift_months};
 use crate::invoice::{Invoice, Kind};

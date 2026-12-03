@@ -236,7 +236,8 @@ fn the_des_lists_a_credit_note_in_its_own_month() {
     let all = des::between(&input(&settings, &[october, credit, dollars], &none, None), day("2026-10-01"), day("2026-12-31"));
     assert_eq!(all.iter().map(|d| (d.key(), d.total, d.foreign)).collect::<Vec<_>>(), [("2026-10".to_string(), 120_000, 0), ("2026-12".to_string(), -20_000, 1)]);
     let said = des::sentences(&tr, &all[1], "EUR");
-    assert_eq!(said[0], "Services to businesses in other EU countries, December 2026 (DES): −€200, and one invoice in another currency not counted, to say in euros; to declare by 14 January 2027.");
+    // 1 January a holiday, Saturdays counted: the customs' published day (decision 34).
+    assert_eq!(said[0], "Services to businesses in other EU countries, December 2026 (DES): −€200, and one invoice in another currency not counted, to say in euros; to declare by 13 January 2027.");
     assert!(said.iter().any(|s| s.starts_with("2026-175 credits an invoice of another month")), "{said:?}");
 }
 
@@ -946,4 +947,19 @@ fn the_preset_says_the_books_rules() {
     assert!(fr.threshold.iter().filter(|t| t.id.contains("goods")).all(|t| t.counts == "all" && t.prorated));
     assert!(fr.threshold.iter().filter(|t| t.kind == "franchise-higher").all(|t| t.corrective));
     assert!(crate::invoice::presets::get("de").declaration.is_none());
+}
+
+/// The DES's tenth working day falls on the customs' own published days of
+/// 2026 (douane.gouv.fr's calendar, read 3 December 2026): Saturdays
+/// counted, France's national holidays left out (Easter Monday, 1, 8 and
+/// 14 May, 11 November, 1 January); a declaration due on a public holiday
+/// moves to the next working day, never to a Saturday (decision 34).
+#[test]
+fn the_des_falls_on_the_customs_own_days() {
+    for (month, due) in [("2026-02-01", "2026-02-12"), ("2026-04-01", "2026-04-13"), ("2026-05-01", "2026-05-15"), ("2026-11-01", "2026-11-13"), ("2026-12-01", "2026-12-11"), ("2027-01-01", "2027-01-13")] {
+        assert_eq!(super::nth_working(day(month), 10), day(due), "{month}");
+    }
+    assert_eq!(super::next_working(day("2026-12-25")), day("2026-12-28"), "Christmas on a Friday: the Monday after");
+    assert_eq!(super::next_working(day("2026-05-14")), day("2026-05-15"), "Ascension Day: the Friday");
+    assert_eq!(super::next_working(day("2026-05-15")), day("2026-05-15"));
 }
