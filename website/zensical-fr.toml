@@ -33,6 +33,7 @@ nav = [
     { "Sioul pour…" = [
       { "Les parents" = "guide/for-parents.md" },
       { "Les consultants et indépendants" = "guide/clients.md" },
+      { "Les développeurs" = "guide/for-developers.md" },
     ] },
     { "La fenêtre" = [
       { "Le Porche" = "guide/porch.md" },
