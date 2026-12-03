@@ -590,14 +590,15 @@ fn channels(verb: &str, json: &str) -> String {
                 }
             };
             let ledger = Ledger::load(&Ledger::default_path());
-            // The notifications' ledger, this device's memory of what it held and told: without its
-            // lock, a write lost costs one notification decided again at its next post, nothing of yours.
-            let plan = sioul_core::filelock::with_lock_or_unlocked(&path, || {
+            // The only record of what each channel was before Sioul made it silent (`keep` writes
+            // it under the same lock): never written without its lock. Refused, nothing changes
+            // this time, as when the choices do not read.
+            let planned: Result<appnotes::ChannelPlan, sioul_core::filelock::LockRefused> = sioul_core::filelock::with_lock(&path, || {
                 let mut silenced = match appnotes::Silenced::load(&path) {
                     Ok(silenced) => silenced,
                     Err(e) => {
                         eprintln!("Notes: {e}");
-                        return appnotes::ChannelPlan::default();
+                        return Ok(appnotes::ChannelPlan::default());
                     }
                 };
                 let plan = appnotes::channels_plan(&ledger, &choices, &silenced, linked);
@@ -609,7 +610,11 @@ fn channels(verb: &str, json: &str) -> String {
                         eprintln!("Notes: {e}");
                     }
                 }
-                plan
+                Ok(plan)
+            });
+            let plan = planned.unwrap_or_else(|refused| {
+                eprintln!("Notes: {refused}");
+                appnotes::ChannelPlan::default()
             });
             json!({
                 "silence": plan.silence.iter().map(|(package, channel)| json!({ "package": package, "channel": channel })).collect::<Vec<_>>(),
