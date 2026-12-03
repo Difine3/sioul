@@ -281,6 +281,10 @@ pub enum Step {
     Saved { page: usize, next: Option<String> },
     /// A site's check: the page was not kept. Wait for the person, then give the next page that loads.
     Challenge,
+    /// The view shows a page of another site than the capture's (a click,
+    /// a sign-in's detour): not kept. Wait, as at a challenge, until it is
+    /// back on the capture's site (review of the bookmarks, S1).
+    Elsewhere,
     /// The same text as the page before: the step has not shown yet. Save the page again in 2 s.
     Unchanged,
     /// The limit reached: ask "Go on for 200 more" (`go_on`), else end with `EndedBy::Limit`.
@@ -302,6 +306,8 @@ pub struct Run {
     same: u8,
     /// The next page, held while the limit asks.
     waiting: Option<String>,
+    /// The site of its first page (`sites::domain_of`): no page of another is kept.
+    site: String,
 }
 
 impl Run {
@@ -334,7 +340,7 @@ impl Run {
         };
         let folder = format!("{}/{id}", captures_of(bookmark));
         write_record(door.as_ref(), &folder, &record)?;
-        Ok(Run { door, folder, record, learned: None, hashes: Vec::new(), addresses: Vec::new(), after_a_list: false, limit: LIMIT, same: 0, waiting: None })
+        Ok(Run { door, folder, record, learned: None, hashes: Vec::new(), addresses: Vec::new(), after_a_list: false, limit: LIMIT, same: 0, waiting: None, site: String::new() })
     }
 
     pub fn record(&self) -> &Record {
@@ -346,8 +352,14 @@ impl Run {
         let Some(read) = mhtml::read(archive) else { return Err(Error::Refused("the page's archive")) };
         let address = if read.address.is_empty() { shown.to_string() } else { read.address.clone() };
         let dom = Dom::parse(&read.html);
-        if challenge::is_challenge(&dom, self.after_a_list) {
+        if challenge::is_challenge(&dom, &read.locations, self.after_a_list) {
             return Ok(Step::Challenge);
+        }
+        // Only the capture's own site is kept: a page the view wandered to
+        // (a link clicked, a popup, a sign-in's detour) waits to come back.
+        let site = crate::sites::domain_of(&crate::sites::host_of(&address));
+        if !self.site.is_empty() && site != self.site {
+            return Ok(Step::Elsewhere);
         }
         let text = extract::markdown(&dom, &address);
         let hashed = hash(&text);
@@ -376,6 +388,9 @@ impl Run {
         self.record.pages.push(Page { n, address: address.clone(), title: dom.title(), saved, text_hash: hashed.clone(), rows, bytes: Bytes { html: html.len() as u64, mhtml: mht.len() as u64, md: md.len() as u64 } });
         self.hashes.push(hashed);
         self.addresses.push(address.clone());
+        if self.site.is_empty() {
+            self.site = site;
+        }
         self.after_a_list = dom.first("table").is_some();
         write_record(self.door.as_ref(), &folder, &self.record)?;
         if self.record.how == How::Page {
@@ -494,6 +509,19 @@ mod tests {
             Step::Ended(record) => assert_eq!((record.ended_by, record.pages.len()), (EndedBy::Repeat, 1)),
             other => panic!("{other:?}"),
         }
+    }
+
+    /// A page of another site, shown while a list is followed, is never kept: the capture waits for its own site (S1).
+    #[test]
+    fn a_page_of_another_site_is_not_kept() {
+        let door: Arc<dyn Door> = Arc::new(Memory::new());
+        let id = web(door.as_ref());
+        let mut run = Run::start(door.clone(), &id, How::Follow, None, "test").unwrap();
+        assert!(matches!(run.page(&mhtml::make(&address(0), &list_page(0, 3), &[]), &address(0)).unwrap(), Step::Saved { .. }));
+        let away = "https://account.insurer.example/claims";
+        assert_eq!(run.page(&mhtml::make(away, &list_page(7, 9), &[]), away).unwrap(), Step::Elsewhere);
+        assert!(matches!(run.page(&mhtml::make(&address(1), &list_page(1, 3), &[]), &address(1)).unwrap(), Step::Saved { page: 2, .. }));
+        assert!(run.record().pages.iter().all(|p| p.address.starts_with("https://list.example/")));
     }
 
     #[test]

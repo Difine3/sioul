@@ -19,6 +19,10 @@ pub struct Archive {
     pub html: String,
     /// How many parts it holds (the page, its styles, its pictures, its frames).
     pub parts: usize,
+    /// Every other part's address (`Content-Location`): where a frame came
+    /// from, since Blink writes a frame's `src` as `cid:frame-…@mhtml.blink`
+    /// in the page (checked on Qt WebEngine 6.11): what a challenge's frame is seen by.
+    pub locations: Vec<String>,
 }
 
 /// The archive read; `None` when it holds no HTML part (not an archive, or an empty one).
@@ -26,6 +30,7 @@ pub fn read(bytes: &[u8]) -> Option<Archive> {
     let message = MessageParser::default().parse(bytes)?;
     let snapshot = message.header_raw("Snapshot-Content-Location").map(|v| v.trim().to_string());
     let parts = message.parts.len();
+    let locations: Vec<String> = message.parts.iter().filter_map(|p| p.content_location()).map(|l| l.trim().to_string()).filter(|l| !l.is_empty()).collect();
     for part in &message.parts {
         let html = part.content_type().is_some_and(|t| t.ctype().eq_ignore_ascii_case("text") && t.subtype().is_some_and(|s| s.eq_ignore_ascii_case("html")));
         if !html {
@@ -37,8 +42,9 @@ pub fn read(bytes: &[u8]) -> Option<Archive> {
             _ => continue,
         };
         let located = part.content_location().map(|l| l.trim().to_string());
-        let address = snapshot.clone().or(located).unwrap_or_default();
-        return Some(Archive { address, html: text, parts: parts.saturating_sub(1) });
+        let address = snapshot.clone().or(located.clone()).unwrap_or_default();
+        let locations = locations.into_iter().filter(|l| Some(l) != located.as_ref()).collect();
+        return Some(Archive { address, html: text, parts: parts.saturating_sub(1), locations });
     }
     None
 }
@@ -91,6 +97,7 @@ mod tests {
         assert_eq!(archive.address, "https://example.org/list?page=2");
         assert_eq!(archive.html.trim_end(), html);
         assert_eq!(archive.parts, 3);
+        assert_eq!(archive.locations, ["https://example.org/a.css", "https://example.org/p.png"]);
         assert!(read(b"not an archive at all").is_none());
     }
 }

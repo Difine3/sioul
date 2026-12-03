@@ -127,6 +127,7 @@ fn capture_list(door: Arc<dyn Door>, bookmark: &str, site: &Site) -> (capture::R
             }
             capture::Step::Unchanged => {}
             capture::Step::Limit { .. } => panic!("no limit within 35 pages"),
+            capture::Step::Elsewhere => panic!("the stand-in site never leaves itself"),
             capture::Step::Ended(record) => return (*record, pauses),
         }
     }

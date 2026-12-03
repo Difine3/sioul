@@ -207,6 +207,7 @@ pub(crate) fn page_saved(key: &str, path: &str, shown: &str) -> String {
         Some(Err(e)) => json!({ "step": "error", "problem": words(&e) }),
         Some(Ok(capture::Step::Saved { page, next })) => json!({ "step": "saved", "page": page, "next": next }),
         Some(Ok(capture::Step::Challenge)) => json!({ "step": "challenge" }),
+        Some(Ok(capture::Step::Elsewhere)) => json!({ "step": "elsewhere" }),
         Some(Ok(capture::Step::Unchanged)) => json!({ "step": "unchanged" }),
         Some(Ok(capture::Step::Limit { pages })) => json!({ "step": "limit", "page": pages }),
         Some(Ok(capture::Step::Ended(record))) => {
