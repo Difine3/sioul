@@ -235,8 +235,7 @@ fn prune() {
 
 /// A new job's id: when, what, and four letters: "20261007-153012-train-kxqa".
 fn new_id(kind: &str) -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let mut n = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    let mut n = sioul_core::ids::random_u64();
     let letters: String = (0..4)
         .map(|_| {
             let letter = char::from(b'a' + (n % 26) as u8);

@@ -308,12 +308,11 @@ pub fn new_message_id() -> String {
 
 /// A name unique enough for a draft or a Message-ID: the time, and a little of the process.
 fn new_id() -> String {
-    use std::hash::{Hash, Hasher};
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    let mut hasher = std::collections::hash_map::DefaultHasher::new();
-    now.hash(&mut hasher);
-    std::process::id().hash(&mut hasher);
-    format!("{:x}{:08x}", now.as_secs(), hasher.finish() as u32)
+    // The time, then 32 bits from the system's secure random source (`ids`),
+    // never a hash of the time alone: the shape of the ids made before.
+    let random: [u8; 4] = crate::ids::random_bytes();
+    format!("{:x}{:08x}", now.as_secs(), u32::from_le_bytes(random))
 }
 
 /// Whether `path` is one of the files Sioul copied for a draft from another

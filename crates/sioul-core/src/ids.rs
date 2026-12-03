@@ -6,30 +6,30 @@
 //! merge each by its id (`sioul_sync::share`, format 2), so that two the same
 //! stay two, and one changed on two devices stays one.
 //!
-//! 128 bits, random, as the sharing's own ids are, shaped as a UUID
-//! (version 4): two halves hashed by keys the system draws at random for
-//! this process (`RandomState`, as `everywhere::new_id` does), over the time,
-//! a counter and the process. Nothing of what the id names is in it.
+//! 128 bits drawn from the system's secure random source (`getrandom`,
+//! through the sealed store's own `OsRng`), shaped as a UUID (version 4).
+//! Nothing of what the id names is in it. Ids made before 4 December 2026
+//! were hashed from the time, a counter and the process (`RandomState`):
+//! they keep their shape and stay valid, and nothing is written again.
 
-use std::hash::{BuildHasher, Hasher};
-use std::sync::atomic::{AtomicU64, Ordering};
+use chacha20poly1305::aead::rand_core::RngCore;
+use chacha20poly1305::aead::OsRng;
+
+/// `N` bytes from the system's secure random source.
+pub fn random_bytes<const N: usize>() -> [u8; N] {
+    let mut bytes = [0u8; N];
+    OsRng.fill_bytes(&mut bytes);
+    bytes
+}
+
+/// 64 bits from the system's secure random source.
+pub fn random_u64() -> u64 {
+    u64::from_le_bytes(random_bytes())
+}
 
 /// A new id: "1c0e5d2a-…-4…", never the same twice.
 pub fn new() -> String {
-    static COUNT: AtomicU64 = AtomicU64::new(0);
-    let count = COUNT.fetch_add(1, Ordering::Relaxed);
-    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_nanos();
-    let half = |which: u8| {
-        let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-        hasher.write_u128(now);
-        hasher.write_u64(count);
-        hasher.write_u32(std::process::id());
-        hasher.write_u8(which);
-        hasher.finish().to_le_bytes()
-    };
-    let mut bytes = [0u8; 16];
-    bytes[..8].copy_from_slice(&half(0));
-    bytes[8..].copy_from_slice(&half(1));
+    let mut bytes: [u8; 16] = random_bytes();
     // Version 4 (random), variant 1, as a UUID says it.
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
     bytes[8] = (bytes[8] & 0x3f) | 0x80;

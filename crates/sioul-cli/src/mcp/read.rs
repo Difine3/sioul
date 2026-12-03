@@ -64,8 +64,7 @@ fn head(text: &str) -> (String, usize) {
 /// A mark nobody can guess, made for one answer: twelve letters (no digit,
 /// so that no mask can take it for a number).
 fn mark() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let mut n = std::collections::hash_map::RandomState::new().build_hasher().finish();
+    let mut n = sioul_core::ids::random_u64();
     (0..12)
         .map(|_| {
             let letter = char::from(b'a' + (n % 26) as u8);

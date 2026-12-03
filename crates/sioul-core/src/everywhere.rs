@@ -1187,15 +1187,10 @@ fn address_key(text: &str) -> String {
 
 /// A new id: the time and a hash keyed at random for this process.
 pub fn new_id() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    use std::sync::atomic::{AtomicU64, Ordering};
-    static COUNT: AtomicU64 = AtomicU64::new(0);
     let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default();
-    let mut hasher = std::collections::hash_map::RandomState::new().build_hasher();
-    hasher.write_u128(now.as_nanos());
-    hasher.write_u64(COUNT.fetch_add(1, Ordering::Relaxed));
-    hasher.write_u32(std::process::id());
-    format!("{:x}{:016x}", now.as_secs(), hasher.finish())
+    // The time, then 64 bits from the system's secure random source (`ids`):
+    // the shape of the ids made before, which stay valid.
+    format!("{:x}{:016x}", now.as_secs(), crate::ids::random_u64())
 }
 
 impl People {
