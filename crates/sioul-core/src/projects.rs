@@ -697,19 +697,32 @@ impl ProjectStore {
     /// The routes a rule of the list does the work of now, marked retired
     /// (`Route::retired`): any rule whose `origin` names the route by its id
     /// (`project/<project>/route/<id>`, or its task's), on, off or changed
-    /// since. Such a route never acts here; only its rule does.
+    /// since; and any route of a project one of whose converted rules says
+    /// exactly what the route says (the same "when", tying to that
+    /// project), whatever id names it: a route given another id on another
+    /// device, or none, is the same route. Such a route never acts here;
+    /// only its rule does.
     pub fn retire_converted(&mut self, rules: &crate::wiring::store::Rules) {
-        let named: std::collections::BTreeSet<(String, String)> = rules
-            .rules
-            .iter()
-            .filter_map(|r| match r.origin.split('/').collect::<Vec<_>>().as_slice() {
+        let parts = |origin: &str| -> Option<(String, String)> {
+            match origin.split('/').collect::<Vec<_>>().as_slice() {
                 ["project", project, "route", id] | ["project", project, "route", id, "task"] => Some(((*project).to_string(), (*id).to_string())),
                 _ => None,
-            })
+            }
+        };
+        let named: std::collections::BTreeSet<(String, String)> = rules.rules.iter().filter_map(|r| parts(&r.origin)).collect();
+        // A converted route's rule, by its project: what it says.
+        let said: Vec<(String, &crate::wiring::store::When)> = rules
+            .rules
+            .iter()
+            .filter(|r| r.then.kind == "message" && r.then.action == "tie-to-project")
+            .filter_map(|r| parts(&r.origin).map(|(project, _)| (project, &r.when)))
             .collect();
         for project in &mut self.projects {
             for route in &mut project.routes {
-                route.retired = !route.id.is_empty() && named.contains(&(project.id.clone(), route.id.clone()));
+                let by_id = !route.id.is_empty() && named.contains(&(project.id.clone(), route.id.clone()));
+                let when = crate::wiring::readers::when_of(route);
+                let by_words = !when.conditions.is_empty() && said.iter().any(|(p, w)| *p == project.id && **w == when);
+                route.retired = by_id || by_words;
             }
         }
     }
@@ -923,10 +936,41 @@ pub fn remove_project(file: &Path, project_id: &str) -> Result<(), String> {
 /// newer Sioul's) stays as it is when the route is written again.
 const ROUTE_KEYS: [&str; 7] = ["id", "from_domains", "from_addresses", "subject_contains", "text_contains", "attachment_contains", "makes"];
 
+/// What a route says, without its id or its layout: each key this Sioul
+/// writes and its values, trimmed, in a fixed order (`derived_route_id`).
+fn route_words(table: &Table) -> String {
+    let mut out = String::new();
+    for key in ROUTE_KEYS.iter().filter(|k| **k != "id") {
+        let values: Vec<String> = match table.get(key) {
+            Some(item) => match item.as_array() {
+                Some(list) => list.iter().map(|v| v.as_str().map_or_else(|| v.to_string().trim().to_string(), |s| s.trim().to_string())).collect(),
+                None => vec![item.as_str().map_or_else(|| item.to_string().trim().to_string(), |s| s.trim().to_string())],
+            },
+            None => Vec::new(),
+        };
+        out.push_str(key);
+        out.push('=');
+        out.push_str(&values.join("\u{1f}"));
+        out.push('\n');
+    }
+    out
+}
+
+/// The id a route written without one is given (`give_route_ids`): worked
+/// out from its project, what it says, and how many routes saying the same
+/// come before it in that project, so that two devices giving ids to the
+/// same file give the same ids, and the rules they convert from it are one
+/// (3 December 2026: a phone and a computer converting within a minute
+/// each gave random ids, and every route became two rules).
+pub fn derived_route_id(project_id: &str, words: &str, nth: usize) -> String {
+    crate::holders::uuid_v5(&crate::holders::NAMESPACE, &format!("route\n{project_id}\n{nth}\n{words}"))
+}
+
 /// Gives an id to every route written without one (an older Sioul's, or one
 /// written by hand), in place, its words untouched: the routes' identity
 /// before they are converted into rules (`wiring::migrate`), which name them
-/// by it alone. What it gave: each project's id and the id given.
+/// by it alone. The id is the same on every device (`derived_route_id`).
+/// What it gave: each project's id and the id given.
 pub fn give_route_ids(file: &Path) -> Result<Vec<(String, String)>, String> {
     crate::filelock::with_lock(file, || {
         let mut doc = read_doc(file, false)?;
@@ -935,8 +979,22 @@ pub fn give_route_ids(file: &Path) -> Result<Vec<(String, String)>, String> {
         for project_id in ids {
             let Some(project) = entry_mut(&mut doc, &project_id) else { continue };
             let Some(routes) = project.get_mut("route").and_then(Item::as_array_of_tables_mut) else { continue };
-            for table in routes.iter_mut().filter(|t| id_of(t).is_none_or(|id| id.trim().is_empty())) {
-                let id = crate::ids::new();
+            let taken: std::collections::BTreeSet<String> = routes.iter().filter_map(id_of).map(str::to_string).collect();
+            let mut seen: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+            for table in routes.iter_mut() {
+                let words = route_words(table);
+                let nth = seen.entry(words.clone()).or_insert(0);
+                *nth += 1;
+                if id_of(table).is_some_and(|id| !id.trim().is_empty()) {
+                    continue;
+                }
+                let mut n = *nth;
+                let mut id = derived_route_id(&project_id, &words, n);
+                // Never an id another route of the project has already.
+                while taken.contains(&id) || given.iter().any(|(p, g): &(String, String)| *p == project_id && *g == id) {
+                    n += 1;
+                    id = derived_route_id(&project_id, &words, n);
+                }
                 table["id"] = toml_edit::value(id.as_str());
                 given.push((project_id.clone(), id));
             }

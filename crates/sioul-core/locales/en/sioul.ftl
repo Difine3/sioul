@@ -11633,6 +11633,21 @@ rules-migrate-done = { $count ->
        *[other] { $count } older settings are rules now.
     }
 rules-migrate-nothing = Nothing to convert.
+rules-twins-none = No rule does exactly what another one does.
+rules-twins-would = { $count ->
+        [one] One rule does exactly what another one does, and would be removed:
+       *[other] { $count } rules do exactly what another one does, and would be removed:
+    }
+rules-twins-removing = { $count ->
+        [one] One rule does exactly what another one does, and is removed:
+       *[other] { $count } rules do exactly what another one does, and are removed:
+    }
+rules-twins-ids = Rule { $twin }, the same as rule { $kept }, which stays.
+rules-twins-removed = { $count ->
+        [one] One rule removed.
+       *[other] { $count } rules removed.
+    }
+rules-twin = The same as another rule: it does nothing more, and Sioul runs the other one. Remove it when you like.
 rule-preset-missed-call-task = When a call from someone in your address books is missed, a task to call them back is made; when a call of yours to them does not reach them, a task to call them again. One task for each person: another such call adds its time to it.
 rule-preset-call-closes-task = When you spoke with someone on the phone, the task to call them back is done.
 rule-preset-bank-line-joined = When a line of your bank's export comes in, it is joined to the payment it is, and an invoice it pays is marked paid.

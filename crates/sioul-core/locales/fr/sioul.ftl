@@ -9839,8 +9839,9 @@ cli-spam-import--remove = Retire cette source : le prochain entraînement appr
 cli-spam-why = Pourquoi le filtre juge un courriel comme il le fait : les mots et les faits d’en-tête qui ont pesé (pour vous : il montre les mots du courriel)
 cli-topics = Les thèmes des courriels mesurés sur cet ordinateur : les thèmes que proposeraient vos dossiers, vos projets et les catégories de vos contacts, et comment un modèle de ces thèmes trie vos courriels
 cli-topics-train = Entraîne le modèle des thèmes sur chaque courriel gardé ici, vos thèmes et ce que vous en avez dit (ce que fait la tâche de chaque semaine après le filtre à indésirables) : les thèmes qui passent le seuil (20 courriels de 3 expéditeurs, ou 50 d’un seul organisme) appris, la table remplacée seulement si elle n’est pas moins bonne, puis les courriels gardés ici jugés par elle. --no-replace mesure sans rien écrire
-cli-rules = Vos règles : les anciens réglages (les routes des projets et leurs tâches, les expéditeurs des thèmes, les règles qu’un Sioul plus ancien a enregistrées) convertis en règles de la liste, `migrate --dry-run` disant ce qui change
+cli-rules = Vos règles : les anciens réglages (les routes des projets et leurs tâches, les expéditeurs des thèmes, les règles qu’un Sioul plus ancien a enregistrées) convertis en règles de la liste, `migrate --dry-run` disant ce qui change ; les règles qui font ce qu’une autre fait, listées par `twins --dry-run` et retirées par `twins`
 cli-rules-migrate = Les anciens réglages (les routes des projets et leurs tâches, les expéditeurs des thèmes, les règles qu’un Sioul plus ancien a enregistrées) deviennent des règles de la liste, chacune faisant ce qu’il faisait ; ce qui ne le peut pas reste où il est, et dit pourquoi. Rien ne change avec --dry-run
+cli-rules-twins = Les règles qui font exactement ce qu’une autre fait (deux appareils convertissant les mêmes réglages en ont fait) : chacune dite avec celle gardée, puis retirée. Celle gardée est celle qui agit. Rien ne change avec --dry-run
 cli-topics-seeds = Les thèmes que Sioul proposerait à partir de vos dossiers, des catégories de vos contacts et des expéditeurs des thèmes prédéfinis (presets/topics.json), parmi tous les courriels gardés ici (Envoyés et archives compris) ; les correspondances de chaque thème prédéfini, comptées
 cli-topics-eval = Entraîne le classifieur de fastText sur les thèmes proposés et le teste dans l’ordre du temps : chaque façon de dire « aucun thème », avec et sans les mots de l’expéditeur, à chaque nombre de cases ; la façon gardée, repliée et vérifiée ; ses changements
 cli-topics-eval--threads = Les fils d’exécution de fastText (les cœurs de l’ordinateur)
@@ -12067,6 +12068,21 @@ rules-migrate-done = { $count ->
        *[other] { $count } anciens réglages sont maintenant des règles.
     }
 rules-migrate-nothing = Rien à convertir.
+rules-twins-none = Aucune règle ne fait exactement ce qu’une autre fait.
+rules-twins-would = { $count ->
+        [one] Une règle fait exactement ce qu’une autre fait, et serait retirée :
+       *[other] { $count } règles font exactement ce qu’une autre fait, et seraient retirées :
+    }
+rules-twins-removing = { $count ->
+        [one] Une règle fait exactement ce qu’une autre fait, et est retirée :
+       *[other] { $count } règles font exactement ce qu’une autre fait, et sont retirées :
+    }
+rules-twins-ids = La règle { $twin }, la même que la règle { $kept }, qui reste.
+rules-twins-removed = { $count ->
+        [one] Une règle retirée.
+       *[other] { $count } règles retirées.
+    }
+rules-twin = La même qu’une autre règle : elle ne fait rien de plus, et Sioul fait agir l’autre. Retirez-la quand vous voulez.
 rule-preset-missed-call-task = Quand un appel d’une personne de vos carnets d’adresses est manqué, une tâche pour la rappeler est créée ; quand un de vos appels ne la joint pas, une tâche pour réessayer. Une tâche par personne : un autre de ces appels y ajoute son heure.
 rule-preset-call-closes-task = Quand vous vous êtes parlé au téléphone, la tâche pour rappeler la personne est faite.
 rule-preset-bank-line-joined = Quand une ligne de l’export de votre banque arrive, elle est jointe au paiement qu’elle est, et une facture qu’elle règle est marquée payée.

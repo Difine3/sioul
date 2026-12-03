@@ -317,7 +317,8 @@ enum Command {
     #[command(subcommand)]
     Topics(topics::TopicsCommand),
     /// Your rules: older settings (projects' routes and their tasks, topics' senders, rules an
-    /// older Sioul saved) converted into rules of the list, `migrate --dry-run` saying what changes.
+    /// older Sioul saved) converted into rules of the list, `migrate --dry-run` saying what changes;
+    /// rules that do what another one does, listed by `twins --dry-run` and removed by `twins`.
     #[command(subcommand)]
     Rules(rules::RulesCommand),
     /// What Sioul keeps on this device, sealed: its files read and written through the seal.

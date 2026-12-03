@@ -278,3 +278,23 @@ fn a_later_phase_s_rule_is_never_rewritten_nor_lowered() {
     assert_eq!(Rules::load(&path).unwrap().get(&id).unwrap().needs, 2, "never lowered");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Twins: a rule doing exactly what an earlier one does is never run; off,
+/// or doing something else, it is no twin; the earliest of a family acts.
+#[test]
+fn a_twin_is_never_run() {
+    let rule = |id: &str, since: i64, on: bool, domain: &str| Rule {
+        id: id.into(),
+        on,
+        since,
+        when: When { kind: "message".into(), event: "arrives".into(), conditions: vec![Condition { field: "sender-domain".into(), test: "is".into(), value: vec![domain.into()], until: String::new() }], ..When::default() },
+        then: Then { kind: "none".into(), action: "tell".into(), with: Default::default() },
+        ..Rule::default()
+    };
+    let mut list = Rules::default();
+    list.rules = vec![rule("b", 5, true, "a.example"), rule("a", 5, true, "a.example"), rule("c", 1, false, "a.example"), rule("d", 9, true, "b.example"), rule("e", 7, true, "a.example")];
+    let running: Vec<&str> = list.running().map(|r| r.id.as_str()).collect();
+    assert_eq!(running, ["a", "d"], "same moment: the smallest id acts; off is no twin");
+    let twins: Vec<(String, String)> = list.twins().into_iter().collect();
+    assert_eq!(twins, [("b".to_string(), "a".to_string()), ("e".to_string(), "a".to_string())]);
+}

@@ -488,10 +488,37 @@ impl Rules {
         before != self.models.len()
     }
 
-    /// The rules that run here now (`Rule::runs`); none when the list is of a newer format.
+    /// The rules that run here now (`Rule::runs`), each twin left out
+    /// (`twins`: what it does, another rule does already); none when the
+    /// list is of a newer format.
     pub fn running(&self) -> impl Iterator<Item = &Rule> {
         let read_only = self.read_only();
-        self.rules.iter().filter(move |r| !read_only && r.runs())
+        let twins = self.twins();
+        self.rules.iter().filter(move |r| !read_only && r.runs() && !twins.contains_key(&r.id))
+    }
+
+    /// The rules that do exactly what another rule that runs does (the same
+    /// "when", the same "then"), by their id, each with the id of the one
+    /// that acts for both: the one acting from the earliest, then the
+    /// smallest id, so that every device keeps the same one. A twin does
+    /// nothing more than its first: it is never run (`running`), and the
+    /// list says so; nothing here removes it (`sioul rules twins`, which
+    /// the person runs, does). Two devices converting the same settings
+    /// before 4 December 2026 made such twins (docs/rules.md, "Twins").
+    pub fn twins(&self) -> BTreeMap<String, String> {
+        let mut first: Vec<&Rule> = Vec::new();
+        let mut out = BTreeMap::new();
+        let mut runs: Vec<&Rule> = self.rules.iter().filter(|r| r.runs()).collect();
+        runs.sort_by(|a, b| (a.since, &a.id).cmp(&(b.since, &b.id)));
+        for rule in runs {
+            match first.iter().find(|f| f.when == rule.when && f.then == rule.then) {
+                Some(kept) => {
+                    out.insert(rule.id.clone(), kept.id.clone());
+                }
+                None => first.push(rule),
+            }
+        }
+        out
     }
 
     /// Written whole, next to its place then moved: each entry as it was

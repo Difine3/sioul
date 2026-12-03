@@ -163,3 +163,77 @@ fn routes_get_their_identity_first_and_are_retired_by_their_rule() {
     assert!(ProjectStore::load(&dir).unwrap().projects[0].routes.iter().all(|r| r.id.is_empty()));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Two devices converting the same routes, each before the other's ids
+/// arrived (3 December 2026: a computer and a phone within a minute): each
+/// gives the routes the same ids, so their rules are one rule per route once
+/// the sharing joins the lists. Random ids made every route two rules.
+#[test]
+fn two_devices_converting_the_same_routes_make_one_rule_each() {
+    crate::config::stand_ins_only();
+    let base = std::env::temp_dir().join(format!("sioul-wiring-migrate-two-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    let text = "[[project]]\nid = \"taxes\"\ntitle = \"Taxes\"\n\n[[project.route]]\nfrom_domains = [\"impots.example\"]\n\n[[project.route]]\nfrom_domains = [\"impots.example\"]\n\n[[project.route]]\nsubject_contains = [\"avis\"]\n";
+    let tr = Translator::new("en");
+    let mut lists = Vec::new();
+    for device in ["computer", "phone"] {
+        let dir = base.join(device);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join(crate::projects::FILE);
+        // The same routes, laid out apart (the sharing writes its own layout).
+        let laid = if device == "phone" { text.replace(" = ", "=") } else { text.to_string() };
+        std::fs::write(&file, laid).unwrap();
+        let given = crate::projects::give_route_ids(&file).unwrap();
+        assert_eq!(given.len(), 3);
+        let ids: std::collections::BTreeSet<&String> = given.iter().map(|(_, id)| id).collect();
+        assert_eq!(ids.len(), 3, "two routes saying the same are still two: {given:?}");
+        let read = readers::of_projects(&ProjectStore::load(&dir).unwrap());
+        let rules_path = dir.join(FILE);
+        let list = Rules::load(&rules_path).unwrap();
+        let the_plan = plan(&read, &list, &names(), &tr);
+        Rules::change(&rules_path, |rules| apply(rules, &the_plan, 1_795_000_000)).unwrap().unwrap();
+        lists.push(Rules::load(&rules_path).unwrap());
+    }
+    // The sharing joins the two lists by id.
+    let mut joined: std::collections::BTreeMap<String, Rule> = std::collections::BTreeMap::new();
+    for list in &lists {
+        for rule in &list.rules {
+            joined.entry(rule.id.clone()).or_insert_with(|| rule.clone());
+        }
+    }
+    assert_eq!(joined.len(), 3, "one rule per route on both devices: {:#?}", joined.keys());
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// The doubled state as a list held it on 3 December 2026: each converted
+/// route twice, the second naming a route id its project does not have. The
+/// list runs one of each pair (`Rules::twins`, the earliest), and a route is
+/// retired by the rule saying what it says, whatever id names it.
+#[test]
+fn a_doubled_conversion_acts_once_and_keeps_its_routes_retired() {
+    let mine = |id: &str, since: i64, route: &str| Rule {
+        id: id.into(),
+        on: true,
+        since,
+        origin: format!("project/taxes/route/{route}"),
+        when: When { kind: "message".into(), event: "arrives".into(), join: Join::All, conditions: vec![Condition { field: "sender-domain".into(), test: "is".into(), value: vec!["impots.example".into()], until: String::new() }] },
+        then: Then { kind: "message".into(), action: "tie-to-project".into(), with: [("project".to_string(), crate::wiring::store::Param::Text("taxes".into()))].into_iter().collect() },
+        ..Rule::default()
+    };
+    let mut list = Rules::default();
+    list.rules = vec![mine("from-computer", 100, "r1"), mine("from-phone", 153, "elsewhere")];
+    let running: Vec<&str> = list.running().map(|r| r.id.as_str()).collect();
+    assert_eq!(running, ["from-computer"], "each mail acted on once");
+    assert_eq!(list.twins().get("from-phone").map(String::as_str), Some("from-computer"));
+    // A route whose id no rule names is retired by the rule that says what it says.
+    let mut store = store();
+    store.projects[0].routes[0].id = "given-elsewhere".into();
+    store.retire_converted(&list);
+    assert!(store.projects[0].routes[0].retired, "the same route, under another id");
+    let card = crate::card::Card::from_bytes(b"From: avis@impots.example\r\nSubject: Avis\r\n\r\nText.\r\n").unwrap();
+    assert!(store.route(&card).is_empty(), "the rule alone acts");
+    // A route saying something else stays a route.
+    store.projects[0].routes[0].from_domains = vec!["urssaf.example".into()];
+    store.retire_converted(&list);
+    assert!(!store.projects[0].routes[0].retired);
+}
