@@ -243,7 +243,9 @@ pub fn folder(reader: &dyn Reader, account: &str, root: &Path, local: &str, fill
         private_dir(parent);
     }
     let header = header_of(reader);
-    crate::filelock::with_lock(&path, || {
+    // A cache of what each message's file said to the reader, written whole
+    // beside and renamed: without its lock, a line lost is read again.
+    crate::filelock::with_lock_or_unlocked(&path, || {
         let (known, count, fresh) = match read_file(&path, &header) {
             Some((known, count)) => (known, count, false),
             None => (HashMap::new(), 0, true),

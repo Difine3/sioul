@@ -1492,11 +1492,13 @@ mod tests {
                         assert!(LocalLinks::add_all(kept, &[edge]).unwrap());
                     }
                     // The note read again under the notes' lock, then written.
-                    notes::with_lock_in(state, || {
+                    let written: Result<(), crate::filelock::LockRefused> = notes::with_lock_in(state, || {
                         let change = loaded.tie(&format!("mid:note-{writer}@example.org"), "sioul:note/plan.md", now).unwrap();
                         assert_eq!(change.kind, Kind::Note);
                         notes::write(vault_dir, "plan.md", &change.text).unwrap();
+                        Ok(())
                     });
+                    written.unwrap();
                     notes::create_in(state, vault_dir, "", "Meeting", &format!("# Meeting\n\nWriter {writer}\n")).unwrap();
                 });
             }

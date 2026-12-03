@@ -365,7 +365,9 @@ fn told(_account: &str, files: &[PathBuf], window: Option<Window>, hold: bool) {
     // now: on the Porch only), those waiting for their time, and those of the
     // batch, waiting until it is told (Sioul stopped before, they come with
     // "The Porch opens").
-    let letters = sioul_core::filelock::with_lock(&path, || {
+    // The mail notifications' ledger, this device's memory of what it told: without its lock
+    // (refused), a write lost costs at most a message told twice, nothing of yours.
+    let letters = sioul_core::filelock::with_lock_or_unlocked(&path, || {
         let mut ledger = Ledger::load(&path);
         let sorted = mailnote::sort(&arrivals, &ledger, newsletters, |t| seen.fate(t));
         for key in &sorted.never {
@@ -537,7 +539,9 @@ fn claim(letters: Vec<Letter>, gone: &[String], stamp: i64) -> Vec<Letter> {
 /// `claim`, with the ledger at `path` and the messages another device told (`elsewhere`).
 fn claim_in(path: &std::path::Path, elsewhere: &std::collections::BTreeSet<String>, letters: Vec<Letter>, gone: &[String], stamp: i64) -> Vec<Letter> {
     let path = path.to_path_buf();
-    sioul_core::filelock::with_lock(&path, || {
+    // The mail notifications' ledger, this device's memory of what it told: without its lock
+    // (refused), a write lost costs at most a message told twice, nothing of yours.
+    sioul_core::filelock::with_lock_or_unlocked(&path, || {
         let mut ledger = Ledger::load(&path);
         let (mut seen, mut messages) = (std::collections::BTreeSet::new(), std::collections::BTreeSet::new());
         let mut gone: Vec<String> = gone.to_vec();

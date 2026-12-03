@@ -460,6 +460,12 @@ impl std::fmt::Display for Fault {
     }
 }
 
+impl From<crate::filelock::LockRefused> for Fault {
+    fn from(refused: crate::filelock::LockRefused) -> Fault {
+        Fault::new("locked", refused.path().display())
+    }
+}
+
 /// What a move did, for the window's sentence and the trial.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Moved {
@@ -1307,7 +1313,7 @@ pub fn switch(folders: &Folders, journal: &mut Journal, now: i64) -> Result<(), 
 }
 
 /// `f` with the locks of `paths` held, one after the other.
-fn with_locks<T>(paths: &[PathBuf], f: &mut dyn FnMut() -> T) -> T {
+fn with_locks<T: crate::filelock::Refusable>(paths: &[PathBuf], f: &mut dyn FnMut() -> T) -> T {
     match paths.split_first() {
         None => f(),
         Some((first, rest)) => crate::filelock::with_lock(first, || with_locks(rest, f)),

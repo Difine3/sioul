@@ -586,12 +586,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(Kind::Contacts.root().join(account));
         let _ = std::fs::remove_dir_all(crate::config::state_dir().join("dav").join(account));
         let path = told_path();
-        crate::filelock::with_lock(&path, || {
-            let Ok(text) = std::fs::read_to_string(&path) else { return };
+        let forgot: Result<(), crate::filelock::LockRefused> = crate::filelock::with_lock(&path, || {
+            let Ok(text) = std::fs::read_to_string(&path) else { return Ok(()) };
             let mut told: std::collections::BTreeMap<String, Vec<String>> = toml::from_str(&text).unwrap_or_default();
             told.retain(|place, _| !place.starts_with(&format!("{account}/")));
             std::fs::write(&path, toml::to_string(&told).unwrap()).unwrap();
+            Ok(())
         });
+        forgot.unwrap();
     }
 
     /// Each book's line: yours, someone else's (named by Nextcloud's own

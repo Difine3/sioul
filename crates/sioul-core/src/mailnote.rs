@@ -215,7 +215,9 @@ impl Watch {
     /// back when the moment or its start changed or `WATCH_WRITTEN` passed:
     /// since when this device has watched the moment.
     pub fn look_kept(path: &Path, moment: &str, now: i64) -> i64 {
-        crate::filelock::with_lock(path, || {
+        // A memory of when this device began to watch, replaced whole: without
+        // its lock, two looks keep one of their two starts, a minute apart.
+        crate::filelock::with_lock_or_unlocked(path, || {
             let kept = Watch::load(path);
             let mut watch = kept.clone();
             let since = watch.look(moment, now);

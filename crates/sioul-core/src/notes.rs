@@ -606,7 +606,9 @@ impl Births {
     /// written: the day falls back to the file's own.
     fn change(change: impl FnOnce(&mut Births)) {
         let path = Births::path();
-        crate::filelock::with_lock(&crate::config::state_dir().join("notes-made"), || {
+        // A memory only (above): written without its lock, a day kept may
+        // fall back to the file's own.
+        crate::filelock::with_lock_or_unlocked(&crate::config::state_dir().join("notes-made"), || {
             let mut births = Births::read();
             let before = births.clone();
             change(&mut births);
@@ -1368,6 +1370,12 @@ pub enum TickRefused {
     Failed(String),
 }
 
+impl From<crate::filelock::LockRefused> for TickRefused {
+    fn from(refused: crate::filelock::LockRefused) -> TickRefused {
+        TickRefused::Failed(refused.to_string())
+    }
+}
+
 /// A box of a note's checklist ticked (the Notes page reads the note and
 /// ticks it): under the notes' lock (`with_lock_in`), the file read as bytes
 /// and refused unless `shown` says it is still the text that was shown, the
@@ -1413,12 +1421,12 @@ pub fn untick(state: &Path, root: &Path, path: &str, before: &str, after: &str) 
 /// one hidden file of Sioul's state folder (`.notes.lock`), not one beside
 /// each note: the notes folder is yours, and a sync app or another editor
 /// would carry or show a lock file in each of its folders.
-pub fn with_lock<T>(f: impl FnOnce() -> T) -> T {
+pub fn with_lock<T: crate::filelock::Refusable>(f: impl FnOnce() -> T) -> T {
     with_lock_in(&crate::config::state_dir(), f)
 }
 
 /// `with_lock`, its lock in `state` (the tests' own folder).
-pub fn with_lock_in<T>(state: &Path, f: impl FnOnce() -> T) -> T {
+pub fn with_lock_in<T: crate::filelock::Refusable>(state: &Path, f: impl FnOnce() -> T) -> T {
     crate::filelock::with_lock(&state.join("notes"), f)
 }
 

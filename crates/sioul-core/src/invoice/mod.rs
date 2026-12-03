@@ -280,7 +280,7 @@ pub fn restore_draft(dir: &Path, id: &str, bytes: &[u8]) -> Result<(), String> {
 
 /// `f` with the lock on the draft `id`'s file held, the one the sharing
 /// takes to write it: a draft's read, change and write are one step (R4).
-pub fn with_draft_lock<T>(dir: &Path, id: &str, f: impl FnOnce() -> T) -> T {
+pub fn with_draft_lock<T: crate::filelock::Refusable>(dir: &Path, id: &str, f: impl FnOnce() -> T) -> T {
     crate::filelock::with_lock(&dir.join(DRAFTS).join(format!("{id}.toml")), f)
 }
 

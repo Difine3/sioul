@@ -207,11 +207,11 @@ pub fn change_in(dir: &Path, key: &str, change: impl Fn(&mut Session)) -> Result
     // lock, which the sharing takes too: never a copy read before.
     let new = crate::filelock::with_lock(&path, || {
         let month: Month = crate::files::read_to_string(&path).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
-        month.sessions.into_iter().find(|s| s.key() == key).map(|mut session| {
+        Ok::<_, String>(month.sessions.into_iter().find(|s| s.key() == key).map(|mut session| {
             change(&mut session);
             session
-        })
-    });
+        }))
+    })?;
     let Some(new) = new else { return Ok(false) };
     if month_file(dir, new.start) == path {
         return update_in(dir, &[key.to_string()], &change).map(|n| n > 0);

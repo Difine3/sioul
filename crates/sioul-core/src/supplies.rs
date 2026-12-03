@@ -392,6 +392,12 @@ impl Refused {
     }
 }
 
+impl From<crate::filelock::LockRefused> for Refused {
+    fn from(refused: crate::filelock::LockRefused) -> Refused {
+        Refused::new("supplies-locked", refused.path().display().to_string())
+    }
+}
+
 /// The supply `id` of `root`'s list changed key by key (a new one made, its
 /// id from its name, when `id` is empty), every other key, supply and
 /// comment kept, under the file's lock; never written over a file that does

@@ -139,13 +139,21 @@ fn left_out(kind: &str, folder: &Path, config: &Config, here: &share::Here) -> V
 }
 
 /// A file Sioul is taking out (a note deleted): its taking out goes to the server too.
+/// Not noted (its lock refused, said in the log), the next step finds the
+/// file gone here and there still, and fetches it back: nothing is lost.
 pub(crate) fn deleted(path: &Path) {
-    sioul_sync::plain::deleted_by_sioul(&state_dir(), path);
+    if let Err(refused) = sioul_sync::plain::deleted_by_sioul(&state_dir(), path) {
+        eprintln!("Plain sync: {refused}");
+    }
 }
 
 /// A file or a folder Sioul moved or renamed: moved on the server too, whatever is typed into it before.
+/// Not noted (its lock refused, said in the log), the next step sees a file
+/// gone and a file new: the new one is sent, the old one fetched back.
 pub(crate) fn moved(from: &Path, to: &Path) {
-    sioul_sync::plain::moved_by_sioul(&state_dir(), from, to);
+    if let Err(refused) = sioul_sync::plain::moved_by_sioul(&state_dir(), from, to) {
+        eprintln!("Plain sync: {refused}");
+    }
 }
 
 /// The person's word on a hold, from Settings ▸ Sharing (`plain.held.<name>.<remove|restore>`): a step at once.

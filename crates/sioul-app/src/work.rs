@@ -2899,14 +2899,18 @@ pub(crate) fn unlink(qt: &QtThread, shared: &Arc<Shared>, a: &str, b: &str) -> S
     let mut problem = None;
     let kept = loaded.kept_in_meeting(&a, &b);
     // Read again and written with the notes' lock held, as `link` does.
-    notes::with_lock(|| {
+    let rewritten: Result<(), sioul_core::filelock::LockRefused> = notes::with_lock(|| {
         for change in loaded.untie(&a, &b, &sioul_core::zone::now()) {
             match rewrite(shared, &change) {
                 Ok(()) => undone = true,
                 Err(e) => problem = Some(e),
             }
         }
+        Ok(())
     });
+    if let Err(refused) = rewritten {
+        problem = Some(refused.to_string());
+    }
     match LocalLinks::change(&LocalLinks::default_path(), |local| local.untie(&world, &a, &b)) {
         Ok(true) => undone = true,
         Ok(false) => {}

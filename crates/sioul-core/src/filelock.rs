@@ -815,11 +815,174 @@ thread_local! {
     static HELD: std::cell::RefCell<Vec<PathBuf>> = const { std::cell::RefCell::new(Vec::new()) };
 }
 
+/// Why `with_lock` did not run a write: its lock could not be taken where
+/// the write itself could still have gone through (a folder Sioul may write
+/// in, a lock file it cannot open there, or a file system that refuses
+/// locks). Writing then could let two writers each write over the other's
+/// change, so nothing is written and this is said instead.
+#[derive(Debug)]
+pub struct LockRefused {
+    path: PathBuf,
+    error: std::io::Error,
+}
+
+impl LockRefused {
+    /// The file whose write was refused.
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
+}
+
+impl std::fmt::Display for LockRefused {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} was left as it is: Sioul could not make sure that nothing else writes it at the same time ({}). Nothing was lost; try again in a moment.", self.path.display(), self.error)
+    }
+}
+
+impl std::error::Error for LockRefused {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
+}
+
+impl From<LockRefused> for String {
+    fn from(refused: LockRefused) -> String {
+        refused.to_string()
+    }
+}
+
+impl From<LockRefused> for std::io::Error {
+    fn from(refused: LockRefused) -> std::io::Error {
+        std::io::Error::new(std::io::ErrorKind::ResourceBusy, refused)
+    }
+}
+
+/// What a writer under a lock gives back when the lock is refused
+/// (`LockRefused`): an error of its own kind. Implemented for every `Result`
+/// whose error a `LockRefused` turns into (`String`, `std::io::Error`, …), so
+/// that a write that matters can never run without its lock.
+pub trait Refusable {
+    /// The lock on `refused.path()` could not be taken: `f` did not run.
+    fn refused(refused: LockRefused) -> Self;
+}
+
+impl<T, E: From<LockRefused>> Refusable for Result<T, E> {
+    fn refused(refused: LockRefused) -> Self {
+        Err(refused.into())
+    }
+}
+
+/// `then`, told what taking the lock on `path` (its file at `lock`), waited
+/// for, found: `Ok(true)` held until `then` returns; `Ok(false)` moot, no
+/// lock and no write of `path` that could go through either (each case below);
+/// `Err` refused, where a write could go through without it.
+///
+/// A lock is refused, and the write with it, wherever the write could still
+/// go through without it. It is moot, and the writer runs, only where the
+/// write of `path` is bound to fail as well, so that running it costs
+/// nothing and lets it say the failure in its own words:
+///
+/// - `path`'s folder is missing and is not one of Sioul's own (a drive not
+///   plugged in): it is never made by a lock, and a write finds it missing
+///   (`files::unreachable`);
+/// - the file system is read-only: no write goes through on it;
+/// - the folder refuses to be written (its rights): nothing can be made,
+///   renamed or removed in it, and `path` itself is missing or cannot be
+///   written either (checked), so neither a write beside and renamed nor a
+///   write in place goes through. With `path` writable in place there, the
+///   lock is refused.
+///
+/// Everything else that keeps the lock from being made or taken (a lock file
+/// another user made, a file system that does not lock, a full disk) is a
+/// refusal.
+fn take<R>(path: &Path, lock: &Path, then: impl FnOnce(std::io::Result<bool>) -> R) -> R {
+    let sealed = files::lock_place(path).is_some();
+    // A plain file's lock is beside it, in its folder; a sealed one's in its
+    // store's `.locks/`, one of Sioul's own: only that one is made, never a
+    // folder of the file's own name in clear.
+    let folder = match (sealed, path.parent()) {
+        (true, _) => lock.parent(),
+        (false, Some(parent)) if files::exists(parent) || files::inside_sioul(parent) => Some(parent),
+        // Missing and the person's own: never made by a lock (a write finds it missing).
+        (false, _) => return then(Ok(false)),
+    };
+    if let Some(folder) = folder
+        && let Err(e) = std::fs::create_dir_all(folder)
+    {
+        return then(moot_or_refused(path, folder, e));
+    }
+    let mut options = std::fs::OpenOptions::new();
+    options.create(true).truncate(false).write(true);
+    // Empty, it says nothing; yours alone all the same, as what it guards is (0600 on Unix).
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    #[cfg(test)]
+    let opened = if REFUSE_OPEN.with(std::cell::Cell::get) { Err(std::io::Error::from(std::io::ErrorKind::PermissionDenied)) } else { options.open(lock) };
+    #[cfg(not(test))]
+    let opened = options.open(lock);
+    let file = match opened {
+        Ok(file) => file,
+        Err(e) => return then(moot_or_refused(path, lock.parent().unwrap_or(Path::new(".")), e)),
+    };
+    loop {
+        match file.lock() {
+            Ok(()) => break,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => continue,
+            Err(e) => return then(Err(e)),
+        }
+    }
+    let out = then(Ok(true));
+    let _ = file.unlock();
+    out
+}
+
+#[cfg(test)]
+thread_local! {
+    /// A test's lock files that cannot be opened, as one another user made.
+    static REFUSE_OPEN: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// A lock that could not be made in `folder` (`error`): moot (`Ok(false)`)
+/// where no write of `path` can go through there either (`take`), refused
+/// (`Err`) elsewhere.
+fn moot_or_refused(path: &Path, folder: &Path, error: std::io::Error) -> std::io::Result<bool> {
+    match error.kind() {
+        std::io::ErrorKind::ReadOnlyFilesystem => Ok(false),
+        // `path` missing, or there and refusing writes itself.
+        std::io::ErrorKind::PermissionDenied if !writable(folder) && !(files::exists(path) && writable(path)) => Ok(false),
+        _ => Err(error),
+    }
+}
+
+/// Whether this user may write `place`: make files in a folder, or write a
+/// file in place (its rights).
+fn writable(place: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(name) = std::ffi::CString::new(place.as_os_str().as_bytes()) else { return true };
+        // SAFETY: a C string this function owns, alive for the call.
+        unsafe { libc::access(name.as_ptr(), libc::W_OK) == 0 }
+    }
+    #[cfg(not(unix))]
+    {
+        // Windows' rights are not read here: a place is taken as writable,
+        // so that a lock it refuses is a refusal, never moot.
+        let _ = place;
+        true
+    }
+}
+
 /// `f`, with the lock on `path` held: other threads and programs wait for it.
-/// Where no lock can be taken (a folder not writable), `f` runs all the same:
-/// writing it fails there anyway. Taken again by the thread holding it, it is
-/// held already.
-pub fn with_lock<T>(path: &Path, f: impl FnOnce() -> T) -> T {
+/// Taken again by the thread holding it, it is held already.
+///
+/// Where the lock cannot be taken, `f` runs only when no write of `path` can
+/// go through anyway (`take` lists those cases: a missing folder that is the
+/// person's own, a read-only file system, a folder and a file that refuse to
+/// be written): `f` then fails as it would have, in its own words. Everywhere
+/// else `f` does not run, and the caller gets a calm error (`LockRefused`):
+/// a write that matters never goes through without its lock.
+pub fn with_lock<T: Refusable>(path: &Path, f: impl FnOnce() -> T) -> T {
     let lock = lock_path(path);
     if HELD.with(|held| held.borrow().contains(&lock)) {
         return f();
@@ -830,23 +993,43 @@ pub fn with_lock<T>(path: &Path, f: impl FnOnce() -> T) -> T {
             HELD.with(|held| held.borrow_mut().retain(|p| *p != self.0));
         }
     }
-    let mut options = std::fs::OpenOptions::new();
-    options.create(true).truncate(false).write(true);
-    // Empty, it says nothing; yours alone all the same, as what it guards is (0600 on Unix).
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    // Its folder made only when it is one of Sioul's own: a folder the person chose that is missing (a drive
-    // not plugged in) is never made by a lock; `f` then finds it missing and says so (`files::unreachable`).
-    let file = path.parent().filter(|parent| files::exists(parent) || files::inside_sioul(parent)).and_then(|parent| std::fs::create_dir_all(parent).ok()).and_then(|()| options.open(lock_path(path)).ok());
-    let locked = file.as_ref().is_some_and(|f| f.lock().is_ok());
-    HELD.with(|held| held.borrow_mut().push(lock.clone()));
-    let holding = Holding(lock);
-    let out = f();
-    drop(holding);
-    if locked && let Some(file) = &file {
-        let _ = file.unlock();
+    take(path, &lock.clone(), |taken| match taken {
+        Err(error) => T::refused(LockRefused { path: path.to_path_buf(), error }),
+        Ok(_) => {
+            HELD.with(|held| held.borrow_mut().push(lock.clone()));
+            let holding = Holding(lock);
+            let out = f();
+            drop(holding);
+            out
+        }
+    })
+}
+
+/// `with_lock` for a writer of the window that returns what went wrong, ""
+/// when it went through: a refused lock is its sentence.
+pub fn with_lock_said(path: &Path, f: impl FnOnce() -> String) -> String {
+    let said: Result<String, LockRefused> = with_lock(path, || Ok(f()));
+    said.unwrap_or_else(|refused| refused.to_string())
+}
+
+/// `f`, with the lock on `path` held where it can be taken, and run all the
+/// same where it cannot: only for a file that saves work and holds nothing
+/// of the person's own (a cache rebuilt from what it caches, a memory of
+/// when a look was made). Each one is written whole beside and renamed, so
+/// two writers without the lock leave one of their two copies whole, never
+/// a mix; what the other one added is worked out again on the next look.
+/// Each caller says, where it calls, why its file is such a one.
+pub fn with_lock_or_unlocked<T>(path: &Path, f: impl FnOnce() -> T) -> T {
+    let mut f = Some(f);
+    let held: Result<Option<T>, LockRefused> = with_lock(path, || Ok(f.take().map(|f| f())));
+    if let Ok(Some(out)) = held {
+        return out;
     }
-    out
+    // Refused: `f` did not run, and runs now without the lock.
+    match f {
+        Some(f) => f(),
+        None => unreachable!("f ran under the lock"),
+    }
 }
 
 /// A TOML file as it was read, kept beside the state read from it (a field
@@ -1208,11 +1391,13 @@ lighter = [2026-10-01, 2026-10-03]
                 let path = path.clone();
                 std::thread::spawn(move || {
                     for _ in 0..100 {
-                        with_lock(&path, || {
+                        let written: Result<(), LockRefused> = with_lock(&path, || {
                             let n: u32 = std::fs::read_to_string(&path).unwrap().trim().parse().unwrap();
                             std::thread::yield_now();
                             std::fs::write(&path, (n + 1).to_string()).unwrap();
+                            Ok(())
                         });
+                        written.unwrap();
                     }
                 })
             })
@@ -1222,6 +1407,93 @@ lighter = [2026-10-01, 2026-10-03]
         }
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "800");
         assert!(dir.join(".count.txt.lock").exists(), "hidden, so never shared");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// ChatGPT's review of 3 December 2026, 1: a lock that cannot be taken
+    /// where the write could still go through refuses the write, said
+    /// calmly; the writer never runs.
+    #[test]
+    fn a_lock_refused_refuses_the_write() {
+        let dir = std::env::temp_dir().join(format!("sioul-lock-refused-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("budget.toml");
+        std::fs::write(&path, "kept = true\n").unwrap();
+        REFUSE_OPEN.with(|refuse| refuse.set(true));
+        let mut ran = false;
+        let written: Result<(), String> = with_lock(&path, || {
+            ran = true;
+            std::fs::write(&path, "lost = true\n").map_err(|e| e.to_string())
+        });
+        REFUSE_OPEN.with(|refuse| refuse.set(false));
+        let said = written.unwrap_err();
+        assert!(!ran, "the writer never runs without its lock");
+        assert!(said.contains("budget.toml") && said.contains("Nothing was lost"), "{said}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "kept = true\n");
+        // An io::Error says it too, as "busy".
+        REFUSE_OPEN.with(|refuse| refuse.set(true));
+        let io: std::io::Result<()> = with_lock(&path, || Ok(()));
+        REFUSE_OPEN.with(|refuse| refuse.set(false));
+        assert_eq!(io.unwrap_err().kind(), std::io::ErrorKind::ResourceBusy);
+        // A cache runs without it all the same.
+        REFUSE_OPEN.with(|refuse| refuse.set(true));
+        let cached = with_lock_or_unlocked(&path, || 7);
+        REFUSE_OPEN.with(|refuse| refuse.set(false));
+        assert_eq!(cached, 7);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A folder that is writable, where no lock can be made (its lock's name
+    /// taken by a folder): refused, never written without it.
+    #[test]
+    fn a_writable_folder_without_a_lock_refuses_the_write() {
+        let dir = std::env::temp_dir().join(format!("sioul-lock-none-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join(".tasks.toml.lock")).unwrap();
+        let path = dir.join("tasks.toml");
+        let written: Result<(), String> = with_lock(&path, || std::fs::write(&path, "x = 1\n").map_err(|e| e.to_string()));
+        assert!(written.is_err(), "{written:?}");
+        assert!(!path.exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Where no write can go through either, the writer runs and says its
+    /// own failure: a folder and a file that refuse to be written. A file
+    /// writable in place in such a folder is refused instead.
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_refuses_writes_lets_the_writer_say_so() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("sioul-lock-readonly-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let writable = dir.join("open.toml");
+        std::fs::write(&writable, "a = 1\n").unwrap();
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o555)).unwrap();
+        // Run as root, rights are not checked: nothing to see then.
+        if std::fs::write(dir.join("probe"), "").is_ok() {
+            let _ = std::fs::remove_file(dir.join("probe"));
+            std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let missing = dir.join("new.toml");
+        let mut ran = false;
+        let written: Result<(), String> = with_lock(&missing, || {
+            ran = true;
+            std::fs::write(&missing, "b = 2\n").map_err(|e| format!("own words: {e}"))
+        });
+        assert!(ran, "moot: the writer runs");
+        assert!(written.unwrap_err().starts_with("own words"));
+        // The file itself writable in place: a write could go through, so refused.
+        let mut ran = false;
+        let written: Result<(), String> = with_lock(&writable, || {
+            ran = true;
+            Ok(())
+        });
+        assert!(!ran && written.is_err(), "{written:?}");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).unwrap();
         let _ = std::fs::remove_dir_all(&dir);
     }
 

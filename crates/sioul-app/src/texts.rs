@@ -1490,7 +1490,8 @@ fn light_step(here: &str, seal: &Seal, region: Option<&'static phones::Region>, 
         standing_in(counted, gone, device)
     };
     let step = Step::here(here, seal, region, vault, &standing);
-    sioul_core::filelock::with_lock(&step.private.join(".step"), || {
+    // Refused, nothing is done this step: the next one does it.
+    let stepped: Result<bool, sioul_core::filelock::LockRefused> = sioul_core::filelock::with_lock(&step.private.join(".step"), || {
         let now = now_ms();
         let mut changed = step.copy_results(now);
         let trim_due = RESULTS_TRIMMED.lock().is_ok_and(|mut last| {
@@ -1517,7 +1518,11 @@ fn light_step(here: &str, seal: &Seal, region: Option<&'static phones::Region>, 
         }
         changed |= step.publish_arriving(now);
         step.sweep_outgoing(now);
-        changed
+        Ok(changed)
+    });
+    stepped.unwrap_or_else(|refused| {
+        eprintln!("Texts: {refused}");
+        false
     })
 }
 
@@ -1565,7 +1570,8 @@ fn requests_from(roots: &[PathBuf], seal: &Seal) -> Vec<Request> {
 /// charger (`recent_now`); and the day's look for deletions. Under its own
 /// lock: one import at a time on the phone.
 fn heavy_step(here: &str, seal: &Seal, vault: &Vault, region: Option<&phones::Region>) -> bool {
-    sioul_core::filelock::with_lock(&private().join(".import"), || {
+    // Refused, nothing is done this step: the next one does it.
+    let stepped: Result<bool, sioul_core::filelock::LockRefused> = sioul_core::filelock::with_lock(&private().join(".import"), || {
         let now = now_ms();
         let (texts_changed, plugged) = changes(true);
         let reader = Reader::load();
@@ -1584,7 +1590,11 @@ fn heavy_step(here: &str, seal: &Seal, vault: &Vault, region: Option<&phones::Re
             Ok(gone) => changed |= gone > 0,
             Err(e) => eprintln!("sioul: texts: {e}"),
         }
-        changed
+        Ok(changed)
+    });
+    stepped.unwrap_or_else(|refused| {
+        eprintln!("Texts: {refused}");
+        false
     })
 }
 

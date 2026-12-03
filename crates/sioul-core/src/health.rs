@@ -1392,6 +1392,12 @@ pub enum Problem {
     Write(String),
 }
 
+impl From<crate::filelock::LockRefused> for Problem {
+    fn from(refused: crate::filelock::LockRefused) -> Problem {
+        Problem::Write(refused.to_string())
+    }
+}
+
 /// What follows an errand's key in the record where the id a list that
 /// keeps no UID gave its task is kept (`HealthState::note_elsewhere`).
 pub const ELSEWHERE: &str = "#elsewhere";

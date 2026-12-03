@@ -1108,6 +1108,12 @@ pub enum NotIssued {
     Refused(String),
 }
 
+impl From<crate::filelock::LockRefused> for NotIssued {
+    fn from(refused: crate::filelock::LockRefused) -> NotIssued {
+        NotIssued::Refused(refused.to_string())
+    }
+}
+
 /// `issue` for the draft as it was read (`revision`, its
 /// `invoice::draft_revision` then): refused when its file moved since, so
 /// that what is numbered is what was shown (the second review of phase 3,
@@ -1227,11 +1233,17 @@ pub fn issue(dir: &Path, id: &str, s: &InvoiceSettings, day: Date, numbering: &N
     // meanwhile stays, and the gap is said (`series::missing`).
     let undo_record = |also: &dyn Fn()| {
         also();
-        crate::filelock::with_lock(&lock, || {
+        // Refused, the record stays issued: a number given and kept is
+        // never a number given twice (the series says nothing is missing).
+        let undone: Result<(), crate::filelock::LockRefused> = crate::filelock::with_lock(&lock, || {
             let _ = super::remove_issued(dir, &invoice.number);
             super::kept::remove(dir, &invoice);
             let _ = forget_number(dir, &numbering.device, &invoice.series, &invoice.number, given, before.as_ref());
+            Ok(())
         });
+        if let Err(refused) = undone {
+            eprintln!("sioul: invoice {}: {refused}", invoice.number);
+        }
     };
     // Its time marked, or a credit note's cancelled time freed.
     let number = invoice.number.clone();

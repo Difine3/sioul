@@ -590,7 +590,9 @@ impl Waiting {
         if failed.is_empty() && elsewhere.is_empty() && over.is_empty() && !path.present() {
             return;
         }
-        sioul_core::filelock::with_lock(&path, || {
+        // Refused, the tries are not counted this time: the messages are
+        // tried again at the next pass, as before.
+        let counted: Result<(), sioul_core::filelock::LockRefused> = sioul_core::filelock::with_lock(&path, || {
             let mut waiting = Waiting::load(&path);
             let mine = |w: &Wait, (validity, uid): (u32, u32)| w.account == account.id && w.validity == validity && w.uid == uid;
             for &origin in &failed {
@@ -622,7 +624,11 @@ impl Waiting {
                 let _ = crate::files::create_dir_all(parent);
             }
             let _ = crate::files::write(&path, text);
+            Ok(())
         });
+        if let Err(refused) = counted {
+            eprintln!("filters: {refused}");
+        }
     }
 }
 

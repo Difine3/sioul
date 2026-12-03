@@ -406,7 +406,15 @@ fn replace_locked(from: &Path, also: &[PathBuf], made: &[(PathBuf, String)], to:
 /// taken back; gone from here, the move done. Called before each move and
 /// each sync of contacts and calendars.
 pub fn finish_moves() {
-    crate::filelock::with_lock(&moves_path(), finish_moves_now);
+    // Refused, the journal stays as it is, and the next move or sync, which
+    // takes the same lock first, finishes it.
+    let finished: Result<(), crate::filelock::LockRefused> = crate::filelock::with_lock(&moves_path(), || {
+        finish_moves_now();
+        Ok(())
+    });
+    if let Err(refused) = finished {
+        eprintln!("sioul: moves: {refused}");
+    }
 }
 
 /// `finish_moves`, the journal's lock held.
@@ -453,7 +461,16 @@ fn moved_path() -> PathBuf {
     crate::config::state_dir().join("dav").join("moved.toml")
 }
 
-fn moved_change<T>(f: impl FnOnce(&mut Moved) -> T) -> T {
+/// The moves noted, read without their lock: replaced whole (`replace`), the
+/// file read is one of its versions whole.
+fn moved_read<T>(f: impl FnOnce(&Moved) -> T) -> T {
+    let moved: Moved = crate::files::read_to_string(moved_path()).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
+    f(&moved)
+}
+
+/// The moves noted changed by `f` under their lock, written when it changed
+/// them. Refused (`LockRefused`), nothing changes.
+fn moved_change<T>(f: impl FnOnce(&mut Moved) -> T) -> Result<T, crate::filelock::LockRefused> {
     let path = moved_path();
     crate::filelock::with_lock(&path, || {
         let mut moved: Moved = crate::files::read_to_string(&path).ok().and_then(|t| toml::from_str(&t).ok()).unwrap_or_default();
@@ -469,7 +486,7 @@ fn moved_change<T>(f: impl FnOnce(&mut Moved) -> T) -> T {
                 let _ = crate::filelock::replace(&path, text.as_bytes());
             }
         }
-        out
+        Ok(out)
     })
 }
 
@@ -480,7 +497,7 @@ fn moved_change<T>(f: impl FnOnce(&mut Moved) -> T) -> T {
 /// Moved back to an old copy's place, that copy is the item again, and nothing
 /// waits for it.
 fn note_moved(old: &Path, new: &Path) {
-    moved_change(|m| {
+    let noted = moved_change(|m| {
         m.moved.retain(|i| i.old != old);
         for item in m.moved.iter_mut().filter(|i| i.new == old) {
             item.new = new.to_path_buf();
@@ -490,13 +507,18 @@ fn note_moved(old: &Path, new: &Path) {
             m.moved.push(MovedItem { old: old.to_path_buf(), new: new.to_path_buf() });
         }
     });
+    // Called under the moves' journal's lock, taken a moment before in the
+    // same folder: a refusal here is rare, and said in the log.
+    if let Err(refused) = noted {
+        eprintln!("sioul: moves: {refused}");
+    }
 }
 
 /// The new item an old one's deletion on its server waits for, while the
 /// new one is not there yet (`dav`: its PUT first, then the DELETE): None
 /// once it is, or when nothing waits.
 pub fn deletion_waits_for(old: &Path) -> Option<PathBuf> {
-    let new = moved_change(|m| m.moved.iter().find(|i| i.old == old).map(|i| i.new.clone()))?;
+    let new = moved_read(|m| m.moved.iter().find(|i| i.old == old).map(|i| i.new.clone()))?;
     (!new_is_there(old, &new)).then_some(new)
 }
 
@@ -506,7 +528,7 @@ pub fn deletion_waits_for(old: &Path) -> Option<PathBuf> {
 /// old copy on its server finds its place here: the move holds, never a copy
 /// in both calendars (`dav`, review of round 4, R4-F).
 pub fn moved_away(old: &Path) -> Option<PathBuf> {
-    moved_change(|m| m.moved.iter().find(|i| i.old == old).map(|i| i.new.clone())).filter(|new| new.present())
+    moved_read(|m| m.moved.iter().find(|i| i.old == old).map(|i| i.new.clone())).filter(|new| new.present())
 }
 
 /// Whether the new item of a move is on its server, or needs not be: gone
@@ -531,18 +553,21 @@ fn new_is_there(old: &Path, new: &Path) -> bool {
 /// server yet, as (old, new): what the sync may move on the server itself
 /// (WebDAV MOVE, `dav::move_on_server`) rather than send anew and delete.
 pub fn moves_waiting() -> Vec<(PathBuf, PathBuf)> {
-    moved_change(|m| m.moved.iter().map(|i| (i.old.clone(), i.new.clone())).collect())
+    moved_read(|m| m.moved.iter().map(|i| (i.old.clone(), i.new.clone())).collect())
 }
 
 /// The old copy's deletion done on its server: nothing waits for it any more.
 pub fn deletion_done(old: &Path) {
-    moved_change(|m| m.moved.retain(|i| i.old != old));
+    // Refused, it stays noted: the next sync asks the server again.
+    if let Err(refused) = moved_change(|m| m.moved.retain(|i| i.old != old)) {
+        eprintln!("sioul: moves: {refused}");
+    }
 }
 
 /// Whether `new` is an item moved or made here whose old copy may still be
 /// on its server: never replaced by what the server holds under its UID.
 pub fn moved_here(new: &Path) -> bool {
-    moved_change(|m| m.moved.iter().any(|i| i.new == new))
+    moved_read(|m| m.moved.iter().any(|i| i.new == new))
 }
 
 /// The folders of the collections of accounts switched off (`set_account_off`):
@@ -1058,7 +1083,15 @@ fn folder_through(dir: &Path) {
 /// called before each replacement and each read of what it holds.
 pub fn finish_subscribed(id: &str) {
     if subscribed_only(id).is_ok() {
-        crate::filelock::with_lock(&subscribed_aside("lock", id), || finish_subscribed_now(id));
+        // Refused, the copies stay as they are, and the next replacement or
+        // read, which takes the same lock first, settles them.
+        let settled: Result<(), crate::filelock::LockRefused> = crate::filelock::with_lock(&subscribed_aside("lock", id), || {
+            finish_subscribed_now(id);
+            Ok(())
+        });
+        if let Err(refused) = settled {
+            eprintln!("sioul: subscribed calendar: {refused}");
+        }
     }
 }
 
@@ -1709,7 +1742,7 @@ mod tests {
 
     /// Whether the journal still notes a move from `path` (another test's own may be under way).
     fn noted(path: &Path) -> bool {
-        crate::filelock::with_lock(&moves_path(), || moves_load().moves.iter().any(|m| m.from == path))
+        crate::filelock::with_lock(&moves_path(), || Ok::<_, crate::filelock::LockRefused>(moves_load().moves.iter().any(|m| m.from == path))).unwrap()
     }
 
     /// A subscribed calendar replaced whole (18 November 2026), cut short

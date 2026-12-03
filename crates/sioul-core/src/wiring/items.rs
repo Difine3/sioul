@@ -388,9 +388,15 @@ impl Engine<'_> {
     /// background step never pass at once (two would both see one move).
     pub fn on_items_here(&self, items: impl FnOnce() -> Vec<Item>, tr: &Translator) -> Outcome {
         let path = Starts::path();
-        crate::filelock::with_lock(&path, || {
+        // Refused, nothing acts this time: the next pass, a minute later,
+        // sees the same starts and acts once.
+        let acted: Result<Outcome, crate::filelock::LockRefused> = crate::filelock::with_lock(&path, || {
             let mut starts = Starts::load(&path);
-            self.on_items(&items(), &mut starts, tr)
+            Ok(self.on_items(&items(), &mut starts, tr))
+        });
+        acted.unwrap_or_else(|refused| {
+            eprintln!("sioul: rules: {refused}");
+            Outcome::default()
         })
     }
 

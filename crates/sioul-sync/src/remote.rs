@@ -1552,6 +1552,15 @@ fn heard_since(before: &Said, now: &Said) -> BTreeSet<String> {
         .collect()
 }
 
+/// A step whose lock was refused did nothing, and says so as a write that
+/// failed here ("disk").
+impl sioul_core::filelock::Refusable for Pulled {
+    fn refused(refused: sioul_core::filelock::LockRefused) -> Pulled {
+        eprintln!("remote: {refused}");
+        Pulled { problem: Some("disk:".into()), ..Pulled::default() }
+    }
+}
+
 /// What a pull did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Pulled {
@@ -2994,14 +3003,19 @@ pub(crate) fn sealed_step_with(memory: &Path, folder: &Path, own: &str, login: &
 /// state as it is then, saved: no step runs meanwhile, nor saves over it.
 /// None, nothing changed, when Sioul no longer keeps that folder with that account.
 fn in_step<T>(memory: &Path, folder: &Path, account: &str, change: impl FnOnce(&mut State) -> T) -> Option<T> {
-    sioul_core::filelock::with_lock(&memory.with_file_name("mirror.step"), || {
+    // Refused, nothing changes: as for a folder no longer kept.
+    let changed: Result<Option<T>, sioul_core::filelock::LockRefused> = sioul_core::filelock::with_lock(&memory.with_file_name("mirror.step"), || {
         let mut state = State::load(memory);
         if state.mode != MIRROR || !state.confirmed_for(folder) || state.account != account {
-            return None;
+            return Ok(None);
         }
         let out = change(&mut state);
         let _ = state.save(memory);
-        Some(out)
+        Ok(Some(out))
+    });
+    changed.unwrap_or_else(|refused| {
+        eprintln!("remote: {refused}");
+        None
     })
 }
 
@@ -3140,10 +3154,11 @@ fn place_fetched(memory: &Path, folder: &Path, account: &str, ready: &[(String, 
     if ready.is_empty() {
         return Vec::new();
     }
-    sioul_core::filelock::with_lock(&memory.with_file_name("mirror.step"), || {
+    // Refused, none is placed: each is fetched again at a later step.
+    let placed: Result<Vec<bool>, sioul_core::filelock::LockRefused> = sioul_core::filelock::with_lock(&memory.with_file_name("mirror.step"), || {
         let mut state = State::load(memory);
         if state.mode != MIRROR || !state.confirmed_for(folder) || state.account != account {
-            return vec![false; ready.len()];
+            return Ok(vec![false; ready.len()]);
         }
         let free: Vec<bool> = ready.iter().map(|(relative, _, _)| !folder.join(relative).present()).collect();
         for ((relative, _, size), free) in ready.iter().zip(&free) {
@@ -3152,7 +3167,7 @@ fn place_fetched(memory: &Path, folder: &Path, account: &str, ready: &[(String, 
             }
         }
         if state.save(memory).is_err() {
-            return vec![false; ready.len()];
+            return Ok(vec![false; ready.len()]);
         }
         let placed: Vec<bool> = ready.iter().zip(&free).map(|((relative, temporary, _), free)| *free && crate::files::rename(temporary, folder.join(relative)).is_ok()).collect();
         // One that could not be put there: the state says so again.
@@ -3164,7 +3179,11 @@ fn place_fetched(memory: &Path, folder: &Path, account: &str, ready: &[(String, 
             }
             let _ = state.save(memory);
         }
-        placed
+        Ok(placed)
+    });
+    placed.unwrap_or_else(|refused| {
+        eprintln!("remote: {refused}");
+        vec![false; ready.len()]
     })
 }
 
@@ -3665,13 +3684,17 @@ pub(crate) fn again_mirror_with(memory: &Path, folder: &Path, own: &str, login: 
     let forgot = sioul_core::filelock::with_lock(&memory.with_file_name("mirror.step"), || {
         let mut state = State::load(memory);
         if state.mode != MIRROR {
-            return false;
+            return Ok(false);
         }
         state.sent.retain(|relative, _| relative.starts_with("blobs/"));
         state.folders.clear();
-        state.save(memory).is_ok()
+        Ok(state.save(memory).is_ok())
     });
-    let pulled = if forgot { step_with(memory, folder, own, login, now, true, limits) } else { Pulled { problem: Some("not-confirmed".into()), ..Pulled::default() } };
+    let pulled = match forgot {
+        Ok(true) => step_with(memory, folder, own, login, now, true, limits),
+        Ok(false) => Pulled { problem: Some("not-confirmed".into()), ..Pulled::default() },
+        Err(refused) => <Pulled as sioul_core::filelock::Refusable>::refused(refused),
+    };
     let mut sending = Sending::load(memory);
     sending.again = Again { at: now, sent: pulled.sent, same: 0, said: pulled.problem.clone().unwrap_or_default() };
     let _ = sending.save(memory, Lane::Main);

@@ -513,7 +513,9 @@ fn look(account: &str, root: &Path, local: &str, fill: usize) -> Looked {
     let header = format!("{FORMAT}\t{}", stamp(&words));
     // The newest first: a bounded look reads those, which the first page needs.
     files.sort_by_key(|f| std::cmp::Reverse(f.arrived));
-    crate::filelock::with_lock(&index, || {
+    // A cache of what the messages' files say, written whole beside and
+    // renamed: without its lock, a line lost is read again from its file.
+    crate::filelock::with_lock_or_unlocked(&index, || {
         let (known, count, fresh_file) = match read_index(&index, &header) {
             Some((known, count)) => (known, count, false),
             None => (HashMap::new(), 0, true),
@@ -716,7 +718,9 @@ pub fn folders(root: &Path) -> Vec<String> {
 pub fn forget(account: &str, local: &str, uniques: &[String]) {
     let Some(index) = index_path(account, local) else { return };
     let header = format!("{FORMAT}\t{}", stamp(&crate::words::current()));
-    crate::filelock::with_lock(&index, || {
+    // The cache above: a line forgotten without the lock is at worst kept,
+    // its file read again at the next look of the window.
+    crate::filelock::with_lock_or_unlocked(&index, || {
         let Some((mut known, _)) = read_index(&index, &header) else { return };
         let before = known.len();
         for unique in uniques {

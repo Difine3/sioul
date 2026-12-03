@@ -2931,13 +2931,18 @@ fn know() -> Knowledge {
     // This device's own entry: its word on each one's opening, the devices it replaces.
     let own = sioul_sync::devices::own(&sioul_sync::devices::own_path(&sioul_core::config::state_dir()));
     // Read, learned, written under its lock: a phone's background service learns too, in its own process.
-    let kept = sioul_core::filelock::with_lock(&peers_path(), || {
+    // Refused, nothing is learned this time: what was kept stands, and the next pass learns it.
+    let learned: Result<Peers, sioul_core::filelock::LockRefused> = sioul_core::filelock::with_lock(&peers_path(), || {
         let mut kept = load_peers();
         learn_with(&mut kept, &others.claims, &others.entries, &others.heard, others.news, now);
         let replaced = replacements(&kept, &others.entries, &own);
         apply_replaced(&mut kept, &replaced);
         save_peers(&kept);
-        kept
+        Ok(kept)
+    });
+    let kept = learned.unwrap_or_else(|refused| {
+        eprintln!("Health: {refused}");
+        load_peers()
     });
     // Each a phone or not as it says: what a phone does (its alarm) is read
     // from it; two phones or more are each named by their names, never both
@@ -3249,7 +3254,7 @@ fn mark_device(id: &str, set: impl FnOnce(&mut PeerSeen, Mark)) -> String {
     // What it says now, learned first: the mark is lifted by anything newer than that only.
     let _ = know();
     let _held = KNOWING.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-    sioul_core::filelock::with_lock(&peers_path(), || {
+    sioul_core::filelock::with_lock_said(&peers_path(), || {
         let mut kept = load_peers();
         let seen = kept.peers.entry(id.to_string()).or_default();
         seen.peer.id = id.to_string();

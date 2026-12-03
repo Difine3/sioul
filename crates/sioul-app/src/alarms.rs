@@ -130,7 +130,8 @@ fn note_zone(path: &std::path::Path, zone: &str, now: i64) -> ZoneSaid {
 }
 
 fn note_zone_with(path: &std::path::Path, zone: &str, now: i64, system: &str) -> ZoneSaid {
-    sioul_core::filelock::with_lock(path, || {
+    // Refused, the zone is not noted this time: what was kept stands, and the next change notes it.
+    let noted: Result<ZoneSaid, sioul_core::filelock::LockRefused> = sioul_core::filelock::with_lock(path, || {
         let mut said = read_zone(path);
         let before = if said.zone.is_empty() { system.to_string() } else { said.zone.clone() };
         if !before.is_empty() && before != zone {
@@ -140,7 +141,11 @@ fn note_zone_with(path: &std::path::Path, zone: &str, now: i64, system: &str) ->
         said.zone = zone.to_string();
         said.said = now;
         write_zone(path, &said);
-        said
+        Ok(said)
+    });
+    noted.unwrap_or_else(|refused| {
+        eprintln!("Alarms: {refused}");
+        read_zone(path)
     })
 }
 
@@ -153,11 +158,16 @@ fn seed_zone(path: &std::path::Path, system: &str) {
     if path.present() || system.is_empty() {
         return;
     }
-    sioul_core::filelock::with_lock(path, || {
+    // Refused, it is seeded at the next look.
+    let seeded: Result<(), sioul_core::filelock::LockRefused> = sioul_core::filelock::with_lock(path, || {
         if !path.present() {
             write_zone(path, &ZoneSaid { zone: system.to_string(), ..ZoneSaid::default() });
         }
+        Ok(())
     });
+    if let Err(refused) = seeded {
+        eprintln!("Alarms: {refused}");
+    }
 }
 
 #[cfg(test)]

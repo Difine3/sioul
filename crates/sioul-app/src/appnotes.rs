@@ -336,7 +336,9 @@ fn decide_at(json: &str, now: &Zoned) -> String {
     // A code of an earlier message still valid: the notification that shows it stays (second review of the codes, fix 2).
     let earlier_code = earlier_code_lasts(json, &posted, &sioul_core::words::Words::of(&config), stamp);
     let path = Ledger::default_path();
-    let (decision, released, returning, quiet, people, waited) = sioul_core::filelock::with_lock(&path, || {
+    // The notifications' ledger, this device's memory of what it held and told: without its
+    // lock, a write lost costs one notification decided again at its next post, nothing of yours.
+    let (decision, released, returning, quiet, people, waited) = sioul_core::filelock::with_lock_or_unlocked(&path, || {
         let mut ledger = Ledger::load(&path);
         let returning = ledger.returning(&hash, stamp);
         let mut decision = appnotes::decide(&kind, who, admitted, &choices, &ask);
@@ -588,7 +590,9 @@ fn channels(verb: &str, json: &str) -> String {
                 }
             };
             let ledger = Ledger::load(&Ledger::default_path());
-            let plan = sioul_core::filelock::with_lock(&path, || {
+            // The notifications' ledger, this device's memory of what it held and told: without its
+            // lock, a write lost costs one notification decided again at its next post, nothing of yours.
+            let plan = sioul_core::filelock::with_lock_or_unlocked(&path, || {
                 let mut silenced = match appnotes::Silenced::load(&path) {
                     Ok(silenced) => silenced,
                     Err(e) => {
@@ -718,7 +722,9 @@ fn shade_at(verb: &str, json: &str, now: &Zoned) -> String {
             present.extend(hashes(&asked["active"]));
             let stamp = now.timestamp().as_second();
             let path = Ledger::default_path();
-            let lost = sioul_core::filelock::with_lock(&path, || {
+            // The notifications' ledger, this device's memory of what it held and told: without its
+            // lock, a write lost costs one notification decided again at its next post, nothing of yours.
+            let lost = sioul_core::filelock::with_lock_or_unlocked(&path, || {
                 let mut ledger = Ledger::load(&path);
                 ledger.forget_old(stamp, &Choices::load(&Choices::default_path()));
                 let lost = ledger.lost(&present);
@@ -838,7 +844,9 @@ fn review_at(json: &str, now: &Zoned) -> String {
     let releases = crate::everywhere::release_stamps();
     let talks = released_talks();
     let path = Ledger::default_path();
-    let (again, quiet, counted, ahead) = sioul_core::filelock::with_lock(&path, || {
+    // The notifications' ledger, this device's memory of what it held and told: without its
+    // lock, a write lost costs one notification decided again at its next post, nothing of yours.
+    let (again, quiet, counted, ahead) = sioul_core::filelock::with_lock_or_unlocked(&path, || {
         let mut ledger = Ledger::load(&path);
         let (_, ahead) = if paused { (false, Vec::new()) } else { ledger.apply_releases(&releases, stamp) };
         let present: std::collections::BTreeSet<String> = keys.iter().map(|k| appnotes::key_hash(k)).collect();

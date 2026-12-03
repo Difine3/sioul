@@ -1741,8 +1741,8 @@ fn cancel_notes_read(path: &std::path::Path) -> CancelNotes {
 }
 
 /// The notes changed by `change`, under their lock, written only when it changes
-/// them; what the change gives back.
-fn cancel_notes_change<T>(change: impl FnOnce(&mut Vec<CancelNote>) -> T) -> T {
+/// them; what the change gives back. Refused (`LockRefused`), nothing changes.
+fn cancel_notes_change<T>(change: impl FnOnce(&mut Vec<CancelNote>) -> T) -> Result<T, crate::filelock::LockRefused> {
     let path = cancel_notes_path();
     crate::filelock::with_lock(&path, || {
         let mut all = cancel_notes_read(&path);
@@ -1758,7 +1758,7 @@ fn cancel_notes_change<T>(change: impl FnOnce(&mut Vec<CancelNote>) -> T) -> T {
                 let _ = crate::filelock::replace(&path, text.as_bytes());
             }
         }
-        out
+        Ok(out)
     })
 }
 
@@ -1772,10 +1772,14 @@ pub fn note_cancellation(ics: &str, to: &[String], was: &str) {
     }
     let now = crate::zone::now().timestamp().as_second();
     let note = CancelNote { uid, time: cancelled_time(ics), to: to.iter().map(|t| t.trim().to_lowercase()).collect(), sequence: sequence_of(ics), was: was.to_string(), at: now };
-    cancel_notes_change(|notes| {
+    let noted = cancel_notes_change(|notes| {
         notes.retain(|n| !(n.uid == note.uid && n.time == note.time) && now - n.at < CANCEL_NOTE_DAYS * 86_400);
         notes.push(note);
     });
+    // Not noted, the draft is still in Drafts, where `pending_of` finds it.
+    if let Err(refused) = noted {
+        eprintln!("sioul: cancellation notes: {refused}");
+    }
 }
 
 /// The cancellations of this meeting drafted here (`CancelNote`).
@@ -1798,6 +1802,7 @@ pub fn cancellations_settled(text: &str) -> Vec<CancelNote> {
     }
     let zone = crate::zone::current();
     let off = crate::agenda::status_of(text) == "cancelled";
+    // Refused, the notes stay as they are, to be settled at the next write.
     cancel_notes_change(|notes| {
         let (settled, kept): (Vec<CancelNote>, Vec<CancelNote>) = std::mem::take(notes).into_iter().partition(|n| {
             n.uid == uid
@@ -1809,6 +1814,10 @@ pub fn cancellations_settled(text: &str) -> Vec<CancelNote> {
         *notes = kept;
         settled
     })
+    .unwrap_or_else(|refused| {
+        eprintln!("sioul: cancellation notes: {refused}");
+        Vec::new()
+    })
 }
 
 /// Notes taken out by `cancellations_settled` put back (Undo of the write that
@@ -1817,13 +1826,16 @@ pub fn notes_back(back: &[CancelNote]) {
     if back.is_empty() {
         return;
     }
-    cancel_notes_change(|notes| {
+    let put_back = cancel_notes_change(|notes| {
         for note in back {
             if !notes.iter().any(|n| n.uid == note.uid && n.time == note.time) {
                 notes.push(note.clone());
             }
         }
     });
+    if let Err(refused) = put_back {
+        eprintln!("sioul: cancellation notes: {refused}");
+    }
 }
 
 /// Your unsent cancellations of the whole meeting with this UID, in your

@@ -3417,13 +3417,19 @@ impl Here {
         if let Some(folder) = path.parent() {
             let _ = private_dirs(folder);
         }
-        sioul_core::filelock::with_lock(&path, || {
+        // Refused, the name is not made now (two made at once would be two
+        // devices): this computer stays unnamed until the next load.
+        let named: Result<Here, sioul_core::filelock::LockRefused> = sioul_core::filelock::with_lock(&path, || {
             let mut here = read();
             if unnamed(&here) {
                 here.id = uuid::Uuid::new_v4().to_string();
                 here.machine = machine.clone();
                 let _ = here.save(state);
             }
+            Ok(here)
+        });
+        named.unwrap_or_else(|refused| {
+            eprintln!("share: {refused}");
             here
         })
     }

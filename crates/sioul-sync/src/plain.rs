@@ -234,7 +234,8 @@ fn acts_path(state: &Path) -> PathBuf {
 }
 
 /// The acts changed under their file's lock, read and written whole.
-fn change_acts<T>(state: &Path, change: impl FnOnce(&mut Acts) -> T) -> T {
+/// Refused (`LockRefused`), nothing changes.
+fn change_acts<T>(state: &Path, change: impl FnOnce(&mut Acts) -> T) -> Result<T, sioul_core::filelock::LockRefused> {
     let file = acts_path(state);
     if let Some(parent) = file.parent() {
         let _ = crate::files::create_dir_all(parent);
@@ -248,7 +249,7 @@ fn change_acts<T>(state: &Path, change: impl FnOnce(&mut Acts) -> T) -> T {
                 eprintln!("plain: {e}");
             }
         }
-        out
+        Ok(out)
     })
 }
 
@@ -258,20 +259,20 @@ fn now_s() -> i64 {
 
 /// A file Sioul itself took out (the Notes page's Delete): taken out of the
 /// server too at the next step that can, whatever happens meanwhile.
-pub fn deleted_by_sioul(state: &Path, path: &Path) {
+pub fn deleted_by_sioul(state: &Path, path: &Path) -> Result<(), sioul_core::filelock::LockRefused> {
     let path = path.display().to_string();
     change_acts(state, |acts| {
         if !acts.deleted.iter().any(|(p, _)| *p == path) {
             acts.deleted.push((path, now_s()));
         }
-    });
+    })
 }
 
 /// A file or a folder Sioul itself moved or renamed (the Notes page's
 /// Rename): moved there too at the next step, whatever was typed into it since.
-pub fn moved_by_sioul(state: &Path, from: &Path, to: &Path) {
+pub fn moved_by_sioul(state: &Path, from: &Path, to: &Path) -> Result<(), sioul_core::filelock::LockRefused> {
     let (from, to) = (from.display().to_string(), to.display().to_string());
-    change_acts(state, |acts| acts.moved.push((from, to, now_s())));
+    change_acts(state, |acts| acts.moved.push((from, to, now_s())))
 }
 
 /// The path of `path` from `root` as a key (NFC, "/"), when it is inside.
@@ -308,7 +309,8 @@ pub fn waiting(state: &Path) -> BTreeMap<String, Waiting> {
     crate::files::read(held_path(state)).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_default()
 }
 
-fn change_waiting(state: &Path, change: impl FnOnce(&mut BTreeMap<String, Waiting>)) {
+/// Refused (`LockRefused`), nothing changes.
+fn change_waiting(state: &Path, change: impl FnOnce(&mut BTreeMap<String, Waiting>)) -> Result<(), sioul_core::filelock::LockRefused> {
     let file = held_path(state);
     if let Some(parent) = file.parent() {
         let _ = crate::files::create_dir_all(parent);
@@ -323,7 +325,8 @@ fn change_waiting(state: &Path, change: impl FnOnce(&mut BTreeMap<String, Waitin
                 eprintln!("plain: {e}");
             }
         }
-    });
+        Ok(())
+    })
 }
 
 /// The person's word on a hold of `name`: "remove" or "restore". The next
@@ -338,7 +341,7 @@ pub fn decide(state: &Path, name: &str, word: &str) -> Result<(), String> {
             waiting.decided = word.to_string();
             found = true;
         }
-    });
+    })?;
     if found { Ok(()) } else { Err(format!("{name}: nothing waits")) }
 }
 
@@ -601,12 +604,20 @@ pub(crate) fn step_with(state: &Path, pair: &Pair, login: &Login, device: &str, 
     outcome.listed = tree.listed;
     let mut there: BTreeMap<String, There> = tree.files;
     // Sioul's own acts on this folder: deletions and moves, by their keys here.
-    let acts = change_acts(state, |acts| {
+    // Refused, this step stops here: without the acts, a file Sioul deleted
+    // would be fetched back.
+    let acts = match change_acts(state, |acts| {
         let now = now_s();
         acts.deleted.retain(|(_, at)| now - at < ACTS_KEPT);
         acts.moved.retain(|(_, _, at)| now - at < ACTS_KEPT);
         acts.clone()
-    });
+    }) {
+        Ok(acts) => acts,
+        Err(refused) => {
+            outcome.problems.push(format!("disk:{refused}"));
+            return outcome;
+        }
+    };
     let mut deleted: BTreeSet<String> = acts.deleted.iter().filter_map(|(p, _)| key_in(&pair.local, p)).collect();
     // Each move logged, a folder's as each file of it the journal holds: (its act, from, to).
     let mut logged: Vec<(usize, String, String)> = Vec::new();
@@ -663,9 +674,11 @@ pub(crate) fn step_with(state: &Path, pair: &Pair, login: &Login, device: &str, 
         let (side, count) = if many_there { ("there", gone_there.len()) } else { ("here", gone_here.len()) };
         match decided.as_str() {
             "" => {
-                change_waiting(state, |held| {
+                if let Err(refused) = change_waiting(state, |held| {
                     held.insert(pair.name.clone(), Waiting { side: side.into(), count, place: pair.place.clone(), decided: String::new() });
-                });
+                }) {
+                    outcome.problems.push(format!("disk:{refused}"));
+                }
                 outcome.held = Some(if many_there { Held::ManyGoneThere(count) } else { Held::ManyGoneHere(count) });
                 return outcome;
             }
@@ -679,7 +692,10 @@ pub(crate) fn step_with(state: &Path, pair: &Pair, login: &Login, device: &str, 
             "remove" if many_here => {
                 for key in &gone_here {
                     let real = journal.files.get(key).map(|s| if s.here.is_empty() { key.clone() } else { s.here.clone() }).unwrap_or_else(|| key.clone());
-                    deleted_by_sioul(state, &pair.local.join(real));
+                    // Not noted (a lock refused), it is taken out all the same this step.
+                    if let Err(refused) = deleted_by_sioul(state, &pair.local.join(real)) {
+                        eprintln!("plain: {refused}");
+                    }
                     deleted.insert(key.clone());
                 }
             }
@@ -687,9 +703,12 @@ pub(crate) fn step_with(state: &Path, pair: &Pair, login: &Login, device: &str, 
             _ => {}
         }
     }
-    change_waiting(state, |held| {
+    // Refused, the hold is said again at the next step, its choice kept.
+    if let Err(refused) = change_waiting(state, |held| {
         held.remove(&pair.name);
-    });
+    }) {
+        eprintln!("plain: {refused}");
+    }
     let mut work = Work { state, server: &server, pair, outcome: &mut outcome, folders: tree.folders.keys().cloned().collect(), journal: &mut journal, device, now_ms, done_deleted: BTreeSet::new(), done_moved: BTreeSet::new(), relist: false, skip: BTreeSet::new() };
     for (from, to, by_sioul) in &moves {
         work.move_there(from, to, *by_sioul, &mut there, here.get(to));
@@ -780,10 +799,13 @@ pub(crate) fn step_with(state: &Path, pair: &Pair, login: &Login, device: &str, 
     }
     let local = pair.local.clone();
     let finished_moves: Vec<(String, String, i64)> = acts.moved.iter().enumerate().filter(|(i, _)| finished.contains(i)).map(|(_, m)| m.clone()).collect();
-    change_acts(state, |acts| {
+    // Refused, the acts done stay noted, and the next step finds them done.
+    if let Err(refused) = change_acts(state, |acts| {
         acts.deleted.retain(|(p, _)| key_in(&local, p).is_none_or(|k| !done_deleted.contains(&k)));
         acts.moved.retain(|m| !finished_moves.contains(m));
-    });
+    }) {
+        eprintln!("plain: {refused}");
+    }
     // The folders' ETags kept only for a step that settled everything: else the next lists them again.
     let settled = !relist && outcome.problems.is_empty() && outcome.waiting == 0 && outcome.stuck.is_empty() && outcome.conflicts.is_empty() && outcome.came_back.is_empty();
     if settled {

@@ -513,7 +513,7 @@ pub(crate) fn kept_hidden() -> std::collections::BTreeSet<String> {
 /// again ("Show again"), by its place; your word on the filter for it taken
 /// out, so that it does as the list now says. Returns what went wrong, else "".
 pub(crate) fn keep_hidden(id: &str, hidden: bool) -> String {
-    sioul_core::filelock::with_lock(&view_path(), || {
+    sioul_core::filelock::with_lock_said(&view_path(), || {
         let mut view = read_view();
         let was = view.clone();
         view.calendars.retain(|c| c.id != id);
@@ -555,7 +555,7 @@ fn write_view_over(was: &str, view: &View) -> std::io::Result<bool> {
 pub(crate) fn set_view(asked: &str) -> String {
     let Ok(mut view) = serde_json::from_str::<View>(asked) else { return tr().text("agenda-show-not-saved", None) };
     view.calendars_hidden.clear();
-    sioul_core::filelock::with_lock(&view_path(), || {
+    sioul_core::filelock::with_lock_said(&view_path(), || {
         let now = read_view();
         // The filter's word, the agendas kept hidden and the steps' areas have their own writers
         // (`turn`, `keep_hidden`, `set_step_areas`).
@@ -588,7 +588,7 @@ pub(crate) fn step_areas() -> sioul_core::areas::Area {
 /// The steps' areas ticked (`Some`), or every area again (`None`, "Everything"),
 /// kept in Show's file under its lock. Returns what went wrong, else "".
 pub(crate) fn set_step_areas(areas: Option<sioul_core::areas::Area>) -> String {
-    sioul_core::filelock::with_lock(&view_path(), || {
+    sioul_core::filelock::with_lock_said(&view_path(), || {
         let mut view = read_view();
         let wanted = areas.filter(|a| *a != sioul_core::areas::Area::ALL).map(sioul_core::areas::Area::id);
         if view.step_areas == wanted {
@@ -845,7 +845,7 @@ pub(crate) fn as_the_hours_say() -> String {
 }
 
 fn write_filter(change: impl FnOnce(&FilterNow) -> Option<sioul_core::agendas::Override>) -> String {
-    sioul_core::filelock::with_lock(&view_path(), || {
+    sioul_core::filelock::with_lock_said(&view_path(), || {
         let mut view = read_view();
         let now = filter_now_with(&view);
         let filter = change(&now);
