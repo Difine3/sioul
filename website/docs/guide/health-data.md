@@ -108,6 +108,20 @@ Each step is yours to check. Sioul does not know whether a host is certified.
 
 Sealed, a breach of your devices' files or of the sharing folder does not reveal your patients: the GDPR spares telling each person of a breach when the data are unintelligible to whoever reads them (art. 34, 3, a). The folder's host sees how many files, their sizes and when they change, never a name or a word ([What it protects](sharing.md#what-it-protects-and-what-it-cannot-hide)).
 
+## How far Sioul's encryption goes {#how-far-encryption-goes}
+
+The law asks for a certified host; it does not ask that the host be unable to read what it keeps. Sioul goes further where it can, so that what it sends off your devices is unreadable to whoever holds the server:
+
+- **Between your devices: sealed from end to end.** Everything Sioul shares between your devices, through your Nextcloud or any other drive that carries its folder, is sealed on the device that writes it and opened only on the device that reads it. The host keeps files it cannot read ([What it protects](sharing.md#what-it-protects-and-what-it-cannot-hide)).
+- **On a computer: sealed on the disk.** Sioul's own files, its settings among them, are sealed on the disk of each computer, under a key your session's keyring holds ([The sealed store on a computer](security-plan.md#the-sealed-store-on-a-computer)). On phones and tablets they are not sealed yet: they stay in Android's private storage, which Android encrypts, and Sioul's own sealing comes there next.
+- **Clients' files: sealed everywhere they go.** A client's or a patient's file is sealed on each computer's disk and in the folder between your devices, so neither a stolen laptop nor the host of the sharing folder reveals it. Phones do not keep clients' files yet: they will, sealed, once Sioul seals its files on phones.
+- **On the way: encrypted.** A host gives your Nextcloud an `https://` address, and Sioul reaches its calendars, contacts and files at that address, so what travels between your devices and the host is encrypted on the way, whatever it is.
+- **Calendars and contacts: in clear at the host.** No interoperable way exists to encrypt the content of a CalDAV event or a CardDAV card: every calendar and contacts program reads them as plain text, so they stay readable at whatever server keeps them, and that server is where the certification matters most. Sealing each event's and card's words inside Sioul is not ruled out for later, but it would make them unreadable to every other program, your phone's calendar and your colleagues' among them.
+
+So, with a certified Nextcloud, what is left in clear anywhere is your agendas and your contacts at that host, which the law asks it to answer for; everything else Sioul sends off your devices is sealed before it leaves.
+
+**Mail.** Ordinary mail stays readable at your mail provider unless it is encrypted. Secure health messaging services exist because ordinary mail is not private ([Why Sioul encrypts mail](privacy-security.md#why-sioul-encrypts-mail)). If practitioners and patients could all send each other encrypted mail, much of what those services do would no longer need a separate place; Sioul's encrypted mail and security keys are built toward that ([A security plan you can live with](security-plan.md)). Today, where your profession must use secure health messaging (MSSanté in France), keep using it: Sioul does not replace it.
+
 ## Without a host {#without-a-host}
 
 - **A server you own and run yourself**, at home or at your practice, keeps your patients' data with no one else. A server you rent, a managed Nextcloud, a machine in someone's data centre or a backup at a provider puts them with a host: where you work, the law may ask that host to be certified for health data, even when the data are sealed (in France, CSP art. L. 1111-8). Keep your server updated, reached only through your own connection, and backed up to a disk you keep.
