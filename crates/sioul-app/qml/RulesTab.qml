@@ -128,7 +128,7 @@ ColumnLayout {
 
     // A column's width on a computer: the switch's and the mark's fixed, the words' shared.
     function widthOf(id) {
-        const fixed = { on: 52, mark: 44 }
+        const fixed = { on: 64, mark: 72 }
         if (fixed[id] !== undefined)
             return fixed[id]
         const words = Math.max(120, tab.width - fixed.on - fixed.mark - 4 * tab.cellGap)
