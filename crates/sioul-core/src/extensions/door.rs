@@ -697,6 +697,15 @@ mod tests {
     use crate::extensions::reply::refresh_reply;
     use crate::vdir::{Kind, LOCAL};
 
+    /// What an earlier run of a test noted of its extension on these stand-in
+    /// folders, forgotten (its lessons' notes and its cards'), so that a second
+    /// run finds what the first found.
+    fn forget(extension: &str) {
+        crate::config::stand_ins_only();
+        let _ = std::fs::remove_file(noted_path(extension));
+        crate::extensions::cards::forget(extension);
+    }
+
     /// Each test its own extension: they run side by side, and Remove looks in every calendar.
     const EXT: &str = "skolengo";
 
@@ -722,7 +731,7 @@ mod tests {
 
     fn calendar(name: &str) -> vdir::Collection {
         crate::config::stand_ins_only();
-        vdir::create(Kind::Calendars, LOCAL, name, None, &["VEVENT"]).unwrap()
+        vdir::create_fresh(Kind::Calendars, LOCAL, name, None, &["VEVENT"]).unwrap()
     }
 
     /// Every file of a folder, by name, with its bytes.
@@ -744,6 +753,7 @@ mod tests {
     #[test]
     fn lessons_are_added_changed_left_and_removed_in_what_was_read() {
         const EXT: &str = "rules-test";
+        forget(EXT);
         let calendar = calendar("Door rules");
         let maths = lesson("L1@skolengo", "20261117T080000Z", "20261117T090000Z", "Maths", "LOCATION:Room 2\r\n");
         let history = lesson("L2@skolengo", "20261118T080000Z", "20261118T090000Z", "History", "STATUS:CANCELLED\r\n").replace("STATUS:CONFIRMED\r\n", "");
@@ -816,6 +826,7 @@ mod tests {
     #[test]
     fn a_cancelled_lesson_is_taken_out_where_its_extension_says_so() {
         const EXT: &str = "cancel-test";
+        forget(EXT);
         let calendar = calendar("Door cancelled");
         let reply = |lessons: &[String], period: bool, cancelled: Option<&str>| {
             let calendar = format!("BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//t//EN\r\n{}END:VCALENDAR\r\n", lessons.concat());
@@ -862,6 +873,7 @@ mod tests {
     #[test]
     fn a_lesson_in_an_agenda_of_yours_keeps_the_usual_reminder() {
         const EXT: &str = "remind-test";
+        forget(EXT);
         let calendar = calendar("Door reminders");
         let reply = answer("pupil-1", &[lesson("R1@skolengo", "20261117T080000Z", "20261117T090000Z", "Maths", "")], true, &[]);
         take(EXT, &reply, &calendar, &words(), false).unwrap();
@@ -887,6 +899,7 @@ mod tests {
     #[test]
     fn a_cancelled_time_of_a_series_leaves_only_that_time() {
         const EXT: &str = "series-cancel-test";
+        forget(EXT);
         let calendar = calendar("Door series");
         let mut reply = answer("pupil-1", &[lesson("W0@skolengo", "20261117T080000Z", "20261117T090000Z", "Maths", "")], true, &[]);
         reply.cancelled = Cancelled::Remove;
@@ -927,6 +940,7 @@ mod tests {
     #[test]
     fn a_busy_agenda_is_written_opaque_and_holds_you() {
         const EXT: &str = "busy-test";
+        forget(EXT);
         let free_cal = calendar("Door free");
         let busy_cal = calendar("Door busy");
         let maths = lesson("L1@skolengo", "20261117T080000Z", "20261117T090000Z", "Maths", "");
@@ -1019,8 +1033,9 @@ mod tests {
     #[test]
     fn appointments_are_tied_to_their_client_s_card() {
         const EXT: &str = "ties-test";
+        forget(EXT);
         let calendar = calendar("Door ties");
-        let book = vdir::create(Kind::Contacts, LOCAL, "Door ties clients", None, &[]).unwrap();
+        let book = vdir::create_fresh(Kind::Contacts, LOCAL, "Door ties clients", None, &[]).unwrap();
         let mark = |person: &str| crate::extensions::person_mark(EXT, "clients", person);
         let person = |id: &str| format!("X-SIOUL-PERSON;X-SIOUL-SET=clients:{id}\r\n");
         let coupe = lesson("B1@salon", "20261117T080000Z", "20261117T090000Z", "Marie Exemple — Coupe", &format!("{}CATEGORIES:Coupe,Couleur\\, mèches\r\n", person("client-41")));
@@ -1094,9 +1109,12 @@ mod tests {
     #[test]
     fn a_card_on_this_device_alone_ties_nothing_in_a_calendar_others_read() {
         const EXT: &str = "here-only-test";
+        forget(EXT);
         crate::config::stand_ins_only();
-        let shared = vdir::create(Kind::Calendars, "cloud-ties", "Door ties shared", None, &["VEVENT"]).unwrap();
-        let here_book = vdir::create(Kind::Contacts, LOCAL, "Door ties this device", None, &[]).unwrap();
+        let shared = vdir::create_fresh(Kind::Calendars, "cloud-ties", "Door ties shared", None, &["VEVENT"]).unwrap();
+        let here_book = vdir::create_fresh(Kind::Contacts, LOCAL, "Door ties this device", None, &[]).unwrap();
+        // The account's own address book, empty until the card moves into it below.
+        let cloud_book = vdir::create_fresh(Kind::Contacts, "cloud-ties", "Door ties clients", None, &[]).unwrap();
         let mark = crate::extensions::person_mark(EXT, "clients", "client-41");
         let card = format!("BEGIN:VCARD\r\nVERSION:3.0\r\nUID:sioul-here-only\r\nFN:Marie Exemple\r\nX-SIOUL-EXTENSION:{mark}\r\nEND:VCARD\r\n");
         let card_here = here_book.dir.join("marie.vcf");
@@ -1115,7 +1133,6 @@ mod tests {
         take(EXT, &reply, &here, &words(), true).unwrap();
         assert_eq!(contacts_of(&here, &uid), vec!["CONTACT;ALTREP=\"urn:uuid:sioul-here-only\":Marie Exemple".to_string()]);
         // The card in the account's own address book, which every device holds: tied in the shared calendar too.
-        let cloud_book = vdir::create(Kind::Contacts, "cloud-ties", "Door ties clients", None, &[]).unwrap();
         std::fs::rename(&card_here, cloud_book.dir.join("marie.vcf")).unwrap();
         assert_eq!(take(EXT, &reply, &shared, &words(), true).unwrap().written, 1);
         assert_eq!(contacts_of(&shared, &uid), vec!["CONTACT;ALTREP=\"urn:uuid:sioul-here-only\":Marie Exemple".to_string()]);
@@ -1129,6 +1146,7 @@ mod tests {
     #[test]
     fn remove_goes_past_the_person_s_word_only_where_the_extension_was_chosen() {
         const EXT: &str = "remove-kept-test";
+        forget(EXT);
         let config_path = crate::config::default_path();
         std::fs::create_dir_all(config_path.parent().unwrap()).unwrap();
         let chosen = calendar("Door remove chosen");
@@ -1170,6 +1188,7 @@ mod tests {
     #[test]
     fn the_door_cannot_write_outside_its_calendar_whatever_the_ids() {
         const EXT: &str = "ids-test";
+        forget(EXT);
         let calendar = calendar("Door ids");
         for (agenda, uid) in [("../../calendars", "../../../escape@x"), ("-dash", "a/b\\c.ics"), ("a.b.c", "..\\..\\x"), ("pupil/../../x", "x/../../../../y")] {
             let mut reply = answer("pupil-1", &[lesson("L1@skolengo", "20261117T080000Z", "20261117T090000Z", "Maths", "")], true, &[]);
@@ -1206,6 +1225,7 @@ mod tests {
     #[test]
     fn bounds_come_before_any_write() {
         const EXT: &str = "bounds-test";
+        forget(EXT);
         let calendar = calendar("Door bounds");
         let big = lesson("L2@skolengo", "20261118T080000Z", "20261118T090000Z", "History", &format!("DESCRIPTION:{}\r\n", "d".repeat(MOST_FILE_BYTES)));
         let reply = answer("pupil-1", &[lesson("L1@skolengo", "20261117T080000Z", "20261117T090000Z", "Maths", ""), big], true, &[]);
@@ -1223,6 +1243,7 @@ mod tests {
     #[test]
     fn the_person_s_own_word_on_an_agenda_does_not_close_it_to_the_door() {
         const EXT: &str = "kept-test";
+        forget(EXT);
         let config_path = crate::config::default_path();
         std::fs::create_dir_all(config_path.parent().unwrap()).unwrap();
         let maths = lesson("L1@skolengo", "20261117T080000Z", "20261117T090000Z", "Maths", "");
@@ -1267,13 +1288,14 @@ mod tests {
     #[test]
     fn a_calendar_that_cannot_be_written_takes_nothing() {
         const EXT: &str = "gone-test";
+        forget(EXT);
         let reply = answer("pupil-1", &[lesson("L1@skolengo", "20261117T080000Z", "20261117T090000Z", "Maths", "")], true, &[]);
         let read_only = calendar("Door read only");
         let state = vdir::State { read_only: true, components: vec!["VEVENT".into()], ..vdir::State::default() };
         state.save(&read_only.state_path()).unwrap();
         let read_only = calendar_at(&crate::agendas::place(&read_only)).unwrap();
         assert_eq!(take(EXT, &reply, &read_only, &words(), false), Err(Problem::CalendarGone));
-        let tasks = vdir::create(Kind::Calendars, LOCAL, "Door tasks", None, &["VTODO"]).unwrap();
+        let tasks = vdir::create_fresh(Kind::Calendars, LOCAL, "Door tasks", None, &["VTODO"]).unwrap();
         assert_eq!(take(EXT, &reply, &tasks, &words(), false), Err(Problem::CalendarGone));
         let gone = calendar("Door gone");
         std::fs::remove_dir_all(&gone.dir).unwrap();
@@ -1287,6 +1309,7 @@ mod tests {
     #[test]
     fn a_hash_a_server_dropped_is_read_from_this_device_s_notes() {
         const EXT: &str = "dropped-test";
+        forget(EXT);
         let calendar = calendar("Door dropped");
         let reply = answer("pupil-2", &[lesson("L1@skolengo", "20261117T080000Z", "20261117T090000Z", "Maths", "")], true, &[]);
         take(EXT, &reply, &calendar, &words(), false).unwrap();

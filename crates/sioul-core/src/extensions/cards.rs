@@ -1055,7 +1055,7 @@ mod tests {
 
     fn book(name: &str) -> vdir::Collection {
         crate::config::stand_ins_only();
-        vdir::create(Kind::Contacts, LOCAL, name, None, &[]).unwrap()
+        vdir::create_fresh(Kind::Contacts, LOCAL, name, None, &[]).unwrap()
     }
 
     /// A set as an extension hands it back, read as Sioul reads it.
@@ -1107,6 +1107,7 @@ mod tests {
     #[test]
     fn a_new_card_carries_every_field_and_the_same_reply_writes_nothing() {
         const EXT: &str = "cards-new";
+        forget(EXT);
         let book = book("Cards new");
         let reply = set(json!([
             { "id": "client-41", "name": "Marie Exemple", "given": "Marie", "family": "Exemple", "phones": ["+33 1 23 45 67 89", "01 23 45 67 89"], "emails": ["marie@example.org"], "org": "Exemple; SARL", "note": "Likes tea.\nAnd cake." },
@@ -1153,6 +1154,7 @@ mod tests {
     #[test]
     fn a_card_with_the_same_number_is_bound_and_keeps_its_own() {
         const EXT: &str = "cards-bind";
+        forget(EXT);
         let book = book("Cards bind");
         let mine = own(&book, "own-1.vcf", &["UID:own-1@example.org", "FN:Marie E.", "TEL;TYPE=CELL:01.23.45.67.89", "X-OTHER-APP:kept"]);
         let reply = set(json!([{ "id": "c-1", "name": "Marie Exemple", "given": "Marie", "family": "Exemple", "phones": ["+33 1 23 45 67 89"], "emails": ["marie@example.org"], "org": "Salon" }]));
@@ -1178,6 +1180,7 @@ mod tests {
     #[test]
     fn a_name_alone_never_binds() {
         const EXT: &str = "cards-name";
+        forget(EXT);
         let book = book("Cards name");
         let same_name = own(&book, "own-1.vcf", &["UID:own-1@example.org", "FN:Marie Exemple", "TEL:06 11 11 11 11", "EMAIL:other@example.org"]);
         let short = own(&book, "own-2.vcf", &["UID:own-2@example.org", "FN:Help line", "TEL:3631"]);
@@ -1196,6 +1199,7 @@ mod tests {
     #[test]
     fn two_cards_with_the_number_the_name_s_words_choose() {
         const EXT: &str = "cards-words";
+        forget(EXT);
         let book = book("Cards words");
         let jean = own(&book, "a-1.vcf", &["UID:a-1@example.org", "FN:Jean Exemple", "TEL:01 23 45 67 89"]);
         let marie = own(&book, "b-2.vcf", &["UID:b-2@example.org", "FN:EXEMPLE, Marie", "TEL:+33123456789"]);
@@ -1231,6 +1235,7 @@ mod tests {
         use crate::persons::{Circle, Person as Someone, Persons};
         use crate::porch::{Book, SenderList, Senders};
         const EXT: &str = "cards-trust";
+        forget(EXT);
         let book = book("Cards trust");
         let card = |file: &str, uid: &str, name: &str, number: &str, group: &str| {
             let mut lines = vec![format!("UID:{uid}"), format!("FN:{name}"), format!("TEL:{number}"), "REV:20200101T000000Z".to_string()];
@@ -1323,6 +1328,7 @@ mod tests {
     #[test]
     fn a_number_dropped_by_the_service_stays() {
         const EXT: &str = "cards-dropped";
+        forget(EXT);
         let book = book("Cards dropped");
         let path = made_at(&book, EXT, "c-1");
         take(EXT, &set(json!([{ "id": "c-1", "name": "Marie Exemple", "phones": ["01 23 45 67 89", "06 12 34 56 78"], "note": "First note." }])), &book, fr(), &plain()).unwrap();
@@ -1341,6 +1347,7 @@ mod tests {
     #[test]
     fn a_name_changed_by_the_service_follows_on_a_made_card_alone() {
         const EXT: &str = "cards-renamed";
+        forget(EXT);
         let book = book("Cards renamed");
         take(EXT, &set(json!([{ "id": "c-1", "name": "Marie Exemple", "given": "Marie", "family": "Exemple" }, { "id": "c-2", "name": "Jean Exemple" }])), &book, fr(), &plain()).unwrap();
         let (marie, jean) = (made_at(&book, EXT, "c-1"), made_at(&book, EXT, "c-2"));
@@ -1363,6 +1370,7 @@ mod tests {
     #[test]
     fn someone_gone_from_the_reply_keeps_their_card() {
         const EXT: &str = "cards-gone";
+        forget(EXT);
         let book = book("Cards gone");
         take(EXT, &set(json!([{ "id": "c-1", "name": "Marie Exemple" }, { "id": "c-2", "name": "Jean Exemple" }])), &book, fr(), &plain()).unwrap();
         let before = files(&book.dir);
@@ -1378,14 +1386,16 @@ mod tests {
     #[test]
     fn another_book_moves_the_made_cards_alone_and_remove_leaves_every_card() {
         const EXT: &str = "cards-moved";
+        forget(EXT);
         let first = book("Cards moved one");
+        // Made now, empty: what an earlier run left in it is taken away before the first take.
+        let second = book("Cards moved two");
         let bound = own(&first, "own-1.vcf", &["UID:own-1@example.org", "FN:Marie Exemple", "TEL:01 23 45 67 89"]);
         let reply = set(json!([{ "id": "c-1", "name": "Marie Exemple", "phones": ["01 23 45 67 89"] }, { "id": "c-2", "name": "Jean Exemple" }]));
         let done = take(EXT, &reply, &first, fr(), &plain()).unwrap();
         assert_eq!((done.bound, done.made), (1, 1));
         let staff = ContactSet { id: "staff".into(), name: "Staff".into(), people: set(json!([{ "id": "s-1", "name": "Sam Exemple" }])).people, ..ContactSet::default() };
         take(EXT, &staff, &first, fr(), &plain()).unwrap();
-        let second = book("Cards moved two");
         assert_eq!(move_made(&first, &second, EXT, "clients"), (1, 0));
         assert_eq!(cards(&second.dir), vec![card_file(&person_mark(EXT, "clients", "c-2"))]);
         assert!(bound.exists() && text_at(&bound).contains(MARK_LINE), "the bound card stays, still bound");
@@ -1406,6 +1416,7 @@ mod tests {
     #[test]
     fn bounds_come_before_any_write() {
         const EXT: &str = "cards-bounds";
+        forget(EXT);
         let book = book("Cards bounds");
         let mut heavy = set(json!([{ "id": "c-1", "name": "Marie Exemple" }, { "id": "c-2", "name": "Jean Exemple" }]));
         heavy.people[1].note = "n".repeat(MOST_FILE_BYTES);
@@ -1418,6 +1429,7 @@ mod tests {
     #[test]
     fn a_book_that_cannot_be_written_takes_nothing() {
         const EXT: &str = "cards-closed";
+        forget(EXT);
         let reply = set(json!([{ "id": "c-1", "name": "Marie Exemple" }]));
         let read_only = book("Cards read only");
         vdir::State { read_only: true, ..vdir::State::default() }.save(&read_only.state_path()).unwrap();
@@ -1438,6 +1450,7 @@ mod tests {
     #[test]
     fn a_card_whose_server_dropped_sioul_s_lines_is_still_found() {
         const EXT: &str = "cards-stripped";
+        forget(EXT);
         let book = book("Cards stripped");
         let reply = set(json!([{ "id": "c-1", "name": "Marie Exemple", "phones": ["01 23 45 67 89"] }]));
         take(EXT, &reply, &book, fr(), &plain()).unwrap();
@@ -1458,6 +1471,7 @@ mod tests {
     #[test]
     fn the_door_cannot_write_outside_its_book_whatever_the_ids() {
         const EXT: &str = "cards-ids";
+        forget(EXT);
         let book = book("Cards ids");
         let ids = ["../../contacts", "a/b\\c.vcf", "..\\..\\x", "-dash", "x@y.z\r\nBEGIN:VCARD"];
         let reply = set(json!(ids.iter().map(|id| json!({ "id": id, "name": "Someone" })).collect::<Vec<_>>()));
@@ -1484,6 +1498,7 @@ mod tests {
     #[test]
     fn a_profile_address_binds_only_a_card_of_no_other_of_its_marks() {
         const EXT: &str = "cards-profiles";
+        forget(EXT);
         let book = book("Cards profiles");
         let mine = own(&book, "mine.vcf", &["UID:mine", "FN:Octo D.", "URL:https://GitHub.com/octo--dev/"]);
         // A card bound to someone of another set of the extension holds the same address: never taken.
@@ -1512,6 +1527,7 @@ mod tests {
     #[test]
     fn a_partial_set_removes_nothing_and_counts_its_cards() {
         const EXT: &str = "cards-partial";
+        forget(EXT);
         let book = book("Cards partial");
         let first = set(json!([{ "id": "1", "name": "Ada Exemple", "profiles": ["https://github.com/ada"] }, { "id": "2", "name": "Ben Exemple" }]));
         assert_eq!(take(EXT, &first, &book, fr(), &plain()).unwrap().held, 2);
@@ -1532,6 +1548,7 @@ mod tests {
     #[test]
     fn a_deleted_card_of_a_set_that_lets_go_does_not_come_back() {
         const EXT: &str = "cards-let-go";
+        forget(EXT);
         let book = book("Cards let go");
         let people = json!([{ "id": "9990001", "name": "Octo Dev", "emails": ["octo--dev@example.org"] }]);
         let going = refresh_reply(&json!({ "contacts": [{ "id": "clients", "name": "People", "let_go": true, "people": people }] }).to_string()).unwrap().contacts.remove(0);

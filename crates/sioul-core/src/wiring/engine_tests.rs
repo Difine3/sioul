@@ -65,10 +65,6 @@ fn noon() -> jiff::Zoned {
 
 impl Device {
     fn new(base: &Path, name: &'static str) -> Device {
-        // The presets act from the stand-in's first run: before every message of these tests.
-        let since = crate::config::state_dir().join("rules");
-        std::fs::create_dir_all(&since).unwrap();
-        std::fs::write(since.join("presets-since"), "0").unwrap();
         let dir = base.join(name);
         let mail = dir.join("mail");
         std::fs::create_dir_all(mail.join("cur")).unwrap();
@@ -132,6 +128,10 @@ impl Device {
         engine.acts = Acts::read(&self.acts);
         engine.places = Some(self.places());
         engine.scratch = self.dir.join("scratch");
+        // The presets act from the stand-in's first run, before every message
+        // of these tests: said to this engine alone, never through the shared
+        // state folder, which tests running at the same time read and write.
+        engine.presets_since = 0;
         engine.workdays = crate::routetasks::Workdays::new(&[], crate::vacations::DaysOff::default());
         let list = self.list.clone();
         engine.lists = Box::new(move |_: &Model| Some(list.clone()));

@@ -283,7 +283,7 @@ impl Engine<'_> {
         if self.rules.read_only() {
             return out;
         }
-        let presets = engine::presets_on(&self.config);
+        let presets = engine::presets_from(&self.config, self.presets_since);
         let rules: Vec<&Rule> = self.rules.running().chain(&presets).filter(|r| matches!(r.when.kind.as_str(), "task" | "event")).collect();
         let now = self.now.timestamp().as_second();
         let today = self.now.date();

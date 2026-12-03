@@ -5575,6 +5575,12 @@ mod tests {
         // Writes Sioul's files where it reads them: never the person's own (review of 36002ea).
         crate::config::stand_ins_only();
         let account = "guard-reads";
+        // What an earlier run on these folders left (the calendar's read-only mark) taken away first.
+        let forget = || {
+            let _ = std::fs::remove_dir_all(Kind::Calendars.root().join(account));
+            let _ = std::fs::remove_dir_all(crate::config::state_dir().join("dav").join(account));
+        };
+        forget();
         vdir::prepare(Kind::Calendars, account, "cal", "Cal", None).unwrap();
         let dir = Kind::Calendars.root().join(account).join("cal");
         let meeting = dir.join("meeting.ics");
@@ -5605,7 +5611,7 @@ mod tests {
         let series = "BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:g\r\nATTENDEE:mailto:Jane@example.org\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nATTENDEE:mailto:me@example.org\r\nEND:VALARM\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nUID:g\r\nRECURRENCE-ID:20991030T090000Z\r\nATTENDEE:mailto:jane@example.org\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
         assert_eq!(guests(series), 1, "one guest, named in two times of it");
         assert_eq!(guests("BEGIN:VCALENDAR\r\nBEGIN:VEVENT\r\nUID:a\r\nBEGIN:VALARM\r\nACTION:EMAIL\r\nATTENDEE:mailto:me@example.org\r\nEND:VALARM\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n"), 0, "an email alarm's recipient");
-        let _ = std::fs::remove_dir_all(Kind::Calendars.root().join(account));
+        forget();
     }
 
     #[test]

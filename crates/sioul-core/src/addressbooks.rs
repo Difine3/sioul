@@ -577,6 +577,23 @@ pub fn find(place: &str) -> Option<Collection> {
 mod tests {
     use super::*;
 
+    /// What a run of a test left of its account on these stand-in folders
+    /// (its books, their states, what was told of them), taken away, at its
+    /// start as at its end: a second run on the same folders finds what the
+    /// first found. Each test's account is its own.
+    fn forget_account(account: &str) {
+        crate::config::stand_ins_only();
+        let _ = std::fs::remove_dir_all(Kind::Contacts.root().join(account));
+        let _ = std::fs::remove_dir_all(crate::config::state_dir().join("dav").join(account));
+        let path = told_path();
+        crate::filelock::with_lock(&path, || {
+            let Ok(text) = std::fs::read_to_string(&path) else { return };
+            let mut told: std::collections::BTreeMap<String, Vec<String>> = toml::from_str(&text).unwrap_or_default();
+            told.retain(|place, _| !place.starts_with(&format!("{account}/")));
+            std::fs::write(&path, toml::to_string(&told).unwrap()).unwrap();
+        });
+    }
+
     /// Each book's line: yours, someone else's (named by Nextcloud's own
     /// id), read only, made here; what each lets you do. Google's says it
     /// is fixed. Removing asks what becomes of the cards.
@@ -734,7 +751,7 @@ mod tests {
         crate::config::stand_ins_only();
         let tr = Translator::new("en");
         let account = "trust-cloud";
-        let _ = std::fs::remove_dir_all(Kind::Contacts.root().join(account));
+        forget_account(account);
         let made = |id: &str, state: State| {
             vdir::prepare(Kind::Contacts, account, id, id, None).unwrap();
             state.save(&vdir::state_path(account, Kind::Contacts, id)).unwrap();
@@ -777,6 +794,6 @@ mod tests {
         set_groups_count(&path, &mine, false).unwrap();
         assert!(!groups_count(&mine, &config()).count && line(&mine, &config(), &tr).groups_note.is_empty());
         let _ = std::fs::remove_dir_all(&dir);
-        let _ = std::fs::remove_dir_all(Kind::Contacts.root().join(account));
+        forget_account(account);
     }
 }

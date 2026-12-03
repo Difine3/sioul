@@ -1143,6 +1143,23 @@ pub fn create(kind: Kind, account: &str, name: &str, color: Option<&str>, compon
     create_as(kind, account, &crate::config::slug(name), name, color, components)
 }
 
+/// For a test: `create`, after taking away what an earlier run of the same
+/// test left under this name in the stand-in folders (its folder and its
+/// `-N` copies, with their states), so that a second run on the same
+/// folders finds what the first found: an earlier run's book, its cards
+/// carrying the same marks, would else be read beside the new one. Names
+/// are each test's own: never one another test running beside it makes.
+#[cfg(test)]
+pub(crate) fn create_fresh(kind: Kind, account: &str, name: &str, color: Option<&str>, components: &[&str]) -> Result<Collection, String> {
+    crate::config::stand_ins_only();
+    let base = folder_id(&crate::config::slug(name));
+    for id in std::iter::once(base.clone()).chain((2..100).map(|n| format!("{base}-{n}"))) {
+        let _ = std::fs::remove_dir_all(kind.root().join(account).join(&id));
+        let _ = std::fs::remove_file(state_path(account, kind, &id));
+    }
+    create(kind, account, name, color, components)
+}
+
 /// `create` in the folder `id` (a mirror's, the same on every device:
 /// `availability::mirror_folder`), a number added when it is taken here.
 pub fn create_as(kind: Kind, account: &str, id: &str, name: &str, color: Option<&str>, components: &[&str]) -> Result<Collection, String> {
@@ -1817,7 +1834,9 @@ mod tests {
         assert_eq!(State::load(&state_path(LOCAL, Kind::Calendars, "kinds-old-tasks")).components, ["VTODO"], "kept with it");
         assert!(empty.takes_both() && empty.label(&config, &tr).ends_with("events and tasks"));
         assert!(!find(LOCAL, "kinds-old-tasks").label(&config, &tr).contains("events and tasks"));
-        // A server's says its own: unsaid, both, and nothing is written for it here.
+        // A server's says its own: unsaid, both, and nothing is written for it here
+        // (its state from an earlier run on these folders taken away first).
+        let _ = std::fs::remove_file(state_path("kinds-server", Kind::Calendars, "personnel"));
         prepare(Kind::Calendars, "kinds-server", "personnel", "Personnel", None).unwrap();
         let unsaid = find("kinds-server", "personnel");
         assert!(unsaid.components.is_empty() && unsaid.holds("VEVENT") && unsaid.holds("VTODO") && unsaid.takes_both());
@@ -1829,6 +1848,7 @@ mod tests {
             let _ = std::fs::remove_dir_all(dir);
         }
         let _ = std::fs::remove_dir_all(Kind::Calendars.root().join("kinds-server"));
+        let _ = std::fs::remove_dir_all(state_dir().join("dav").join("kinds-server"));
     }
 
     /// A task become an event in a calendar taking both, under the same

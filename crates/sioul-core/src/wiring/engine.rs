@@ -328,7 +328,12 @@ pub fn has_work(rules: &Rules, record: &Acts, device: &str, more: impl FnOnce() 
 /// the calls' run on their phone, `wiring::call`) that your settings leave on
 /// (`[presets.<id>]`, on unless said), each as its rule.
 pub fn presets_on(config: &Config) -> Vec<Rule> {
-    let since = presets_since();
+    presets_from(config, presets_since())
+}
+
+/// The same, acting from `since` (an engine's `presets_since`, read once when
+/// it was made).
+pub fn presets_from(config: &Config, since: i64) -> Vec<Rule> {
     declare::presets().into_iter().filter(|p| p.runs == "engine" && p.rule.when.kind != "call" && crate::wiring::call::preset_on(config, p.id)).map(|p| Rule { since, ..preset_with_params(config, &p) }).collect()
 }
 
@@ -363,12 +368,13 @@ pub fn presets_since() -> i64 {
         return at;
     }
     let now = crate::zone::now().timestamp().as_second();
-    if crate::files::create_dir_all(path.parent().unwrap_or(&path)).is_ok() && crate::files::write(&path, &now.to_string()).is_ok() {
-        now
-    } else {
-        // Not written (a read-only state): from now, as each pass is asked.
-        now
-    }
+    // Written whole (a temporary file renamed over it): a reader at the same
+    // moment (the window and the watcher starting together) never finds it
+    // empty and takes its own now for a first run. Not written (a read-only
+    // state): from now, as each pass is asked.
+    let temporary = path.with_file_name(format!(".presets-since.{}.{:?}.tmp", std::process::id(), std::thread::current().id()).replace(['(', ')'], ""));
+    let _ = crate::files::create_dir_all(path.parent().unwrap_or(&path)).and_then(|()| crate::files::write_whole(&path, &temporary, now.to_string()));
+    now
 }
 
 /// When a message reached your provider (its file's time, `maildir::store`),
@@ -518,6 +524,9 @@ pub struct Engine<'a> {
     /// Every device's acts, as read when the engine was made: once per fetch.
     pub acts: Acts,
     pub place: Place,
+    /// When the presets of phase 2 act from on this device (`presets_since`),
+    /// read once when the engine is made.
+    pub presets_since: i64,
     pub workdays: Workdays,
     /// The person's own addresses: what they send is never acted on.
     pub own: Vec<String>,
@@ -591,6 +600,7 @@ impl<'a> Engine<'a> {
             sources,
             acts: Acts::read(&acts::folder()),
             place: Place::here(device),
+            presets_since: presets_since(),
             workdays: Workdays::of(config),
             own,
             tells_here: false,
@@ -639,7 +649,7 @@ impl<'a> Engine<'a> {
         if first || self.rules.read_only() {
             return out;
         }
-        let presets = presets_on(&self.config);
+        let presets = presets_from(&self.config, self.presets_since);
         let rules: Vec<&Rule> = self.rules.running().chain(&presets).filter(|r| r.when.kind == "message" && matches!(r.when.event.as_str(), "arrives" | "is-sent")).collect();
         let pass = self.pass(&rules, judged, Mode::Arrival, tr).0;
         out.absorb(pass);
@@ -698,7 +708,7 @@ impl<'a> Engine<'a> {
         let now_ms = self.now.timestamp().as_millisecond();
         let pending = self.acts.pending(now_ms);
         let mut out = Outcome::default();
-        let presets = presets_on(&self.config);
+        let presets = presets_from(&self.config, self.presets_since);
         for act in pending {
             let Some(rule) = self.rules.running().chain(&presets).find(|r| r.id == act.rule) else { continue };
             if rule.when.kind != "message" {

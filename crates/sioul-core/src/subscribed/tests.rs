@@ -541,6 +541,14 @@ fn an_answer_without_events_keeps_a_copy_that_had_some() {
     crate::config::stand_ins_only();
     let empty = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Example//EN\r\nEND:VCALENDAR\r\n";
     let id = "noevent-test";
+    let moodle = "noevent-moodle-test";
+    // Each calendar removed as Sioul removes one, with what it noted of its answers: before (an earlier run on these folders) and after.
+    let gone = |id: &str| {
+        let _ = vdir::remove_subscribed(id);
+        let _ = std::fs::remove_file(Fetched::path(id));
+    };
+    gone(id);
+    gone(moodle);
     let s = subscription("https://calendar.example.org/holidays.ics", Some("public"), None);
     vdir::prepare_subscribed(id, "Holidays", None).unwrap();
     assert_eq!(take(id, &s, calendar(PUBLIC), 1_000).unwrap(), Taken::Changed);
@@ -550,14 +558,13 @@ fn an_answer_without_events_keeps_a_copy_that_had_some() {
     let now = jiff::Timestamp::from_second(3_000).unwrap().to_zoned(jiff::tz::TimeZone::UTC);
     let said = line(id, &now, &tr);
     assert!(said.contains("without any event") && said.contains("The copy read") && said.contains("stays"), "{said}");
-    vdir::remove_subscribed(id).unwrap();
+    gone(id);
     // A calendar that never had an event: an empty answer is current, nothing kept back.
-    let moodle = "noevent-moodle-test";
     let m = subscription("https://school.example.org/calendar.ics", None, None);
     vdir::prepare_subscribed(moodle, "Moodle", None).unwrap();
     assert_eq!(take(moodle, &m, calendar(empty), 1_000).unwrap(), Taken::Changed);
     assert_eq!(take(moodle, &m, calendar(empty), 2_000).unwrap(), Taken::Unchanged);
-    vdir::remove_subscribed(moodle).unwrap();
+    gone(moodle);
 }
 
 /// The review's F11: "unchanged" is judged against the copy on the disk:

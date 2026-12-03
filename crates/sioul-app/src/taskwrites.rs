@@ -226,7 +226,10 @@ fn keep(state: &State) {
     if let Some(parent) = path.parent() {
         let _ = crate::files::create_dir_all(parent);
     }
-    if let Err(e) = crate::files::write(&path, crate::backend::json(&kept)) {
+    // Written whole (a temporary file renamed over it): Sioul stopped half way
+    // never leaves a list cut short that the next start would set aside.
+    let temporary = path.with_file_name(format!(".task-writes.{}.tmp", std::process::id()));
+    if let Err(e) = crate::files::write_whole(&path, &temporary, crate::backend::json(&kept)) {
         eprintln!("task writes: what waits could not be kept on disk ({e}): it is sent while Sioul runs");
     }
 }
@@ -476,6 +479,16 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
 
+    /// One test at a time: the queue and the file of what waits are the
+    /// process's own (one window), so a test running beside another would
+    /// find its orders in the file, or its file rewritten by the other's
+    /// queue between its write and its read.
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+
+    fn one_at_a_time() -> MutexGuard<'static, ()> {
+        ONE_AT_A_TIME.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     /// The window, stood in for: what it was told, in order.
     fn window() -> (Arc<Mutex<Vec<String>>>, Tell) {
         let told = Arc::new(Mutex::new(Vec::new()));
@@ -519,6 +532,7 @@ mod tests {
     #[test]
     fn a_tick_runs_apart_and_a_second_one_is_not_taken() {
         sioul_core::config::stand_ins_only();
+        let _one = one_at_a_time();
         let written = Arc::new(Mutex::new(Vec::new()));
         let fails = Arc::new(AtomicUsize::new(0));
         let (log, fail) = (Arc::clone(&written), Arc::clone(&fails));
@@ -567,6 +581,7 @@ mod tests {
     #[test]
     fn a_tick_after_a_save_is_queued_behind_it() {
         sioul_core::config::stand_ins_only();
+        let _one = one_at_a_time();
         let written = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&written);
         let slow: Run = Arc::new(move |_: &str, order: &Order| {
@@ -591,6 +606,7 @@ mod tests {
     #[test]
     fn two_tasks_are_written_one_after_the_other() {
         sioul_core::config::stand_ins_only();
+        let _one = one_at_a_time();
         let spans = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&spans);
         let slow: Run = Arc::new(move |uid: &str, _: &Order| {
@@ -618,6 +634,7 @@ mod tests {
     #[test]
     fn a_failure_holds_what_comes_after_it() {
         sioul_core::config::stand_ins_only();
+        let _one = one_at_a_time();
         let written = Arc::new(Mutex::new(Vec::new()));
         let log = Arc::clone(&written);
         let refusing: Run = Arc::new(move |_: &str, order: &Order| {
@@ -647,6 +664,7 @@ mod tests {
     #[test]
     fn what_waits_is_kept_and_sent_at_the_next_start() {
         sioul_core::config::stand_ins_only();
+        let _one = one_at_a_time();
         let gate = Arc::new(Mutex::new(()));
         let held = gate.lock().unwrap();
         let wait = Arc::clone(&gate);
@@ -683,6 +701,7 @@ mod tests {
     #[test]
     fn a_panic_is_a_failure_said() {
         sioul_core::config::stand_ins_only();
+        let _one = one_at_a_time();
         let broken: Run = Arc::new(|_: &str, _: &Order| panic!("bad data"));
         let (_, tell) = window();
         let uid = "panics";
