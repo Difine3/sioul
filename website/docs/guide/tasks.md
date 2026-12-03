@@ -385,7 +385,7 @@ The ⚙ at the top of the page:
     - **Even days**: off unless you turn it on;
     - **Time for you**: on unless you turn it off.
 - **What is work** and **What is yours**: the categories that say what a task is for ([Hours](hours.md)).
-- **Code**, last: **GitHub issues and pull requests as tasks**, off unless you turn it on. Yours come into a "GitHub" list on this device, every thirty minutes; turning it on makes that list here, the one list Sioul makes on this device (removed, it is made again only by turning GitHub off and on). Nothing is written to GitHub.
+- **Code**, last: **GitHub issues and pull requests as tasks**, off unless you turn it on. Yours come into a "GitHub" list kept on this device, never on a calendar server, every thirty minutes; turning it on makes that list here, the one list Sioul makes on this device (removed, it is made again only by turning GitHub off and on). With the sharing between your devices, its part **Lists kept here** carries that list to your other devices, sealed, as it carries every list kept on a device ([What travels from this device](sharing.md#what-travels-from-this-device)). Nothing is written to GitHub.
 
 ### A date asked and its hour {#a-date-asked-and-its-hour}
 
@@ -698,7 +698,7 @@ Also checked, with steps at most and no waits: GNOME Evolution, GNOME Endeavour,
 - Google: OAuth 2.0 for native apps (RFC 8252) with PKCE (RFC 7636, S256), through a loopback address on a random port; the refresh token in the keyring, the access token in memory only.
 - Sharing between your devices: each record sealed with XChaCha20-Poly1305 (a random 24-byte nonce each, bound to its place), under a key made from your passphrase with Argon2id (64 MiB, 3 passes) and kept in each device's keyring. The **Time** part carries the time records, the session running, the day's reviews, the day's weather and where you stopped; **Lists kept here** carries the task lists kept on this device ([Sharing](sharing.md#what-it-protects-and-what-it-cannot-hide)).
 - Files, on Linux: the reviews in `~/.local/share/sioul/reviews/`, the time in `~/.local/share/sioul/time/`, plain TOML; the system's own data folders elsewhere.
-- GitHub, when you turn it on: its REST API, read only, with a fine-grained token kept in the keyring; issues come into a list kept on this device.
+- GitHub, when you turn it on: its REST API, read only, with a fine-grained token kept in the keyring; issues come into a list kept on this device, which the sharing's part "Lists kept here" carries to your other devices, sealed.
 
 ### From the command line {#from-the-command-line}
 

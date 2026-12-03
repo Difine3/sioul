@@ -385,7 +385,7 @@ Le ⚙ en haut de la page :
     - **Des journées égales** : désactivé sauf si vous l’activez ;
     - **Du temps pour vous** : activé sauf si vous le désactivez.
 - **Ce qui est du travail** et **Ce qui est à vous** : les catégories qui disent à quoi sert une tâche ([Heures](hours.md)).
-- **Code**, en dernier : **Tickets et pull requests GitHub en tâches**, désactivé sauf si vous l’activez. Les vôtres arrivent dans une liste « GitHub » sur cet appareil, toutes les trente minutes ; l’activer crée cette liste ici, la seule liste que Sioul crée sur cet appareil (supprimée, elle n’est recréée qu’en désactivant puis réactivant GitHub). Rien n’est écrit sur GitHub.
+- **Code**, en dernier : **Tickets et pull requests GitHub en tâches**, désactivé sauf si vous l’activez. Les vôtres arrivent dans une liste « GitHub » gardée sur cet appareil, jamais sur un serveur d’agendas, toutes les trente minutes ; l’activer crée cette liste ici, la seule liste que Sioul crée sur cet appareil (supprimée, elle n’est recréée qu’en désactivant puis réactivant GitHub). Avec le partage entre vos appareils, sa partie **Listes gardées ici** porte cette liste à vos autres appareils, scellée, comme toute liste gardée sur un appareil ([Ce qui voyage depuis cet appareil](sharing.md#what-travels-from-this-device)). Rien n’est écrit sur GitHub.
 
 ### Une date demandée et son heure {#a-date-asked-and-its-hour}
 
@@ -698,7 +698,7 @@ Vérifiés aussi, avec au plus des étapes et sans attentes : GNOME Evolution,
 - Google : OAuth 2.0 pour les applications natives (RFC 8252) avec PKCE (RFC 7636, S256), par une adresse de bouclage sur un port au hasard ; le jeton de rafraîchissement dans le trousseau, le jeton d’accès en mémoire seulement.
 - Le partage entre vos appareils : chaque enregistrement scellé avec XChaCha20-Poly1305 (un nonce aléatoire de 24 octets chacun, lié à sa place), sous une clé tirée de votre phrase de passe par Argon2id (64 Mio, 3 passes) et gardée dans le trousseau de chaque appareil. La partie **Temps** porte le temps noté, la séance en cours, les revues du jour, la météo du jour et où vous en étiez ; **Listes gardées ici** porte les listes de tâches gardées sur cet appareil ([Le partage](sharing.md#what-it-protects-and-what-it-cannot-hide)).
 - Les fichiers, sous Linux : les revues dans `~/.local/share/sioul/reviews/`, le temps dans `~/.local/share/sioul/time/`, en TOML lisible ; ailleurs, les dossiers de données du système.
-- GitHub, quand vous l’activez : son API REST, en lecture seule, avec un jeton à portée limitée gardé dans le trousseau ; les tickets arrivent dans une liste gardée sur cet appareil.
+- GitHub, quand vous l’activez : son API REST, en lecture seule, avec un jeton à portée limitée gardé dans le trousseau ; les tickets arrivent dans une liste gardée sur cet appareil, que la partie « Listes gardées ici » du partage porte à vos autres appareils, scellée.
 
 ### En ligne de commande {#from-the-command-line}
 
