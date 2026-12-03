@@ -15,6 +15,7 @@ import android.content.SharedPreferences;
 import android.net.Uri;
 import android.os.Build;
 import android.os.UserManager;
+import android.provider.AlarmClock;
 import android.provider.Settings;
 import android.util.Log;
 
@@ -93,6 +94,8 @@ final class WakeAlarms
     private static final int TRY_CODE = 0x5718;
     static final int TRY_STOP_CODE = 0x5719;
     static final int TRY_LATER_CODE = 0x571A;
+    /** The system's alarms, opened from its next-alarm card (alarmsShown). */
+    private static final int ALARMS_CODE = 0x571B;
     // A waking another device rings: its silent showing here.
     private static final int QUIET_CODE = 0x571B;
 
@@ -174,11 +177,11 @@ final class WakeAlarms
         AlarmManager alarms = context.getSystemService(AlarmManager.class);
         try {
             if (ring > 0)
-                alarms.setAlarmClock(new AlarmManager.AlarmClockInfo(ring, show(context)), ring(context, RING_CODE, ring));
+                alarms.setAlarmClock(new AlarmManager.AlarmClockInfo(ring, alarmsShown(context)), ring(context, RING_CODE, ring));
             else
                 alarms.cancel(ring(context, RING_CODE, 0));
             if (again > now)
-                alarms.setAlarmClock(new AlarmManager.AlarmClockInfo(again, show(context)), ring(context, AGAIN_CODE, again));
+                alarms.setAlarmClock(new AlarmManager.AlarmClockInfo(again, alarmsShown(context)), ring(context, AGAIN_CODE, again));
             if (look > 0)
                 alarms.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, look, look(context));
             else
@@ -249,7 +252,7 @@ final class WakeAlarms
         kept(context).edit().putLong(AGAIN, again).commit();
         try {
             if (exact(context))
-                context.getSystemService(AlarmManager.class).setAlarmClock(new AlarmManager.AlarmClockInfo(again, show(context)), ring(context, AGAIN_CODE, again));
+                context.getSystemService(AlarmManager.class).setAlarmClock(new AlarmManager.AlarmClockInfo(again, alarmsShown(context)), ring(context, AGAIN_CODE, again));
         } catch (SecurityException e) {
             Log.w(DoseAlarms.TAG, "Waking: Android refused the alarm 10 min later. " + e);
         }
@@ -303,7 +306,7 @@ final class WakeAlarms
         context.getSystemService(NotificationManager.class).cancel(WakeRinger.TRY_AGAIN_NOTE);
         channel(context);
         try {
-            context.getSystemService(AlarmManager.class).setAlarmClock(new AlarmManager.AlarmClockInfo(at, show(context)), trial(context, at, false));
+            context.getSystemService(AlarmManager.class).setAlarmClock(new AlarmManager.AlarmClockInfo(at, alarmsShown(context)), trial(context, at, false));
         } catch (SecurityException e) {
             Log.w(DoseAlarms.TAG, "Waking: no try: Android refused the alarm. " + e);
             return TRY_NO_EXACT;
@@ -319,7 +322,7 @@ final class WakeAlarms
         kept(context).edit().putLong(TRY_AT, at).commit();
         try {
             if (exact(context))
-                context.getSystemService(AlarmManager.class).setAlarmClock(new AlarmManager.AlarmClockInfo(at, show(context)), trial(context, at, true));
+                context.getSystemService(AlarmManager.class).setAlarmClock(new AlarmManager.AlarmClockInfo(at, alarmsShown(context)), trial(context, at, true));
         } catch (SecurityException e) {
             Log.w(DoseAlarms.TAG, "Waking: Android refused the try 10 min later. " + e);
         }
@@ -468,7 +471,23 @@ final class WakeAlarms
                                           PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    /** The alarm tapped in the status bar or on the lock screen: Sioul, as by its icon. */
+    /**
+     * What the system's next-alarm card opens (the clock in the shade and on
+     * the lock screen; reported on 3 December 2026: it opened Sioul): the
+     * phone's own alarms, the clock app's list (AlarmClock.ACTION_SHOW_ALARMS),
+     * where every alarm of the phone is seen, Sioul's waking among them; Sioul
+     * itself only when no app shows alarms. Sioul's own lines (the quiet
+     * waking's notice) still open Sioul (show).
+     */
+    private static PendingIntent alarmsShown(Context context)
+    {
+        Intent clock = new Intent(AlarmClock.ACTION_SHOW_ALARMS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (clock.resolveActivity(context.getPackageManager()) == null)
+            return show(context);
+        return PendingIntent.getActivity(context, ALARMS_CODE, clock, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** Sioul, as by its icon: what its own lines open, and the alarm's card when no app shows alarms. */
     private static PendingIntent show(Context context)
     {
         Intent sioul = context.getPackageManager().getLaunchIntentForPackage(context.getPackageName());

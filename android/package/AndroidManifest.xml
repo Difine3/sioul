@@ -99,6 +99,11 @@
         <intent>
             <action android:name="android.content.SyncAdapter" />
         </intent>
+        <!-- Whether a clock app shows the phone's alarms, for the system's
+             next-alarm card (WakeAlarms.alarmsShown). -->
+        <intent>
+            <action android:name="android.intent.action.SHOW_ALARMS" />
+        </intent>
     </queries>
     <!-- %%INSERT_PERMISSIONS -->
     <!-- %%INSERT_FEATURES -->

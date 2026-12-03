@@ -67,6 +67,9 @@
 # - ChannelsCheck: no badge on Sioul's icon: every notification channel is
 #   made by Channels.quiet, its badge off, and none elsewhere (read from the
 #   sources, as android.jar's NotificationChannel cannot be made here).
+# - AlarmCardCheck: the system's next-alarm card opens the phone's alarms
+#   (AlarmClock.ACTION_SHOW_ALARMS), Sioul only when no app shows them, and
+#   the manifest lets Sioul see the clock apps (read from the sources).
 # - StepsCheck: the background service's steps asked for later
 #   (StepService.Later.of: a folder's never in place of a message's), the
 #   files that bring a step (StepService.othersFile), whether the texts'
@@ -222,7 +225,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 src="$root/android/package/src"
-checks=(DecideCheck TableCheck KeyCheck LogCheck ModeCheck HeardCheck CardCheck AgendaCheck MessagesCheck TextsCheck AttachmentsCheck ChannelsCheck StepsCheck DayNotesCheck RepliesCheck SecurityKeyCheck CcidCheck DoseAlarmsCheck EventNotesCheck RecentsCheck ShareCheck ChosenCheck MailOpenCheck EventOpenCheck QuietCheck HeldCheck SilenceCheck NoticesCheck SignInCheck SiteScreenCheck UsbFilesCheck)
+checks=(DecideCheck TableCheck KeyCheck LogCheck ModeCheck HeardCheck CardCheck AgendaCheck MessagesCheck TextsCheck AttachmentsCheck ChannelsCheck StepsCheck DayNotesCheck RepliesCheck SecurityKeyCheck CcidCheck DoseAlarmsCheck EventNotesCheck RecentsCheck ShareCheck ChosenCheck MailOpenCheck EventOpenCheck QuietCheck HeldCheck SilenceCheck NoticesCheck SignInCheck SiteScreenCheck UsbFilesCheck AlarmCardCheck)
 json_url=https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
 json_sha256=3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed
 
