@@ -4,7 +4,7 @@ description: "Pour commencer avec Sioul : les quatre idées sur lesquelles il 
 
 # Pour commencer {#getting-started}
 
-Cette page vous mène à une première journée calme avec la base de Sioul : vos courriels, votre agenda, vos tâches et vos notes, autour du Porche où attend ce qui arrive. Elle s’en tient au cas courant, et chaque étape finit par la page qui dit le reste.
+Cette page vous mène à une première journée calme avec la base de Sioul : vos courriels, votre agenda, vos tâches et vos notes, autour du Porche, votre boîte de réception pour tout ce qui demande votre attention, où attend ce qui arrive. Elle s’en tient au cas courant, et chaque étape finit par la page qui dit le reste.
 
 Rien n’est à faire d’un coup. Chaque étape sert à elle seule, Sioul fonctionne avec ce que vous lui donnez, et tout ce que vous déplacez, supprimez ou envoyez peut s’annuler pendant dix secondes. Les autres places de la colonne de gauche (projets, budgets, papiers, santé…) attendent que vous en ayez besoin.
 
@@ -14,6 +14,8 @@ Rien n’est à faire d’un coup. Chaque étape sert à elle seule, Sioul fonct
 2. **Être affiché n’est pas être dérangé** : ce qui arrive attend sous le **Porche**, vérifié et trié, que vous regardiez ; seul ce que vous avez permis peut vous interrompre, comme un code que vous venez de demander à un site.
 3. **Une seule étape suivante, et rien n’est en retard** : Sioul dispose vos tâches autour de vos événements, de vos repas et de votre repos, montre la seule étape à faire maintenant avec sa raison, et repart d’aujourd’hui quand une date est passée.
 4. **Sioul garde les liens** : un courriel, la tâche qu’il demande, le rendez-vous et la personne qui a écrit s’ouvrent l’un l’autre, et vous n’avez pas à vous rappeler où sont les choses.
+
+Sioul nomme ses endroits avec des mots à lui ; cette page donne chacun avec un mot ordinaire la première fois, et [Les mots de Sioul](glossary.md) les liste tous.
 
 Vos courriels, vos agendas et vos contacts restent sur les serveurs de vos propres fournisseurs, tout le reste sur vos appareils, et rien ne parvient au développeur. [À quoi sert Sioul, et pour qui](../index.md)
 
@@ -66,11 +68,11 @@ Les agendas et les contacts de Microsoft restent hors d’atteinte : Microsoft
 
 Sur **Tâches**, **Nouvelle tâche**. Sa liste et ce à quoi elle sert viennent d’abord, cochés d’avance d’après vos heures et la liste ; puis son titre, « Appeler les impôts », et, si vous voulez, combien de temps elle prend. La tâche est créée dès qu’elle a un titre.
 
-**Ce que vous voyez** : **Maintenant** montre une étape, pourquoi elle vient maintenant et à peu près combien de temps elle prend, avec **Commencer**, **Fait** et **Pas maintenant**. **Pas maintenant** est respecté sans discussion : l’étape revient demain. [Les tâches](tasks.md)
+**Ce que vous voyez** : **Maintenant**, votre prochaine tâche et pourquoi, montre une étape, pourquoi elle vient maintenant et à peu près combien de temps elle prend, avec **Commencer**, **Fait** et **Pas maintenant**. **Pas maintenant** est respecté sans discussion : l’étape revient demain. [Les tâches](tasks.md)
 
 ### 6. Lire qui peut vous joindre, une fois {#who-may-reach-you}
 
-Rien à régler. **Paramètres ▸ Ce qui vous joint** dit la règle habituelle en une phrase par cercle de personnes (vos contacts quand vous ne dormez pas, leurs courriels aux heures de travail et de démarches ; tous les autres aux heures de travail et de démarches), puis vos exceptions : aucune pour l’instant. Les personnes de vos carnets d’adresses sont vos contacts ; le premier courriel d’un inconnu attend votre accord sous le Porche, et **Accepter cette adresse** laisse passer les suivants. [Ce qui vous joint, et quand](notifications.md)
+Rien à régler. **Paramètres ▸ Ce qui vous joint**, vos règles de notifications et d’interruptions, dit la règle habituelle en une phrase par cercle de personnes (vos contacts quand vous ne dormez pas, leurs courriels aux heures de travail et de démarches ; tous les autres aux heures de travail et de démarches), puis vos exceptions : aucune pour l’instant. Les personnes de vos carnets d’adresses sont vos contacts ; le premier courriel d’un inconnu attend votre accord sous le Porche, et **Accepter cette adresse** laisse passer les suivants. [Ce qui vous joint, et quand](notifications.md)
 
 ## Une première journée calme {#a-first-calm-day}
 
@@ -94,6 +96,8 @@ Plus rien à régler. Voici une journée, une fois les six étapes faites.
 - **Vos notes** : **Notes** demande une fois un dossier, avec **Choisir un dossier…**. Vos notes y restent des fichiers Markdown, un coffre Obsidian ou le dossier de Nextcloud Notes tel quel, et leurs cases se cochent pendant que vous lisez ([Les notes](notes.md)).
 - **Les sites que vous consultez**, la messagerie sécurisée de votre banque, les impôts, une discussion : **Sites ▸ Épingler un site**, connecté une fois, leurs notifications gardées pour vos heures ([Les sites](sites.md)).
 - **Un deuxième appareil**, un téléphone à côté d’un ordinateur : [Un deuxième appareil](second-device.md).
+- **Un moment à soi** : au bout de la ligne d’état, **Temps libre** prend du temps pour vous maintenant (maintenant devient du loisir, et le travail attend), et **Pause** arrête tout un moment, pour un moment de trop ([Les pauses](pauses.md)).
+- **Ce qui va avec quoi** : **Liens**, au pied de chaque carte, montre les liens entre les choses qui vont ensemble, un courriel, sa tâche, le rendez-vous et le paiement ([Les liens](ties.md)).
 - **La fenêtre, ses touches, et la connexion de chaque fournisseur** : [La fenêtre et les connexions](first-steps.md).
 - **Les courriels qui peuvent attendre, les étiquettes, les tâches qui s’attendent** : [Aller plus loin](going-further.md).
 

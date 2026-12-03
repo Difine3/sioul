@@ -36,15 +36,27 @@ Une lettre des impôts, la tâche qu’elle demande, le rendez-vous, le document
 
 Une lettre, suivie dans ce que Sioul en fait aujourd’hui. Chaque étape mène à la page qui dit le reste.
 
-1. **Une lettre arrive.** Vous scannez une lettre de l’hôpital, ou un scanner la dépose dans le dossier de vos lettres. Sioul la lit sur votre ordinateur et, une minute ou deux plus tard, elle attend sur le Porche, aux heures que vous lui avez choisies, en carte : qui l’envoie, ce qu’elle demande, « Un rendez-vous : jeudi 12 novembre à 14:15. ». Rien ne sonne. [Les lettres papier](guide/papers.md#paper-letters)
+1. **Une lettre arrive.** Vous scannez une lettre de l’hôpital, ou un scanner la dépose dans le dossier de vos lettres. Sioul la lit sur votre ordinateur et, une minute ou deux plus tard, elle attend sur le Porche, votre boîte de réception pour tout ce qui demande votre attention, aux heures que vous lui avez choisies, en carte : qui l’envoie, ce qu’elle demande, « Un rendez-vous : jeudi 12 novembre à 14:15. ». Rien ne sonne. [Les lettres papier](guide/papers.md#paper-letters)
 2. **Le rendez-vous, et ce qui s’y rattache.** **Dans l’agenda** met le rendez-vous dans votre agenda ; **Ajouter des étapes et une liste**, sur sa carte, crée la tâche qui le prépare : ses étapes (trouver les papiers, écrire les questions) et ce qu’il faut emporter. Le bus de l’aller et du retour appartient au rendez-vous : Sioul garde ce temps libre et vous dit quand partir. Le rendez-vous ouvre sa lettre, ses étapes et ses trajets, et chacun d’eux l’ouvre. [Une tâche avant un événement](guide/tasks.md#a-task-before-an-event) · [Les liens](guide/ties.md)
-3. **Le travail, prévu autour de vous.** Vos repas, votre repos et votre nuit sont gardés libres d’abord, puis le temps autour du rendez-vous. Les étapes vont dans les heures de vos démarches, les jours qui ont de la place, avant le départ, une à la fois sur **Maintenant**, avec la raison pour laquelle elle vient maintenant. Un jour que vous dites brumeux en porte moins ; une étape pas faite à son jour passe au suivant, jamais en retard. [Les tâches](guide/tasks.md) · [Les repas et le repos](guide/health.md#meals-rest-and-sleep)
+3. **Le travail, prévu autour de vous.** Vos repas, votre repos et votre nuit sont gardés libres d’abord, puis le temps autour du rendez-vous. Les étapes vont dans les heures de vos démarches, les jours qui ont de la place, avant le départ, une à la fois sur **Maintenant**, votre prochaine tâche, avec la raison pour laquelle elle vient maintenant. Un jour que vous dites brumeux en porte moins ; une étape pas faite à son jour passe au suivant, jamais en retard. [Les tâches](guide/tasks.md) · [Les repas et le repos](guide/health.md#meals-rest-and-sleep)
 4. **La facture, rapprochée de son paiement.** La facture qui suit arrive comme une autre lettre : sa carte lit le montant et le jour, et **Un paiement…** la met dans vos budgets, attendue. Quand vous importez l’export de votre banque, Sioul reconnaît dans la ligne de la banque ce paiement, d’abord par une référence commune, puis par le montant, le jour et le bénéficiaire, et la lettre reste à côté de la ligne de la banque. [La carte d’une lettre](guide/papers.md#the-card) · [Les budgets](guide/budgets.md)
 
 <figure markdown="span">
   [![La journée : Aujourd’hui, ◂ et ▸ à côté de sa date, puis Agendas, Tous les domaines et Afficher ; une phrase sur ce qui vient ensuite, et une question de l’agenda de Léa, « Qui s’en charge ? », avec Moi, Sam et Plus tard. En dessous, une colonne d’heures sous une légende pour le travail et vos démarches : les repas, une tâche faite ce matin, un événement, une ligne à l’heure actuelle, les étapes de l’après-midi à leurs horaires à côté d’un créneau de Sam, puis « Gardé libre, si des étapes prennent plus longtemps », « Du temps pour vous » et la répétition de la chorale du soir.](assets/screens/fr/tasks-day.png){ loading=lazy }](assets/screens/fr/tasks-day.png "Ouvrir l’image en grand")
   <figcaption>La journée : les repas et les événements d’abord, les étapes dans la place qui reste.</figcaption>
 </figure>
+
+## Les mots de Sioul {#sioul-s-words}
+
+Sioul nomme ses endroits avec des mots à lui, choisis pour dire à quoi chacun sert. Ceux que vous rencontrez d’abord, chacun avec un mot ordinaire :
+
+- le **Porche** : votre boîte de réception pour tout ce qui demande votre attention ;
+- **Maintenant** : votre prochaine tâche, et pourquoi ;
+- **Ce qui vous joint** : vos règles de notifications et d’interruptions ;
+- **Temps libre** : du temps pour vous, pris maintenant ; **Pause** : tout arrêté un moment, pour un moment de trop ;
+- **Liens** : les liens entre les choses qui vont ensemble.
+
+Tous, avec ce que chacun fait : [Les mots de Sioul](guide/glossary.md).
 
 ## Où il en est {#where-it-stands}
 

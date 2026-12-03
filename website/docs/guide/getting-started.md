@@ -4,7 +4,7 @@ description: Getting started with Sioul - the four ideas it rests on, then its b
 
 # Getting started {#getting-started}
 
-This page takes you to a first calm day with Sioul's base: your mail, your agenda, your tasks and your notes, around the Porch where new things wait. It keeps to the common case, and each step ends with the page that says the rest.
+This page takes you to a first calm day with Sioul's base: your mail, your agenda, your tasks and your notes, around the Porch, your inbox for everything that needs your attention, where new things wait. It keeps to the common case, and each step ends with the page that says the rest.
 
 Nothing has to be done at once. Each step is useful on its own, Sioul works with whatever you give it, and whatever you move, delete or send can be undone for ten seconds. The other places of the left column (projects, budgets, papers, health…) wait until you need them.
 
@@ -14,6 +14,8 @@ Nothing has to be done at once. Each step is useful on its own, Sioul works with
 2. **Being shown is not being interrupted**: new things wait on the **Porch**, checked and sorted, until you look; only what you allowed may interrupt you, such as a code you just asked a site for.
 3. **One next step, and nothing is overdue**: Sioul lays your tasks around your events, meals and rest, shows the one step to take now with its reason, and starts again from today when a date has passed.
 4. **Sioul keeps the links**: a message, the task it asks for, the appointment and the person who wrote open one another, so you do not have to remember where things are.
+
+Sioul names its places in words of its own; this page gives each with a plain one the first time, and [Sioul's words](glossary.md) lists them all.
 
 Your mail, calendars and contacts stay on your own providers' servers, everything else on your devices, and nothing reaches the developer. [What Sioul is for, and for whom](../index.md)
 
@@ -66,11 +68,11 @@ Microsoft's calendars and contacts are out of reach: Microsoft does not offer th
 
 On **Tasks**, **New task**. Its list and what it is for come first, ticked in advance from your hours and the list; then its title, "Call the tax office", and, if you like, how long it takes. The task is made as soon as it has a title.
 
-**What you see**: **Now** shows one step, why it comes now and about how long it takes, with **Start**, **Done** and **Not now**. **Not now** is honoured without argument: the step comes back tomorrow. [Tasks](tasks.md)
+**What you see**: **Now**, your next task and why, shows one step, why it comes now and about how long it takes, with **Start**, **Done** and **Not now**. **Not now** is honoured without argument: the step comes back tomorrow. [Tasks](tasks.md)
 
 ### 6. Read who may reach you, once {#who-may-reach-you}
 
-Nothing to set. **Settings ▸ What reaches you** says the usual rule in a sentence per circle of people (your contacts when you are awake, their mail in your work and admin hours; everyone else in your work and admin hours), then your exceptions: none yet. The people in your address books are your contacts; a stranger's first message waits in the Porch's screener, and **Let this address in** lets their next ones through. [What reaches you, and when](notifications.md)
+Nothing to set. **Settings ▸ What reaches you**, your notification and interruption rules, says the usual rule in a sentence per circle of people (your contacts when you are awake, their mail in your work and admin hours; everyone else in your work and admin hours), then your exceptions: none yet. The people in your address books are your contacts; a stranger's first message waits in the Porch's screener, and **Let this address in** lets their next ones through. [What reaches you, and when](notifications.md)
 
 ## A first calm day {#a-first-calm-day}
 
@@ -94,6 +96,8 @@ Nothing more to set. This is a day once the six steps are done.
 - **Your notes**: **Notes** asks once for a folder, with **Choose a folder…**. Your notes stay Markdown files there, an Obsidian vault or Nextcloud Notes' folder as it is, and their boxes tick as you read ([Notes](notes.md)).
 - **The sites you check**, your bank's secure mailbox, the tax office, a chat: **Sites ▸ Pin a site**, logged in once, their notifications held for your hours ([Sites](sites.md)).
 - **A second device**, a phone beside a computer: [A second device](second-device.md).
+- **A moment off**: at the end of the status line, **Free time** takes time off now (now is leisure, and work waits), and **Pause** stops everything for a while, for a moment that is too much ([Pauses](pauses.md)).
+- **What goes with what**: **Ties**, at the foot of any card, shows the links between related things, a message, its task, the appointment and the payment ([Ties](ties.md)).
 - **The window, its keys, and each provider's sign-in**: [The window and signing in](first-steps.md).
 - **Mail that can wait, labels, tasks that wait for each other**: [Going further](going-further.md).
 

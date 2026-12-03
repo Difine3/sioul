@@ -36,15 +36,27 @@ A letter from the tax office, the task it asks for, the appointment, the documen
 
 One letter, followed through what Sioul does with it today. Each step leads to the page that says the rest.
 
-1. **A letter arrives.** You scan a letter from the hospital, or a scanner drops it in your letters' folder. Sioul reads it on your computer and, a minute or two later, it waits on the Porch, in the hours you chose for it, as a card: who sent it, what it asks, "An appointment: Thursday 12 November at 14:15." Nothing rings. [Paper letters](guide/papers.md#paper-letters)
+1. **A letter arrives.** You scan a letter from the hospital, or a scanner drops it in your letters' folder. Sioul reads it on your computer and, a minute or two later, it waits on the Porch, your inbox for everything that needs your attention, in the hours you chose for it, as a card: who sent it, what it asks, "An appointment: Thursday 12 November at 14:15." Nothing rings. [Paper letters](guide/papers.md#paper-letters)
 2. **The appointment, with its ties.** **Into the agenda** puts the appointment in your agenda; **Add steps and a list**, on its card, makes the task that prepares it: its steps (find the papers, write the questions) and what to bring. The bus there and back belong to the appointment: Sioul keeps that time free and tells you when to leave. The appointment opens its letter, its steps and its rides, and each of them opens it. [A task before an event](guide/tasks.md#a-task-before-an-event) · [Ties](guide/ties.md)
-3. **The work, planned around you.** Your meals, your rest and your night are kept free first, then the time around the appointment. The steps go into your admin hours, on the days with room, before you leave, one at a time on **Now**, with the reason it comes now. A day you call foggy holds less; a step not done by its day moves on, never overdue. [Tasks](guide/tasks.md) · [Meals and rest](guide/health.md#meals-rest-and-sleep)
+3. **The work, planned around you.** Your meals, your rest and your night are kept free first, then the time around the appointment. The steps go into your admin hours, on the days with room, before you leave, one at a time on **Now**, your next task, with the reason it comes now. A day you call foggy holds less; a step not done by its day moves on, never overdue. [Tasks](guide/tasks.md) · [Meals and rest](guide/health.md#meals-rest-and-sleep)
 4. **The bill, matched with its payment.** The bill that follows comes as another letter: its card reads the amount and the day, and **A payment…** puts it in your budgets, expected. When you take in your bank's export, Sioul recognises the bank's line as that payment, first by a reference they share, then by the amount, the day and the payee, and the letter stays beside the bank's line. [A letter's card](guide/papers.md#the-card) · [Budgets](guide/budgets.md)
 
 <figure markdown="span">
   [![The day: Today, ◂ and ▸ beside its date, then Agendas, All areas and Show; a sentence on what comes next, and a question from Léa's agenda, "Who takes it?", with Me, Sam and Later. Below, a column of hours under a legend for work and your admin: the meals, a task done this morning, an event, a line at the current hour, the afternoon's steps at their times beside a block of Sam's, then "Kept free, in case steps take longer", "Time for you" and the evening's choir rehearsal.](assets/screens/tasks-day.png){ loading=lazy }](assets/screens/tasks-day.png "Open the picture at full size")
   <figcaption>The day: meals and events first, the steps in the room left.</figcaption>
 </figure>
+
+## Sioul's words {#sioul-s-words}
+
+Sioul names its places in words of its own, chosen to say what each is for. The ones you meet first, each with a plain one:
+
+- the **Porch**: your inbox for everything that needs your attention;
+- **Now**: your next task, and why;
+- **What reaches you**: your notification and interruption rules;
+- **Free time**: time off, taken now; **Pause**: everything stopped for a while, for a moment that is too much;
+- **Ties**: the links between related things.
+
+All of them, with what each does: [Sioul's words](guide/glossary.md).
 
 ## Where it stands
 

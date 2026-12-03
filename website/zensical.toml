@@ -25,6 +25,7 @@ nav = [
     { "About Sioul" = [
       { "Why Sioul works this way" = "guide/why.md" },
       { "Built on research, and on refusals" = "guide/research.md" },
+      { "Sioul's words" = "guide/glossary.md" },
     ] },
     { "Getting started" = [
       { "Getting started" = "guide/getting-started.md" },
