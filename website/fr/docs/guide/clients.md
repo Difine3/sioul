@@ -1,8 +1,10 @@
 ---
-description: Sioul pour les indépendants, les consultants et les micro-entrepreneurs – un projet par client, ses courriels qui lui arrivent tout seuls, son temps compté pendant le travail, et la facture faite de ce temps, numérotée sans trou. Une seule fenêtre, vos propres fichiers, pas d’abonnement.
+description: "Sioul pour les consultants et indépendants : un projet par client, ses courriels qui lui arrivent tout seuls, son temps compté pendant le travail, la facture faite de ce temps et numérotée sans trou, les tickets GitHub en tâches pour qui écrit du code, et une journée vécue avec lui. Une seule fenêtre, vos propres fichiers, pas d’abonnement."
 ---
 
-# Travailler pour des clients {#working-for-clients}
+# Sioul pour les consultants et indépendants {#working-for-clients}
+
+« Je vends mon temps, et l’administratif de cette vente mange le temps que je vends. »
 
 Indépendants, consultants, micro-entrepreneurs : vous vendez votre temps. D’habitude, il y faut un outil de suivi du temps, un tableur des heures, un service de facturation, et votre boîte de courriel ouverte à côté, avec votre mémoire pour tenir le tout.
 
@@ -55,6 +57,27 @@ Sioul pour Android sort avec chaque version depuis la 0.0.2, pour les téléphon
 ## Et puis le travail se repose {#and-then-it-rests}
 
 En dehors de vos heures de travail, les pages Projets et Temps montrent les projets de ce que les heures apportent, ceux des clients à une case près ([Projets](projects.md#in-quiet-time)). Être payé à l’heure n’oblige pas à travailler tous les soirs. [Les heures](hours.md)
+
+## Si votre travail est du code {#if-your-work-is-code}
+
+**Tâches ⚙ ▸ Code ▸ Tickets et pull requests GitHub en tâches** apporte en tâches les tickets dont vous êtes responsable et les relectures qu’on vous demande, toutes les trente minutes, avec un jeton en lecture seule ; rien n’est écrit sur GitHub. Une route d’un projet dont les **Mots dans le sujet** nomment un dépôt (`fernhill-site`) range les nouvelles tâches de ce dépôt dans le projet du client, et les courriels de notification de GitHub sont liés à leur tâche à leur arrivée. Leur temps compte comme celui de toute tâche. [Les réglages des tâches](tasks.md#the-tasks-settings)
+
+## Une journée avec Sioul {#a-day-with-sioul}
+
+Noa, graphiste web dans la ville inventée d’Exempleville, et le client Fernhill Library.
+
+- **9 h**, les heures de travail ouvrent. Sous le Porche, la voie de la bibliothèque tient un courriel sur la page des événements, rangé par le domaine de la bibliothèque ; une relecture demandée sur GitHub pour `fernhill-site` est une tâche du projet de la bibliothèque.
+- **9 h 15.** **Maintenant** : « Relecture : un pied de page plus calme », pourquoi elle vient maintenant, à peu près 20 minutes. **Commencer** : le minuteur la compte pour la tâche et son projet.
+- **11 h**, un appel avec la bibliothèque. Ensuite, **Noter du temps** sur le projet, de quand à quand.
+- **16 h 30.** La page Temps : ce qui reste à facturer sur le projet de la bibliothèque, en heures et en argent. **Faire la facture** ouvre un brouillon, une ligne par tâche au taux du projet ; Sioul dit ce que demande la loi avant **Émettre** ; émise, elle prend le numéro suivant ; **Écrire le courriel** prépare le message avec son PDF, que vous envoyez.
+- **17 h**, le travail finit. **Travail fini pour aujourd’hui** : le projet et la page Temps attendent les heures de travail de demain.
+- **Douze jours plus tard**, vous prenez l’export de votre banque : le virement s’inscrit sur la facture de lui-même, avec Annuler.
+
+## Ce que Sioul ne fera pas pour vous {#what-sioul-will-not-do}
+
+- Envoyer une facture, ou une relance de paiement, de lui-même : le courriel attend votre **Envoyer**.
+- Changer une facture émise : un avoir la corrige.
+- Écrire sur GitHub : ni commentaire, ni étiquette, ni fermeture, ni fusion.
 
 ## Pas encore là {#not-there-yet}
 

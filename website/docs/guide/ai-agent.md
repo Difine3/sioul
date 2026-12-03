@@ -85,7 +85,7 @@ On this device only:
 - **a change to an event or a task**, when you ask for it: its time, title, place, calendar or list, reminder, the time kept before and after it, its status; deleting it; or making a task an appointment, or an appointment a task, as the agenda does. Each change is said in the window's status line, with **Undo**. A meeting with others (an event with guests) is never moved nor deleted, and only what is yours of it changes: the time kept before and after it, your reminder.
 - **a task's steps and its list to tick**, when you ask for it: steps added in their order or moved, an item ticked or the list written, an item made a step or a task of its own, a task tied to the appointment it prepares (one time of a repeating one too), each said in the window with **Undo**;
 - **a money movement** of your own, when you ask for it: written, changed or removed as the window's Budgets does, or said to be one payment with another; a record, never a payment, said in the window with **Undo** ([Budgets](budgets.md));
-- **a draft invoice**, when you ask for one: from a project's billable time not billed yet, with lines of its own, or both. A draft has no number: the agent never issues, sends or marks it paid. You read it, and issue it from Sioul ([Working for clients](clients.md)).
+- **a draft invoice**, when you ask for one: from a project's billable time not billed yet, with lines of its own, or both. A draft has no number: the agent never issues, sends or marks it paid. You read it, and issue it from Sioul ([Sioul for consultants and freelancers](clients.md)).
 
 ## Your spam filter's tools {#the-spam-filters-tools}
 

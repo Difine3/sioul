@@ -1,8 +1,10 @@
 ---
-description: Sioul for freelancers, consultants and the self-employed - a project per client, its mail routed to it, its time counted as you work, and the invoice made from that time, numbered without gaps. One window, your own files, no subscription.
+description: Sioul for consultants and freelancers - a project per client, its mail routed to it, its time counted as you work, the invoice made from that time and numbered without gaps, GitHub's issues as tasks for those who write code, and a day lived with it. One window, your own files, no subscription.
 ---
 
-# Working for clients
+# Sioul for consultants and freelancers {#working-for-clients}
+
+"I sell my time, and the admin of selling it eats the time I sell."
 
 Freelancers, consultants, the self-employed: you sell your time. Usually that takes a time tracker, a spreadsheet of hours, an invoicing service, and your mail open beside them, with your memory holding it all together.
 
@@ -55,6 +57,27 @@ Sioul for Android has shipped with each version since 0.0.2, for 64-bit phones a
 ## And then it rests {#and-then-it-rests}
 
 Outside your working hours, the Projects and Time pages show the projects for what the hours bring, client projects one tick away ([Projects](projects.md#in-quiet-time)). Being paid by the hour is no reason to work every evening. [Hours](hours.md)
+
+## If your work is code {#if-your-work-is-code}
+
+**Tasks ⚙ ▸ Code ▸ GitHub issues and pull requests as tasks** brings the issues assigned to you and the reviews asked of you as tasks, every thirty minutes, with a read-only token; nothing is written to GitHub. A project's route whose **Words in the subject** name a repository (`fernhill-site`) takes that repository's new tasks into the client's project, and GitHub's notification mail is tied to its task as it arrives. Their time counts as any task's. [Tasks settings](tasks.md#the-tasks-settings)
+
+## A day with Sioul {#a-day-with-sioul}
+
+Noa, a web designer in the invented town of Exempleville, and the client Fernhill Library.
+
+- **09:00**, work hours open. On the Porch, the library's lane holds a message about the events page, filed by the library's domain; a review asked on GitHub for `fernhill-site` is a task in the library's project.
+- **09:15.** **Now**: "Review: calmer footer", why it comes now, about 20 minutes. **Start**: the timer counts it for the task and its project.
+- **11:00**, a call with the library. Afterwards, **Note time** on the project, from when to when.
+- **16:30.** The Time page: what is left to bill on the library's project, in hours and in money. **Make the invoice** opens a draft, one line per task at the project's rate; Sioul says what the law asks before **Issue**; issued, it takes the next number; **Write the mail** prepares the message with its PDF, for you to send.
+- **17:00**, work ends. **Work done for today**: the project and the Time page wait for tomorrow's work hours.
+- **Twelve days later**, you take in your bank's export: the transfer is written on the invoice by itself, with Undo.
+
+## What Sioul will not do for you {#what-sioul-will-not-do}
+
+- Send an invoice, or a reminder to pay, by itself: the mail waits for your **Send**.
+- Change an issued invoice: a credit note corrects it.
+- Write to GitHub: no comment, label, close or merge.
 
 ## Not there yet {#not-there-yet}
 

@@ -28,10 +28,10 @@ nav = [
       { "The window and signing in" = "guide/first-steps.md" },
       { "Going further" = "guide/going-further.md" },
       { "A second device" = "guide/second-device.md" },
-      { "Working for clients" = "guide/clients.md" },
     ] },
     { "Sioul for…" = [
       { "Parents" = "guide/for-parents.md" },
+      { "Consultants and freelancers" = "guide/clients.md" },
     ] },
     { "The window" = [
       { "The Porch" = "guide/porch.md" },
