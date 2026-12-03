@@ -6325,6 +6325,7 @@ site-microphone = Microphone, for calls
 site-camera = Camera, for calls
 site-screen = Sharing the screen, for calls
 site-clipboard = Reading the clipboard
+site-discard = Let it go after an hour hidden, to save memory
 site-devices = Devices for calls
 site-devices-help = The camera, microphone and speaker of calls in every site, from your system's list. A change here applies at once, to calls in progress too. The system's own follows your system's settings. During a call, a device chosen in the site's own menu is kept for that call.
 site-device-camera = Camera

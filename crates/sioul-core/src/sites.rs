@@ -58,6 +58,8 @@ pub struct Site {
     /// The page may read the clipboard (and copy into it: one permission):
     /// yes unless you said otherwise (⋮).
     pub clipboard: bool,
+    /// Its page let go after an hour hidden, when it does not ring: off unless you say (⋮).
+    pub discard: bool,
     /// The domains whose mail announces it.
     pub announced_by: Vec<String>,
     /// What it is for: as you said, else as its category goes (`usual_area`).
@@ -114,6 +116,7 @@ impl Site {
             camera: account.camera.unwrap_or(calls),
             screen: account.screen.unwrap_or(calls),
             clipboard: account.clipboard.unwrap_or(true),
+            discard: account.discard,
             realtime: account.realtime,
             muted: account.muted,
             personal: area.admin || area.leisure,
@@ -298,6 +301,10 @@ mod tests {
         assert_eq!((all[1].microphone, all[1].camera, all[1].screen), (false, false, false), "a bank has none");
         // The clipboard (decision 40): on unless said, off where said, whatever the type.
         assert!(all[0].clipboard && !all[1].clipboard);
+        // Let go when hidden long (decision 48): off unless said.
+        assert!(!all[0].discard && !all[1].discard);
+        let said: Config = toml::from_str("[[account]]\nid = \"news\"\nkind = \"portal\"\nurl = \"https://news.example.org\"\nsite = \"social\"\ndiscard = true\n").unwrap();
+        assert!(sites(&said)[0].discard);
     }
 
     #[test]

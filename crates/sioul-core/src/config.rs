@@ -1769,6 +1769,12 @@ pub struct Account {
     /// 26 November 2026: a switch per site). An older Sioul passes over it.
     #[serde(default)]
     pub clipboard: Option<bool>,
+    /// For portals on a computer: its page let go after an hour hidden, to
+    /// give its memory back, when it is not kept open to hear from it and no
+    /// call goes on there; it loads again when shown (decision 48 of 26
+    /// November 2026: a switch per site, off). An older Sioul passes over it.
+    #[serde(default)]
+    pub discard: bool,
     /// For portals: your own categories, any words ("Banque", "Santé"): the list filters by them.
     #[serde(default)]
     pub categories: Vec<String>,
@@ -1872,6 +1878,7 @@ impl Account {
             camera: None,
             screen: None,
             clipboard: None,
+            discard: false,
             categories: Vec::new(),
             announced_by: Vec::new(),
             area: None,

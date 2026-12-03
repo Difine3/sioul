@@ -8754,7 +8754,7 @@ impl qobject::Sioul {
     fn set_site(mut self: Pin<&mut Self>, id: &QString, field: &QString, value: &QString) -> QString {
         let (field, value) = (field.to_string(), value.to_string());
         let setting = match field.as_str() {
-            "realtime" | "muted" | "background" | "microphone" | "camera" | "screen" | "clipboard" => config::SettingValue::Bool(value == "true"),
+            "realtime" | "muted" | "background" | "microphone" | "camera" | "screen" | "clipboard" | "discard" => config::SettingValue::Bool(value == "true"),
             "site" | "area" | "name" => config::SettingValue::Text(value.trim().to_string()),
             // Your categories, as a JSON list of words.
             "categories" => config::SettingValue::Texts(serde_json::from_str::<Vec<String>>(&value).unwrap_or_default().into_iter().map(|c| c.trim().to_string()).filter(|c| !c.is_empty()).collect()),

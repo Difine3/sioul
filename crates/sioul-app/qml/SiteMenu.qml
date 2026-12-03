@@ -132,6 +132,17 @@ SioulMenu {
         checked: menu.site !== null && menu.site.screen === true
         onTriggered: menu.set("screen", String(checked))
     }
+    // On a computer, its page let go after an hour hidden to give its memory back,
+    // never while it is kept open to hear from it: off unless you say (decision 48).
+    MenuItem {
+        objectName: "siteDiscard"
+        visible: Qt.platform.os !== "android" && !(menu.site !== null && menu.site.background === true)
+        height: visible ? implicitHeight : 0
+        text: menu.sioul.text("site-discard")
+        checkable: true
+        checked: menu.site !== null && menu.site.discard === true
+        onTriggered: menu.set("discard", String(checked), false)
+    }
     // Whether the page may read the clipboard (and copy into it: Qt asks one
     // permission for both): on unless you say otherwise, for every site.
     MenuItem {

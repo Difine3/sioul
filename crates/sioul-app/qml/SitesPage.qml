@@ -833,6 +833,27 @@ Item {
                         // Who waits for its page to close.
                         property var whenClosed: []
 
+                        // Its page let go after an hour hidden, when its ⋮ says so (off unless
+                        // said; decision 48), it is not kept open to hear from it and no call goes
+                        // on there: Chromium gives its memory back (150 to 350 MB a site); shown
+                        // again, it loads again, as a browser's tab does.
+                        Timer {
+                            id: letGo
+
+                            interval: 60 * 60 * 1000
+                            running: holder.modelData.discard === true && holder.modelData.background !== true && !holder.visible && !page.calling(holder.siteId) && loader.item !== null
+                            onTriggered: {
+                                const view = loader.item as WebEngineView
+                                if (view && !holder.visible)
+                                    view.lifecycleState = WebEngineView.LifecycleState.Discarded
+                            }
+                        }
+                        onVisibleChanged: {
+                            const view = loader.item as WebEngineView
+                            if (holder.visible && view && view.lifecycleState !== WebEngineView.LifecycleState.Active)
+                                view.lifecycleState = WebEngineView.LifecycleState.Active
+                        }
+
                         // Its page closed as a browser closes a tab: its beforeunload,
                         // then its pagehide and unload (where Discord puts its login
                         // back in its storage); then `done`, at most `page.closeWait`

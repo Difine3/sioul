@@ -6359,6 +6359,7 @@ site-microphone = Micro, pour les appels
 site-camera = Caméra, pour les appels
 site-screen = Partage de l’écran, pour les appels
 site-clipboard = Lecture du presse-papiers
+site-discard = Le libérer après une heure caché, pour économiser la mémoire
 site-devices = Périphériques d’appel
 site-devices-help = La caméra, le micro et le haut-parleur des appels dans chaque site, pris dans la liste de votre système. Un changement ici vaut tout de suite, pour les appels en cours aussi. Celui du système suit les réglages de votre système. Pendant un appel, un périphérique choisi dans le menu du site lui-même reste pour cet appel.
 site-device-camera = Caméra
