@@ -96,7 +96,7 @@ On a phone, some parts of Sioul are missing or different: sites gather no notifi
 | Logins from Bitwarden, on a computer | yes | yes | a real vault, in daily use (6 October 2026) | Bitwarden's own test values |
 | Bitwarden unlocked with a security key on a phone | no | no | — | — |
 | [An AI agent](ai-agent.md) (`sioul mcp`) | yes | yes | inside Claude Code (10 November 2026); not yet inside Claude Desktop | — |
-| [GitHub](for-developers.md)'s issues and pull requests as tasks | yes | yes | not with GitHub since the fix of 6 October 2026 | a stand-in of GitHub |
+| [GitHub](for-developers.md)'s issues and pull requests as tasks, through its extension | yes | earlier form (a connector built into Sioul) | not with GitHub itself; the extension not yet offered in the signed list | a GitHub in memory, with the extension's real file |
 
 ## Extensions {#extensions}
 

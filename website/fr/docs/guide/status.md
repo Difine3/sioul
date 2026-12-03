@@ -96,7 +96,7 @@ Sur un téléphone, des parties de Sioul manquent ou diffèrent : les sites ne
 | Les identifiants de Bitwarden, sur un ordinateur | oui | oui | un vrai coffre, utilisé chaque jour (6 octobre 2026) | les valeurs de test de Bitwarden |
 | Bitwarden ouvert avec une clé de sécurité sur un téléphone | non | non | — | — |
 | [Un agent d’IA](ai-agent.md) (`sioul mcp`) | oui | oui | dans Claude Code (10 novembre 2026) ; pas encore dans Claude Desktop | — |
-| Les tickets et les pull requests de [GitHub](for-developers.md) comme tâches | oui | oui | pas avec GitHub depuis la correction du 6 octobre 2026 | une doublure de GitHub |
+| Les tickets et les pull requests de [GitHub](for-developers.md) comme tâches, par son extension | oui | forme antérieure (un connecteur intégré à Sioul) | pas avec GitHub lui-même ; l’extension pas encore proposée dans la liste signée | un GitHub en mémoire, avec le vrai fichier de l’extension |
 
 ## Les extensions {#extensions}
 
