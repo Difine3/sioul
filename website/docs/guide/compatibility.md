@@ -28,7 +28,7 @@ Nothing here goes beyond what is built. The standards behind each line, and wher
 | [Antivirus and scanned letters](#antivirus-and-scanned-letters) | ClamAV, Microsoft Defender, Tesseract and Poppler | **Tested** on Linux; Defender **expected** |
 | [AI agents](#ai-agents) | Claude Code, Claude Desktop, other MCP clients that start a program | **Tested** on its own, and inside Claude Code (10 November 2026); not yet inside Claude Desktop |
 | [GitHub](#github) | your issues and pull requests, read with a token, through its extension | **Not tested** with GitHub itself |
-| [Systems](#systems) | Linux (AppImage, Flatpak), Windows 10 and 11, macOS 13 and later; Android 9 and later (an APK) | Linux in daily use; Windows and macOS built and tested by GitHub, not yet run by a person; Android in daily use on one phone, with fewer parts ([Platform limits](#platform-limits)) |
+| [Systems](#systems) | Linux (AppImage, Flatpak), Windows 10 and 11, macOS 13 and later; Android 9 and later (an APK) | Linux in daily use; Windows built and tested by GitHub and run by a person with the extensions; macOS built and tested by GitHub, not yet run by a person; Android in daily use on one phone, with fewer parts ([Platform limits](#platform-limits)) |
 
 ## Platform limits {#platform-limits}
 
@@ -36,7 +36,7 @@ Sioul runs on Linux, Windows, macOS and Android, but not the same everywhere, an
 
 | Where | What is different or missing | How sure |
 |---|---|---|
-| **Windows and macOS** | the same window as on Linux; on Windows, with the window closed, reminders come only while Sioul runs in the tray | built and tested by GitHub at each change, **not yet run by a person**; the antivirus on Windows built, never run there |
+| **Windows and macOS** | the same window as on Linux; on Windows, with the window closed, reminders come only while Sioul runs in the tray | built and tested by GitHub at each change; Windows **run by a person** (the Planity and Skolengo extensions, late November and December 2026), macOS **not yet**; the antivirus on Windows built, never run there |
 | **Android: calls** | Sioul screens calls by your rules (an Android phone only; it never answers nor listens) | built, **not yet tried on a phone**: only checks on a computer |
 | **Android: sites** | a site opens in a screen of Sioul's own, logged in once, or in your browser where the phone's web engine cannot carry it; Sioul gathers no site's notifications there, and gives no site the camera, the microphone, a security key or a passkey ([Sites](sites.md#on-a-phone-or-a-tablet)) | built |
 | **Android: paper letters** | scans are not read (no OCR): the phone shows the letters a computer read | — |
@@ -226,7 +226,7 @@ How to connect one, and what it may see: [Using an AI agent](ai-agent.md).
 | | Linux | Windows | macOS | Android |
 |---|---|---|---|---|
 | Package | AppImage, Flatpak, or from the sources | an installer, Windows 10 and 11 (64-bit) | a disk image, macOS 13 and later | an APK from the releases page, installed by hand (Android 9 and later, 64-bit) |
-| How sure | in daily use, on Fedora | built and tested by GitHub at each change, not yet run by a person | the same | in daily use on one phone (Android 16) |
+| How sure | in daily use, on Fedora | built and tested by GitHub at each change, run by a person with the extensions | the same | in daily use on one phone (Android 16) |
 | Passwords kept in | your keyring (GNOME Keyring, KWallet) | the Credential Manager | the Keychain | Android's KeyStore |
 | Reminders with the window closed | yes | while Sioul runs in the tray; none once it has quit | yes | doses, the wake-up alarm and events' reminders; new mail and codes while the phone shares and keeps in step in the background |
 | Notifications | yes, with buttons; the time running | yes | yes | doses, the time running, the alarm, events' reminders, new mail, a code you asked for, a meal, a nap or the night coming, the end of the day |
@@ -252,5 +252,5 @@ Worth trying, and welcome in [GitHub issues](https://github.com/aurelienpierre/s
 - A security key on GitHub, Google and Proton in Sites; a call with the microphone and the camera, and changing them during a real call on Jitsi, Google Meet or Teams; a PDF a site shows.
 - A site that keeps its login inside its page, such as Discord, staying logged in after Sioul quits.
 - Bitwarden on your own server or Vaultwarden.
-- Windows and macOS, run by a person.
+- macOS, run by a person; Windows beyond the extensions.
 - Scanned letters in the Flatpak; Proton Mail Bridge; Claude Code and Claude Desktop.

@@ -20,7 +20,7 @@ What each part needs from a server or another program, feature by feature: [Work
 |---|---|---|---|---|
 | Linux (AppImage, Flatpak) | yes | yes | in daily use, on one computer (Fedora) | — |
 | Android 9 and later (an APK) | yes | yes | in daily use, on one phone (Android 16) | — |
-| Windows 10 and 11 | yes | yes | not yet run by a person | built and tested by GitHub at each change |
+| Windows 10 and 11 | yes | yes | run by a person since late November 2026, with the Planity and Skolengo extensions | built and tested by GitHub at each change |
 | macOS 13 and later | yes | yes | not yet run by a person | built and tested by GitHub at each change |
 | iPhone and iPad | no | no | — | — |
 
@@ -105,9 +105,9 @@ Extensions are independent and unofficial: neither Planity nor any school platfo
 | Part | In main | In 0.1.0 | Tried for real | Stand-ins only |
 |---|---|---|---|---|
 | Extensions, offered by a list their publisher signs | yes | yes | the list read and its signature checked, on a computer and a phone | — |
-| Planity appointments and clients (Planity 0.2.1) | yes | yes (Planity 0.2.0) | a real Planity Pro account, on a computer and a phone, since 26 November 2026 | recorded answers |
+| Planity appointments and clients (Planity 0.2.1) | yes | yes (Planity 0.2.0) | a real Planity Pro account, on Linux, Windows and Android, daily since 26 November 2026, no problem reported | recorded answers |
 | A Planity appointment tied to its client's card | yes | no | unknown | — |
-| Skolengo timetable (Skolengo 0.1.0) | yes | yes | not against a real school platform | recorded answers |
+| Skolengo timetable (Skolengo 0.1.0) | yes | yes | a real school platform, on Android and Windows, December 2026, no problem reported | recorded answers |
 
 ## Not built {#not-built}
 

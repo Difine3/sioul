@@ -20,7 +20,7 @@ Ce que chaque partie demande à un serveur ou à un autre programme, fonction pa
 |---|---|---|---|---|
 | Linux (AppImage, Flatpak) | oui | oui | utilisé chaque jour, sur un ordinateur (Fedora) | — |
 | Android 9 et suivants (un APK) | oui | oui | utilisé chaque jour, sur un téléphone (Android 16) | — |
-| Windows 10 et 11 | oui | oui | pas encore lancé par une personne | construit et testé par GitHub à chaque changement |
+| Windows 10 et 11 | oui | oui | lancé par une personne depuis fin novembre 2026, avec les extensions Planity et Skolengo | construit et testé par GitHub à chaque changement |
 | macOS 13 et suivants | oui | oui | pas encore lancé par une personne | construit et testé par GitHub à chaque changement |
 | iPhone et iPad | non | non | — | — |
 
@@ -105,9 +105,9 @@ Les extensions sont indépendantes et non officielles : ni Planity ni aucune p
 | Partie | Dans main | Dans la 0.1.0 | Essayé pour de vrai | Doublures seulement |
 |---|---|---|---|---|
 | Les extensions, offertes par une liste que leur éditeur signe | oui | oui | la liste lue et sa signature vérifiée, sur un ordinateur et un téléphone | — |
-| Les rendez-vous et les clients de Planity (Planity 0.2.1) | oui | oui (Planity 0.2.0) | un vrai compte Planity Pro, sur un ordinateur et un téléphone, depuis le 26 novembre 2026 | des réponses enregistrées |
+| Les rendez-vous et les clients de Planity (Planity 0.2.1) | oui | oui (Planity 0.2.0) | un vrai compte Planity Pro, sous Linux, Windows et Android, chaque jour depuis le 26 novembre 2026, sans problème signalé | des réponses enregistrées |
 | Un rendez-vous Planity lié à la fiche de sa cliente ou de son client | oui | non | inconnu | — |
-| L’emploi du temps Skolengo (Skolengo 0.1.0) | oui | oui | pas contre une vraie plateforme scolaire | des réponses enregistrées |
+| L’emploi du temps Skolengo (Skolengo 0.1.0) | oui | oui | une vraie plateforme scolaire, sous Android et Windows, décembre 2026, sans problème signalé | des réponses enregistrées |
 
 ## Pas construit {#not-built}
 

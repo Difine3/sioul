@@ -28,7 +28,7 @@ Rien ici ne va au-delà de ce qui est construit. Les normes derrière chaque lig
 | [Antivirus et courrier scanné](#antivirus-and-scanned-letters) | ClamAV, Microsoft Defender, Tesseract et Poppler | **Testé** sur Linux ; Defender **attendu** |
 | [Agents d’IA](#ai-agents) | Claude Code, Claude Desktop, les autres clients MCP qui lancent un programme | **Testé** seul, et dans Claude Code (10 novembre 2026) ; pas encore dans Claude Desktop |
 | [GitHub](#github) | vos tickets et pull requests, lus avec un jeton, par son extension | **Pas testé** avec GitHub lui-même |
-| [Systèmes](#systems) | Linux (AppImage, Flatpak), Windows 10 et 11, macOS 13 et suivants ; Android 9 et suivants (un APK) | Linux utilisé chaque jour ; Windows et macOS construits et testés par GitHub, pas encore lancés par une personne ; Android utilisé chaque jour sur un téléphone, avec moins de parties ([Les limites selon le système](#platform-limits)) |
+| [Systèmes](#systems) | Linux (AppImage, Flatpak), Windows 10 et 11, macOS 13 et suivants ; Android 9 et suivants (un APK) | Linux utilisé chaque jour ; Windows construit et testé par GitHub et lancé par une personne avec les extensions ; macOS construit et testé par GitHub, pas encore lancé par une personne ; Android utilisé chaque jour sur un téléphone, avec moins de parties ([Les limites selon le système](#platform-limits)) |
 
 ## Les limites selon le système {#platform-limits}
 
@@ -36,7 +36,7 @@ Sioul fonctionne sous Linux, Windows, macOS et Android, mais pas de la même fa�
 
 | Où | Ce qui diffère ou manque | À quel point c’est sûr |
 |---|---|---|
-| **Windows et macOS** | la même fenêtre que sous Linux ; sous Windows, la fenêtre fermée, les rappels ne viennent que tant que Sioul tourne dans la zone de notification | construits et testés par GitHub à chaque changement, **pas encore lancés par une personne** ; l’antivirus sous Windows construit, jamais lancé là |
+| **Windows et macOS** | la même fenêtre que sous Linux ; sous Windows, la fenêtre fermée, les rappels ne viennent que tant que Sioul tourne dans la zone de notification | construits et testés par GitHub à chaque changement ; Windows **lancé par une personne** (les extensions Planity et Skolengo, fin novembre et décembre 2026), macOS **pas encore** ; l’antivirus sous Windows construit, jamais lancé là |
 | **Android : les appels** | Sioul filtre les appels selon vos règles (sur un téléphone Android seulement ; il ne répond ni n’écoute jamais) | construit, **pas encore essayé sur un téléphone** : seulement des vérifications sur un ordinateur |
 | **Android : les sites** | un site s’ouvre dans un écran de Sioul, connecté une fois, ou dans votre navigateur là où le moteur web du téléphone ne peut pas le porter ; Sioul n’y rassemble aucune notification de site, et ne donne à aucun site la caméra, le micro, une clé de sécurité ni une clé d’accès ([Les sites](sites.md#on-a-phone-or-a-tablet)) | construit |
 | **Android : les lettres papier** | les scans ne sont pas lus (pas d’OCR) : le téléphone montre les lettres qu’un ordinateur a lues | — |
@@ -226,7 +226,7 @@ Comment en connecter un, et ce qu’il peut voir : [Avec un agent d’IA](ai-a
 | | Linux | Windows | macOS | Android |
 |---|---|---|---|---|
 | Paquet | AppImage, Flatpak, ou depuis les sources | un installateur, Windows 10 et 11 (64 bits) | une image disque, macOS 13 et suivants | un APK de la page des versions, installé à la main (Android 9 et suivants, 64 bits) |
-| À quel point c’est sûr | utilisé chaque jour, sur Fedora | construit et testé par GitHub à chaque changement, pas encore lancé par une personne | de même | utilisé chaque jour sur un téléphone (Android 16) |
+| À quel point c’est sûr | utilisé chaque jour, sur Fedora | construit et testé par GitHub à chaque changement, lancé par une personne avec les extensions | de même | utilisé chaque jour sur un téléphone (Android 16) |
 | Les mots de passe sont gardés dans | votre trousseau (GNOME Keyring, KWallet) | le Gestionnaire d’identification | le Trousseau d’accès | le KeyStore d’Android |
 | Les rappels, fenêtre fermée | oui | tant que Sioul tourne dans la zone de notification ; aucun une fois quitté | oui | les prises, le réveil et les rappels des événements ; les nouveaux courriels et les codes tant que le téléphone partage et reste à jour en arrière-plan |
 | Les notifications | oui, avec des boutons ; le temps qui court | oui | oui | les prises, le temps qui court, le réveil, les rappels des événements, les nouveaux courriels, un code que vous avez demandé, un repas, une sieste ou la nuit qui arrivent, la fin de la journée |
@@ -252,5 +252,5 @@ Sur Ubuntu 24.04 et suivants, l’AppImage fait tourner les sites sans le bac à
 - Une clé de sécurité sur GitHub, Google et Proton dans les sites ; un appel avec le micro et la caméra, et leur changement pendant un vrai appel sur Jitsi, Google Meet ou Teams ; un PDF montré par un site.
 - Un site qui garde sa connexion dans sa page, comme Discord, qui reste connecté après la fermeture de Sioul.
 - Bitwarden sur votre propre serveur ou Vaultwarden.
-- Windows et macOS, lancés par une personne.
+- macOS, lancé par une personne ; Windows au-delà des extensions.
 - Le courrier scanné dans le Flatpak ; Proton Mail Bridge ; Claude Code et Claude Desktop.
