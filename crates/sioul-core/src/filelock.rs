@@ -893,10 +893,17 @@ impl<T, E: From<LockRefused>> Refusable for Result<T, E> {
 ///   lock is refused.
 ///
 /// Everything else that keeps the lock from being made or taken (a lock file
-/// another user made, a file system that does not lock, a full disk) is a
-/// refusal.
+/// another user made, a file system that does not lock, a full disk, a sealed
+/// file whose store is not open here) is a refusal.
 fn take<R>(path: &Path, lock: &Path, then: impl FnOnce(std::io::Result<bool>) -> R) -> R {
-    let sealed = files::lock_place(path).is_some();
+    // A sealed file while its store is not open here (a step that runs before
+    // the keyring opens): refused, and nothing made. A lock beside it would
+    // make its folder and name the file in clear, and a writer of somewhere
+    // else under it (a lock named after a step) would run without a lock.
+    let sealed = match files::lock_place_or_closed(path) {
+        Ok(place) => place.is_some(),
+        Err(closed) => return then(Err(closed)),
+    };
     // A plain file's lock is beside it, in its folder; a sealed one's in its
     // store's `.locks/`, one of Sioul's own: only that one is made, never a
     // folder of the file's own name in clear.

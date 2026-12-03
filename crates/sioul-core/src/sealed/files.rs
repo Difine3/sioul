@@ -424,6 +424,17 @@ pub fn lock_place(path: &Path) -> Option<PathBuf> {
     }
 }
 
+/// `lock_place`, and an error where `path` is sealed while its store is not
+/// open here: no lock can be taken for it then, and none is made beside it
+/// in clear (it would name the file, and make its folders, in clear).
+pub fn lock_place_or_closed(path: &Path) -> io::Result<Option<PathBuf>> {
+    match route(path) {
+        Route::Sealed(store, logical) => Ok(Some(store.file_lock(&logical))),
+        Route::Closed => Err(closed()),
+        _ => Ok(None),
+    }
+}
+
 // Errors.
 
 /// A store's error as the system's: absent is "not found", damaged "invalid
