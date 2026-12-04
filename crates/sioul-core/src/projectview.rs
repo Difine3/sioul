@@ -289,7 +289,7 @@ pub fn view(loaded: &Loaded, project: &Project, entries: &[Entry], invoices: &[I
         client: project.client.clone().unwrap_or_default(),
         rate,
         budget: project.budget.clone().unwrap_or_default(),
-        area: project.said_area().map(crate::areas::Area::id).unwrap_or_default(),
+        area: crate::projects::area_words(project.area.as_deref()),
         ai: project.ai,
         open_tasks: open,
         done_tasks: done,

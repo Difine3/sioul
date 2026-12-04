@@ -23,6 +23,9 @@ Flow {
     readonly property var on: areas.value === "" ? [] : areas.value.split("+")
     // One switch a line, each as wide as this: for a table's column.
     property bool stacked: false
+    // The kinds offered, in their order: the three areas everywhere; a project's form
+    // adds personal and creative (decided 3 December 2026: a project is what you say it is).
+    property var kinds: ["work", "admin", "leisure"]
 
     // A switch turned: every area ticked now, as written in files.
     signal picked(string value)
@@ -30,7 +33,7 @@ Flow {
     spacing: areas.stacked ? 0 : 12
 
     Repeater {
-        model: ["work", "admin", "leisure"]
+        model: areas.kinds
 
         delegate: WrapCheckBox {
             id: area
@@ -42,7 +45,7 @@ Flow {
             checked: areas.on.indexOf(modelData) >= 0
             onToggled: {
                 const was = areas.on
-                const now = ["work", "admin", "leisure"].filter(a => a === modelData ? checked : was.indexOf(a) >= 0)
+                const now = areas.kinds.filter(a => a === modelData ? checked : was.indexOf(a) >= 0)
                 areas.picked(now.join("+"))
                 area.checked = Qt.binding(() => areas.on.indexOf(area.modelData) >= 0)
             }

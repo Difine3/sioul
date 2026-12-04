@@ -447,7 +447,7 @@ mod tests {
         let at = |d: &str, h: i8| Date::from(d.parse::<Date>().unwrap()).at(h, 0, 0, 0).to_zoned(zone.clone()).unwrap().timestamp().as_second();
         let task = |uid: &str, categories: &[&str], projects: &[&str], estimate: u32| Task { uid: uid.into(), title: uid.into(), categories: categories.iter().map(|c| c.to_string()).collect(), projects: projects.iter().map(|p| p.to_string()).collect(), estimate, estimate_first: Some(estimate), status: crate::tasks::Status::Completed, completed: Some(at("2026-10-07", 18)), ..Task::default() };
         let tasks = vec![task("report", &["travail"], &["lumen"], 60), task("taxes", &[], &[], 30), task("choir", &["loisirs"], &["garden"], 45)];
-        let projects = vec![Project { id: "lumen".into(), title: "Lumen".into(), client: Some("Lumen".into()), kind: Some("project".into()), ..Project::default() }, Project { id: "garden".into(), title: "Garden".into(), ..Project::default() }];
+        let projects = vec![Project { id: "lumen".into(), title: "Lumen".into(), client: Some("Lumen".into()), kind: Some("project".into()), area: Some("work".into()), ..Project::default() }, Project { id: "garden".into(), title: "Garden".into(), ..Project::default() }];
         let sessions = vec![
             Session { task: "report".into(), start: at("2026-10-05", 9), minutes: 90, ..Session::default() },
             Session { task: "taxes".into(), start: at("2026-10-06", 20), minutes: 50, ..Session::default() },
@@ -509,11 +509,11 @@ mod tests {
         let stretches = StretchAreas::of(&projects, &tasks, &TaskAreas::usual());
         let shown = entries.iter().filter(|e| stretches.area_of(e).is_none_or(|a| a.meets(Area::LEISURE))).count();
         assert_eq!(crate::projects::AREA_SHOWN_ASKED.with(std::cell::Cell::get), 2, "once a project");
-        assert_eq!(shown, 1250, "the unsaid project's open tasks are leisure's: its stretches show; the client's do not");
+        assert_eq!(shown, 2500, "both unsaid, client or not (decided 3 December 2026): their open tasks are leisure's, so all their stretches show");
     }
 
     /// What a stretch of time is for, as the Time page's filter reads it: its
-    /// project's area (an unsaid one work's); with no project, its task's;
+    /// project's area (an unsaid one, client or not, none of its own); with no project, its task's;
     /// none for time on nothing, or on a project gone.
     #[test]
     fn a_stretch_of_time_is_for_its_project_s_area() {
@@ -525,7 +525,7 @@ mod tests {
         let stretches = StretchAreas::of(&projects, &tasks, &areas);
         let of = |e: Entry| stretches.area_of(&e);
         assert_eq!(of(entry("garden", "report")), Some(Area::LEISURE), "its project's, before its task's");
-        assert_eq!(of(entry("lumen", "")), Some(Area::WORK));
+        assert_eq!(of(entry("lumen", "")), None, "a client's project that says nothing, with no open task: none, its client aside");
         assert_eq!(of(entry("", "report")), Some(Area::WORK), "no project: its task's");
         assert_eq!(of(entry("", "forms")), Some(Area::ADMIN));
         assert_eq!((of(entry("", "")), of(entry("gone", "report"))), (None, None), "on nothing, or a project gone: always shown");

@@ -51,6 +51,9 @@ impl Area {
                 "admin" | "démarches" | "demarches" => area.admin = true,
                 "leisure" | "loisirs" | "fun" | "rest" => area.leisure = true,
                 "personal" | "perso" | "personnel" => (area.admin, area.leisure) = (true, true),
+                // A creative or artistic project: your own time, leisure's hours, unless work is said too
+                // (decided 3 December 2026: a project is what you say it is).
+                "creative" | "créatif" | "creatif" | "créative" | "artistic" | "artistique" => area.leisure = true,
                 "mixed" => (area.work, area.admin) = (true, true),
                 _ => {}
             }
@@ -664,14 +667,17 @@ impl TaskAreas {
         }
     }
 
-    /// The projects that give their tasks an area, with it, by id
-    /// (`Project::area_of`): an unsaid project without a client gives none.
+    /// Every project, by id, with what it gives its tasks (`Project::area_of`):
+    /// an unsaid project gives nothing, with or without a client (decided
+    /// 3 December 2026), its entry empty.
     pub fn of_projects(projects: &[crate::projects::Project]) -> Vec<(String, Area)> {
-        projects.iter().filter_map(|c| c.area_of().map(|area| (c.id.clone(), area))).collect()
+        projects.iter().map(|c| (c.id.clone(), c.area_of().unwrap_or_default())).collect()
     }
 
     /// A task's area: its own (`X-SIOUL-AREA`), else what its categories,
-    /// projects and list say, together; else your own admin.
+    /// projects and list say, together; else, for a task of a project that
+    /// says nothing, none of them, so any hours (never admin by default:
+    /// decided 3 December 2026); else your own admin.
     pub fn of(&self, task: &crate::tasks::Task) -> Area {
         Area::parse(&task.area).unwrap_or_else(|| self.by_tags(task))
     }
@@ -694,7 +700,14 @@ impl TaskAreas {
         for (_, of) in self.projects.iter().filter(|(id, _)| task.projects.contains(id)) {
             area = area.with(*of);
         }
-        if area.is_empty() { Area::ADMIN } else { area }
+        if !area.is_empty() {
+            area
+        } else if self.projects.iter().any(|(id, _)| task.projects.contains(id)) {
+            // Its project says nothing, nor does it: placed by nothing it does not say.
+            Area::ALL
+        } else {
+            Area::ADMIN
+        }
     }
 
     /// What a task's categories and list alone say: nothing when they say nothing.

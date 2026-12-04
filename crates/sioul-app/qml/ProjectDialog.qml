@@ -3,8 +3,9 @@
 
 // A project: its name, and for work done for someone, who it is for, what
 // an hour costs and which budget its invoices are expected in; what it is
-// for, by the three switches used everywhere (AreaSwitches.qml: work, your
-// admin, leisure; nothing ticked, work's, docs/areas.md); for a new one,
+// for, by the switches used everywhere and two more of its own
+// (AreaSwitches.qml: work, your admin, personal, creative, leisure; nothing
+// ticked, none, whatever its client, docs/areas.md); for a new one,
 // whether AI agents may read it and add to it (closed until opened,
 // docs/ai.md), changed afterwards on its page alone.
 
@@ -170,6 +171,7 @@ SafeDialog {
                 objectName: "projectArea"
                 Layout.fillWidth: true
                 sioul: dialog.sioul
+                kinds: ["work", "admin", "personal", "creative", "leisure"]
                 value: dialog.area
                 onPicked: value => dialog.area = value
             }
