@@ -90,9 +90,19 @@ fn twins(s: &Session, dry_run: bool) -> Result<(), String> {
     if dry_run {
         return Ok(());
     }
-    let removed = Rules::change(&path, |rules| found.iter().filter(|(twin, _)| rules.remove(twin)).count())?;
+    let removed = Rules::change(&path, |rules| remove_twins(rules, &found, projects.as_ref()))?;
     println!("{}", s.tr.text("rules-twins-removed", Some(&s.tr.counted(removed))));
     Ok(())
+}
+
+/// The twins said (`found`) removed from the list as it is written now: only
+/// those that are still twins of the same kept rule there, worked out again
+/// on that list. Between the listing and the change the window or the
+/// sharing may have turned the kept rule off or changed one of the pair: the
+/// rule that acts then is never removed. How many were removed.
+fn remove_twins(rules: &mut sioul_core::wiring::store::Rules, found: &[(String, String)], projects: Option<&sioul_core::projects::ProjectStore>) -> usize {
+    let now = removable_twins(rules, projects);
+    now.iter().filter(|pair| found.contains(pair)).filter(|(twin, _)| rules.remove(twin)).count()
 }
 
 /// The twins to remove, each with the rule kept for it: `Rules::twins`,
@@ -154,5 +164,23 @@ mod tests {
         let store = sioul_core::projects::ProjectStore { root: std::env::temp_dir(), notes: std::env::temp_dir(), projects: vec![project], ties: Default::default() };
         assert_eq!(removable_twins(&list, Some(&store)), [("phone".to_string(), "computer".to_string())]);
         assert_eq!(removable_twins(&list, None), [("computer".to_string(), "phone".to_string())], "no projects: the one that acts is kept");
+    }
+
+    /// Listed, then the kept rule turned off before the change (the window
+    /// or the sharing, meanwhile): the other one now acts and stays; a twin
+    /// still a twin of the same rule goes.
+    #[test]
+    fn a_twin_that_acts_by_the_time_of_the_change_stays() {
+        let mut list = Rules::default();
+        list.rules = vec![rule("first", 10, ""), rule("second", 20, "")];
+        let found = removable_twins(&list, None);
+        assert_eq!(found, [("second".to_string(), "first".to_string())]);
+        let mut changed = list.clone();
+        changed.rules[0].on = false;
+        assert_eq!(remove_twins(&mut changed, &found, None), 0, "the one acting now is kept");
+        assert!(changed.get("second").is_some());
+        let mut same = list.clone();
+        assert_eq!(remove_twins(&mut same, &found, None), 1);
+        assert!(same.get("second").is_none() && same.get("first").is_some());
     }
 }
