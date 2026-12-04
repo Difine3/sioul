@@ -46,9 +46,11 @@ Item {
                     intro: "screening-intro",
                     hears: "screening-hears",
                     expecting: "screening-expecting",
-                    rows: [
+                    // With a line, the line's switches in the screening's rows' place (review of rules-crud, S1).
+                    rows: mock.lined ? [{ key: "line.twice", kind: "bool", label: "phone-calls-twice", help: "", value: true, choices: [] }] : [
                         { key: "screening.on", kind: "bool", label: "screening-on", help: "screening-on-help", value: true, choices: [] },
-                    ].concat(mock.lined ? [] : [{ key: "screening.hidden", kind: "choice", label: "screening-hidden", help: "screening-hidden-help", value: mock.hidden, choices: choices }]),
+                        { key: "screening.hidden", kind: "choice", label: "screening-hidden", help: "screening-hidden-help", value: mock.hidden, choices: choices },
+                    ],
                     line: !mock.lined ? null : {
                         said: "screening-line-named(Pixel)",
                         rows: ["unknown", "hidden"].map(row => ({
@@ -133,8 +135,15 @@ Item {
             setup.reload()
             tryVerify(() => findChild(setup, "screening-cell-hidden-work") !== null)
             compare(findChild(setup, "screening-row-screening.hidden"), null, "the screening's own row is not shown")
+            compare(findChild(setup, "screening-row-screening.on"), null, "nor its switch, which decides nothing on this phone")
             const said = findChild(setup, "screening-line-said")
             verify(said.visible && said.text === "screening-line-named(Pixel)")
+            const twice = findChild(setup, "screening-row-line.twice")
+            verify(twice !== null, "the line's switch in its place")
+            tryVerify(() => said.mapToItem(setup, 0, 0).y < twice.mapToItem(setup, 0, 0).y, 5000, "the line said first, above every setting it holds")
+            twice.save("line.twice", false, true)
+            compare(JSON.stringify(mock.changes[0]), JSON.stringify(["set", { key: "line.twice", value: false }]))
+            mock.changes = []
             for (const when of ["work", "day", "night", "busy"])
                 verify(findChild(setup, "screening-cell-unknown-" + when) !== null, when)
             const box = findChild(setup, "screening-cell-hidden-work")

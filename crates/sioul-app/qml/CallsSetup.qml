@@ -29,7 +29,7 @@ ColumnLayout {
 
     // calls.rs's `setup`: {android, state: {api, available, held, contacts, history, table, emergency_at}, moment,
     // screening: {title, intro, rows, line, hears, expecting}}; `line`, null unless this phone has its
-    // own calls line, whose rows then decide numbers not in your contacts and hidden numbers.
+    // own calls line, which then decides alone: `rows` are its switches, `line` its two rows.
     property var shown: ({ android: false, state: null, moment: {}, screening: {} })
     readonly property var phone: setup.shown.state || ({})
     readonly property var screening: setup.shown.screening || ({})
@@ -182,6 +182,14 @@ ColumnLayout {
     Said {
         text: setup.screening.intro || ""
     }
+    // Once this phone has its own calls line, every setting below is that line's (its switches in
+    // the screening's rows' place, then its two rows): said in one line, first.
+    Note {
+        objectName: "screening-line-said"
+        visible: setup.screening.line !== null && setup.screening.line !== undefined
+        Layout.topMargin: 6
+        text: setup.screening.line ? setup.screening.line.said || "" : ""
+    }
     Repeater {
         model: setup.screening.rows || []
 
@@ -199,13 +207,7 @@ ColumnLayout {
     }
     // Once this phone has its own calls line, numbers not in your contacts and hidden numbers are
     // that line's rows (calls.rs's `line_rows`): set here moment by moment, the same setting as
-    // its table under Calls, said in one line.
-    Note {
-        objectName: "screening-line-said"
-        visible: setup.screening.line !== null && setup.screening.line !== undefined
-        Layout.topMargin: 6
-        text: setup.screening.line ? setup.screening.line.said || "" : ""
-    }
+    // its table under Calls.
     Repeater {
         model: setup.screening.line ? setup.screening.line.rows || [] : []
 

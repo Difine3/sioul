@@ -7499,8 +7499,8 @@ screening-called = Les numéros que vous avez appelés ces 14 derniers jours son
 screening-called-help = Pour que quelqu’un que vous avez appelé puisse vous rappeler : un tel numéro sonne quand vos contacts le peuvent, et pendant que vous attendez un appel. Les numéros que vous appelez sont gardés 14 jours sur { device-this }, seulement tant que ceci est activé.
 screening-hears = Un appelant refusé entend ce qu’il entend quand vous refusez un appel à la main : votre opérateur l’envoie aussitôt sur votre messagerie.
 screening-expecting = Pendant que vous attendez un appel (la ligne d’état, ou la notification qui garde vos appareils au même point), les numéros que personne ne connaît, les numéros masqués et les numéros que vous avez appelés ces derniers jours sonnent, même quand vos contacts attendent ; jamais vos numéros bloqués, les appels automatisés, les numéros qui ne peuvent pas être ceux d’un appelant ni les vérifications ratées. Les personnes que vous connaissez sonnent comme le disent leurs lignes.
-screening-line = Ces deux lignes règlent les appels de ce téléphone, moment par moment : les mêmes lignes que son tableau sous Appels, pour un seul réglage chacune.
-screening-line-named = Ces deux lignes règlent les appels de « { $phone } », ce téléphone, moment par moment : les mêmes lignes que son tableau sous Appels, pour un seul réglage chacune.
+screening-line = Ces réglages sont les appels de ce téléphone, les mêmes que son tableau sous Appels, pour un seul réglage chacun : ce qui ne sonne jamais ou sonne quand même, puis les numéros absents de vos contacts et les numéros masqués, moment par moment.
+screening-line-named = Ces réglages sont les appels de « { $phone } », ce téléphone, les mêmes que son tableau sous Appels, pour un seul réglage chacun : ce qui ne sonne jamais ou sonne quand même, puis les numéros absents de vos contacts et les numéros masqués, moment par moment.
 
 ## sioul spam : le filtre antispam de Sioul, appris sur cet ordinateur (crates/sioul-learn)
 spam-stage-labels = Lecture du corpus, et de l’étiquette de chaque courriel…

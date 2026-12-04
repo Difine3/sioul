@@ -1477,24 +1477,39 @@ fn screening_rows(config: &Config, now: &Zoned, here: &str) -> serde_json::Value
         }
         None => text("screening-unknown-help-old"),
     };
-    // Once this phone has a calls line of its own, its rows decide numbers nobody knows and hidden
-    // numbers: the two rows read and write that line, moment by moment (her word of 4 December
-    // 2026), and `[screening]`'s two keys are no longer shown, so that each is one setting.
+    // Once this phone has a calls line of its own, the line alone decides here (`calls::build`
+    // makes this phone's screening from it; Java reads no `[screening]` key then): numbers nobody
+    // knows and hidden numbers moment by moment, and its five switches in place of the screening's
+    // own rows (on, its hours, automated callers, impossible numbers, failed verifications,
+    // numbers called), so that each is one setting (her word of 4 December 2026; review of
+    // rules-crud, S1). `[screening]` stays as it is for the phones without a line.
     let line = line_rows(config, here, &unknown_help);
-    let mut rows = vec![
-        row("on", "bool", &text("screening-on"), &text("screening-on-help"), json!(s.on), &[]),
-        row("hours", "choice", &text("screening-hours"), &text("screening-hours-help"), json!(s.hours.id()), &[("always", text("screening-hours-always")), ("outside-work", text("screening-hours-outside-work"))]),
-    ];
-    if line.is_null() {
-        rows.push(row("unknown", "choice", &text("screening-unknown"), &unknown_help, json!(s.unknown.id()), &rules));
-        rows.push(row("hidden", "choice", &text("screening-hidden"), &text("screening-hidden-help"), json!(s.hidden.id()), &rules));
-    }
-    rows.extend([
-        row("automated", "choice", &text("screening-automated"), &text("screening-automated-help"), json!(s.automated.id()), &spam),
-        row("impossible", "choice", &text("screening-impossible"), &text("screening-impossible-help"), json!(s.impossible.id()), &spam),
-        row("unverified", "choice", &text("screening-unverified"), &text("screening-unverified-help"), json!(s.unverified.id()), &spam),
-        row("called", "bool", &text("screening-called"), &text("screening-called-help"), json!(s.called), &[]),
-    ]);
+    let lined = config.devices.get(here).and_then(|s| s.calls.as_ref()).filter(|said| said.says()).map(sioul_core::calls_line::Said::grid);
+    let rows = match lined {
+        Some(grid) => {
+            let help = |key: &str| match key {
+                "commercial" => text("screening-automated-help"),
+                "impossible" => text("screening-impossible-help"),
+                "unverified" => text("screening-unverified-help"),
+                "called" => text("screening-called-help"),
+                _ => String::new(),
+            };
+            sioul_core::calls_line::SWITCHES
+                .iter()
+                .map(|key| json!({ "key": format!("{LINE_SWITCH}{key}"), "kind": "bool", "label": text(&format!("phone-calls-{key}")), "help": help(key), "value": grid.switches.get(key).unwrap_or(true), "choices": [] }))
+                .collect::<Vec<_>>()
+        }
+        None => vec![
+            row("on", "bool", &text("screening-on"), &text("screening-on-help"), json!(s.on), &[]),
+            row("hours", "choice", &text("screening-hours"), &text("screening-hours-help"), json!(s.hours.id()), &[("always", text("screening-hours-always")), ("outside-work", text("screening-hours-outside-work"))]),
+            row("unknown", "choice", &text("screening-unknown"), &unknown_help, json!(s.unknown.id()), &rules),
+            row("hidden", "choice", &text("screening-hidden"), &text("screening-hidden-help"), json!(s.hidden.id()), &rules),
+            row("automated", "choice", &text("screening-automated"), &text("screening-automated-help"), json!(s.automated.id()), &spam),
+            row("impossible", "choice", &text("screening-impossible"), &text("screening-impossible-help"), json!(s.impossible.id()), &spam),
+            row("unverified", "choice", &text("screening-unverified"), &text("screening-unverified-help"), json!(s.unverified.id()), &spam),
+            row("called", "bool", &text("screening-called"), &text("screening-called-help"), json!(s.called), &[]),
+        ],
+    };
     json!({
         "title": text("screening-title"),
         "intro": text("screening-intro"),
@@ -1546,6 +1561,25 @@ fn line_rows(config: &Config, id: &str, unknown_help: &str) -> serde_json::Value
     json!({ "said": said, "rows": rows })
 }
 
+/// What starts the key of a switch of this phone's calls line on the call
+/// screening's card (`line.twice`), told apart from `[screening]`'s keys.
+const LINE_SWITCH: &str = "line.";
+
+/// A switch of this phone's calls line (`calls_line::SWITCHES`) set from the
+/// call screening's card on the phone `id` that has one: written as its
+/// table under Calls writes it (`calls_line::set_switch`); refused where the
+/// phone has no line, whose screening keeps its own keys.
+fn screening_switch(path: &Path, id: &str, key: &str, on: bool) -> Result<(), String> {
+    use sioul_core::calls_line::{self as line, Profile};
+    if !line::SWITCHES.contains(&key) {
+        return Err(format!("{key}?"));
+    }
+    if line::raw(path, id).is_none() {
+        return Err(format!("{id}: no calls line"));
+    }
+    line::set_switch(path, id, key, on, &Profile::Own.grid()).map(|_| ())
+}
+
 /// A moment of numbers not in your contacts (`unknown`) or of hidden numbers
 /// (`hidden`) set from the call screening's card on the phone `id` that has
 /// its own calls line: that line's cell, written as its table under Calls
@@ -1566,13 +1600,24 @@ fn screening_cell(path: &Path, id: &str, row: &str, when: &str, value: &str) -> 
 /// (its default apps, to change or stop), "allow-contacts", "ask-history"
 /// (reading the call history), "open-blocked",
 /// "dial" {number} (the phone app with a code typed in, never called), "set"
-/// {key, value} (a setting of the call screening, `screening::set`; the table
-/// made again at once, off the window's thread), "cell" {row, when, value} (a
+/// {key, value} (a setting of the call screening, `screening::set`, or a
+/// switch of this phone's calls line, `line.<switch>`; the table made again
+/// at once, off the window's thread), "cell" {row, when, value} (a
 /// moment of numbers not in your contacts or of hidden numbers on this
 /// phone's calls line, once it has one: `line_rows`). The tab again.
 pub(crate) fn setup_change(verb: &str, json: &str) -> String {
     let asked: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
     match verb {
+        // A switch of this phone's calls line, shown in the screening's place once there is one.
+        "set" if asked["key"].as_str().is_some_and(|k| k.starts_with(LINE_SWITCH)) => {
+            let key = asked["key"].as_str().unwrap_or_default().trim_start_matches(LINE_SWITCH);
+            match screening_switch(&crate::backend::config_path(), &crate::share::here().id, key, asked["value"].as_bool().unwrap_or(true)) {
+                Ok(()) => {
+                    std::thread::spawn(|| refresh(true));
+                }
+                Err(e) => eprintln!("sioul: calls: {e}"),
+            }
+        }
         "set" => {
             let key = asked["key"].as_str().unwrap_or_default();
             let value = match &asked["value"] {
@@ -1668,6 +1713,17 @@ mod tests {
         assert_eq!(Screening::of(&config).hidden.id(), "ring", "[screening] as it was, for a device that reads no line");
         assert!(screening_cell(&path, "phone-1", "safe", "work", "rings").is_err(), "those two rows only");
         assert!(screening_cell(&path, "phone-1", "hidden", "work", "usual").is_err(), "as usual only while busy");
+        // With a line the screening's other rows decide nothing on this phone either (`calls::build`
+        // makes its screening from the line): its five switches stand in their place, written to the line.
+        assert_eq!(keys(&shown), ["line.commercial", "line.twice", "line.called", "line.impossible", "line.unverified"], "{shown}");
+        screening_switch(&path, "phone-1", "twice", false).unwrap();
+        let grid = read().devices.get("phone-1").and_then(|s| s.calls.as_ref()).unwrap().grid();
+        assert!(!grid.switches.twice);
+        assert_eq!(screening_rows(&read(), &now, "phone-1")["rows"][1]["value"], false);
+        assert!(screening_switch(&path, "phone-1", "on", false).is_err(), "the line's switches only");
+        assert!(screening_switch(&path, "phone-2", "twice", false).is_err(), "no line: none written");
+        assert_eq!(Screening::of(&read()).hidden.id(), "ring", "[screening] untouched");
+        let config = read();
         // Another phone's line is not this one's: nothing shown for it here.
         assert!(screening_rows(&config, &now, "phone-2")["line"].is_null());
         let _ = std::fs::remove_dir_all(&dir);

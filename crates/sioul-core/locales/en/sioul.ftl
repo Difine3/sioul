@@ -7445,8 +7445,8 @@ screening-called = Numbers you called in the last 14 days ring as your contacts 
 screening-called-help = So that someone you called can call you back: such a number rings when your contacts may, and while you expect a call. The numbers you call are kept 14 days on { device-this }, only while this is on.
 screening-hears = A declined caller hears what they hear when you decline a call by hand: your operator sends them to your voicemail at once.
 screening-expecting = While you expect a call (the status line, or the notification that keeps your devices in step), numbers nobody knows, hidden numbers and numbers you called lately ring, even where your contacts wait; never your blocked numbers, automated callers, numbers that cannot be a caller's or failed verifications. The people you know ring as their rows say.
-screening-line = These two rows set this phone's own calls, moment by moment: the same rows as its table under Calls, so there is one setting for each.
-screening-line-named = These two rows set the calls of { $phone }, this phone, moment by moment: the same rows as its table under Calls, so there is one setting for each.
+screening-line = These settings are this phone's own calls, the same as its table under Calls, so there is one setting for each: what never rings or rings anyway, then numbers not in your contacts and hidden numbers, moment by moment.
+screening-line-named = These settings are the calls of { $phone }, this phone, the same as its table under Calls, so there is one setting for each: what never rings or rings anyway, then numbers not in your contacts and hidden numbers, moment by moment.
 
 ## sioul spam: Sioul's own spam filter, learned on this computer (crates/sioul-learn)
 spam-stage-labels = Reading the corpus, and each message's label…
