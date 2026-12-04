@@ -22,7 +22,7 @@ SafeDialog {
     required property var theme
     property string projectId: ""
     property string problem: ""
-    // What it is for, as the files write it ("admin+leisure"); "" for unsaid, work's.
+    // What it is for, its kinds as the form shows them ("work+creative"); "" for unsaid: none, client or not.
     property string area: ""
     readonly property var budgets: dialog.sioul.budgets ? JSON.parse(dialog.sioul.budgets).choices || [] : []
     readonly property var statuses: ["open", "waiting", "closed"]
