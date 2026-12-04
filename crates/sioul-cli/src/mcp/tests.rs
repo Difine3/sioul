@@ -593,8 +593,9 @@ fn text(result: &Value) -> String {
     result["content"][0]["text"].as_str().unwrap_or_default().to_string()
 }
 
-/// Every string an answer holds, each random id taken out: a run of 16 or
-/// more hexadecimal digits and dashes with at least one letter, as
+/// Every string and key an answer holds, each random id taken out: a run of
+/// 16 or more hexadecimal digits (small letters) and dashes with at least one
+/// letter, as
 /// `ids::new`, `everywhere::new_id` and the drafts' names make them. A test that a hidden code or number is in
 /// no answer looks here, never in the whole JSON: since ids come from the
 /// secure random source, one may hold any four digits (TODO 5o, 3 December
@@ -607,7 +608,12 @@ fn shown(answer: &Value) -> String {
                 out.push('\n');
             }
             Value::Array(items) => items.iter().for_each(|v| strings(v, out)),
-            Value::Object(fields) => fields.values().for_each(|v| strings(v, out)),
+            // A key may hold words too (a map keyed by a name or a number).
+            Value::Object(fields) => fields.iter().for_each(|(key, v)| {
+                out.push_str(&without_ids(key));
+                out.push('\n');
+                strings(v, out);
+            }),
             _ => {}
         }
     }
@@ -618,7 +624,9 @@ fn shown(answer: &Value) -> String {
 
 /// `text` without its random ids (see `shown`).
 fn without_ids(text: &str) -> String {
-    let id_char = |c: char| c.is_ascii_hexdigit() || c == '-';
+    // Sioul's ids are written in small letters: a run with a capital (an
+    // IBAN as `DE89370400440532013000`, a key in capitals) is never an id.
+    let id_char = |c: char| matches!(c, '0'..='9' | 'a'..='f' | '-');
     let mut out = String::with_capacity(text.len());
     let mut run = String::new();
     for c in text.chars().chain(std::iter::once('\0')) {
@@ -628,7 +636,7 @@ fn without_ids(text: &str) -> String {
         }
         // An id holds a letter from a to f; a run of digits alone (an
         // account or a card number that leaked) is never taken out.
-        let id = run.chars().filter(char::is_ascii_hexdigit).count() >= 16 && run.chars().any(|c| c.is_ascii_alphabetic());
+        let id = run.chars().filter(char::is_ascii_hexdigit).count() >= 16 && run.chars().any(|c| c.is_ascii_lowercase());
         if !id {
             out.push_str(&run);
         }
@@ -650,6 +658,10 @@ fn shown_leaves_ids_out_and_words_in() {
     assert!(shown(&json!(["deface cafe-bead"])).contains("deface cafe-bead"));
     // Digits alone stay, however long: a leaked number is still seen.
     assert!(shown(&json!(["FR7630006000011234567890189"])).contains("30006000"));
+    // An IBAN whose country is written in hexadecimal capitals, and a code
+    // that is a key: both still seen.
+    assert!(shown(&json!(["DE89370400440532013000"])).contains("370400440532013000"));
+    assert!(shown(&json!({ "7314": true })).contains("7314"));
 }
 
 fn error_code(server: &mut Server, message: &str) -> i64 {
