@@ -1210,7 +1210,14 @@ fn standing<'a>(listed: &'a [Folder], role: Role, everywhere: &sioul_core::words
 /// Sioul knows (`standing`: Junk is often "Spam", "Indésirables" or "Courrier
 /// indésirable", the bin "Papierkorb" or "Cestino"); an archive is there when
 /// all mail is (Gmail's "All Mail").
-pub(crate) fn missing_standard(listed: &[Folder]) -> Vec<(Role, &'static str)> {
+/// On Gmail (`gmail`: its `X-GM-EXT-1`) none is ever missing: its standard
+/// folders are system labels that always exist, and one absent from the list
+/// was hidden by its owner ("Show in IMAP"); a label made under its name would
+/// be a plain label, not Gmail's bin or spam.
+pub(crate) fn missing_standard(listed: &[Folder], gmail: bool) -> Vec<(Role, &'static str)> {
+    if gmail {
+        return Vec::new();
+    }
     let everywhere = sioul_core::words::folders_everywhere();
     STANDARD
         .into_iter()
@@ -1223,7 +1230,11 @@ pub(crate) fn missing_standard(listed: &[Folder]) -> Vec<(Role, &'static str)> {
 /// server that refuses one is said in the log, and the rest of the sync goes
 /// on; the list kept here is the server's after them.
 pub(crate) async fn standard_folders(session: &mut Imap, account: &Account, listed: Vec<Folder>) -> Result<Vec<Folder>, SyncError> {
-    let missing = missing_standard(&listed);
+    if missing_standard(&listed, false).is_empty() {
+        return Ok(listed);
+    }
+    let gmail = imap::within(COMMAND, session.capabilities()).await?.map_err(imap::server)?.has_str("X-GM-EXT-1");
+    let missing = missing_standard(&listed, gmail);
     if missing.is_empty() {
         return Ok(listed);
     }
@@ -1281,7 +1292,7 @@ mod tests {
     #[test]
     fn only_the_missing_standard_folders_are_made() {
         use sioul_core::folders::folder;
-        let all = |listed: &[Folder]| missing_standard(listed).into_iter().map(|(_, name)| name).collect::<Vec<_>>();
+        let all = |listed: &[Folder]| missing_standard(listed, false).into_iter().map(|(_, name)| name).collect::<Vec<_>>();
         assert_eq!(all(&[folder("INBOX", Some("."), None)]), ["Trash", "Junk", "Archive", "Sent", "Drafts"]);
         // By the server's flags, whatever their names.
         let flagged = [folder("INBOX", Some("/"), None), folder("Corbeille", Some("/"), Some(Role::Trash)), folder("Pourriels", Some("/"), Some(Role::Junk)), folder("Classés", Some("/"), Some(Role::Archive)), folder("Envoyés", Some("/"), Some(Role::Sent)), folder("Brouillons", Some("/"), Some(Role::Drafts))];
@@ -1301,6 +1312,10 @@ mod tests {
         // Gmail: all mail stands for the archive.
         let gmail = [folder("INBOX", Some("/"), None), folder("[Gmail]/All Mail", Some("/"), Some(Role::All)), folder("[Gmail]/Spam", Some("/"), Some(Role::Junk)), folder("[Gmail]/Trash", Some("/"), Some(Role::Trash)), folder("[Gmail]/Sent Mail", Some("/"), Some(Role::Sent)), folder("[Gmail]/Drafts", Some("/"), Some(Role::Drafts))];
         assert!(all(&gmail).is_empty());
+        // Gmail with its bin, spam and all mail hidden from IMAP by its owner: no label made in their place.
+        let hidden = [folder("INBOX", Some("/"), None), folder("[Gmail]/Sent Mail", Some("/"), Some(Role::Sent)), folder("[Gmail]/Drafts", Some("/"), Some(Role::Drafts))];
+        assert_eq!(all(&hidden), ["Trash", "Junk", "Archive"]);
+        assert!(missing_standard(&hidden, true).is_empty(), "Gmail's labels are never made");
     }
 
     #[test]
