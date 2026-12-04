@@ -675,15 +675,16 @@ impl TaskAreas {
     }
 
     /// A task's area: its own (`X-SIOUL-AREA`), else what its categories,
-    /// projects and list say, together; else, for a task of a project that
-    /// says nothing, none of them, so any hours (never admin by default:
-    /// decided 3 December 2026); else your own admin.
+    /// projects and list say, together; else every area, so any hours and
+    /// every view: a task of a project that says nothing (decided 3 December
+    /// 2026), and a task in no project that says nothing (B67, 4 December
+    /// 2026; your own admin before).
     pub fn of(&self, task: &crate::tasks::Task) -> Area {
         Area::parse(&task.area).unwrap_or_else(|| self.by_tags(task))
     }
 
     /// What a task's categories, projects and list say, when they say anything
-    /// (`by_tags` gives your own admin then): a new task's form presets
+    /// (`by_tags` gives every area then): a new task's form presets
     /// nothing over it (review F8: a client's task stays work in the evening).
     pub fn said_by_tags(&self, task: &crate::tasks::Task) -> Option<Area> {
         let mut area = self.by_categories(task);
@@ -700,13 +701,13 @@ impl TaskAreas {
         for (_, of) in self.projects.iter().filter(|(id, _)| task.projects.contains(id)) {
             area = area.with(*of);
         }
-        if !area.is_empty() {
-            area
-        } else if self.projects.iter().any(|(id, _)| task.projects.contains(id)) {
-            // Its project says nothing, nor does it: placed by nothing it does not say.
+        if area.is_empty() {
+            // Its project says nothing, nor does it; or it is in no project and says nothing
+            // (the owner's word B67 of 4 December 2026: "counts as everything and is displayed
+            // all the time, no matter the filtering/display options"): every area, any hours.
             Area::ALL
         } else {
-            Area::ADMIN
+            area
         }
     }
 
@@ -728,6 +729,11 @@ impl TaskAreas {
         }
         if has(&self.personal_categories) {
             area = area.with(Area::PERSONAL);
+        }
+        // A category named as an area ("admin", "démarches", "work"): that area. It said admin
+        // only by default until B67 (4 December 2026) made a task that says nothing every area.
+        for said in task.categories.iter().map(|c| c.trim()).filter(|c| !c.contains([' ', '+', ',', '/'])).filter_map(Area::parse) {
+            area = area.with(said);
         }
         area
     }
@@ -884,7 +890,7 @@ mod tests {
         assert_eq!(areas.leaning(&task(&["leisure"], &["choir"], "admin")), Area::ADMIN);
         // Categories outside the areas it is in say nothing more: an own area wins.
         assert_eq!(areas.leaning(&task(&[], &["lumen"], "")), Area::WORK);
-        assert_eq!(areas.leaning(&task(&[], &[], "")), Area::ADMIN);
+        assert_eq!(areas.leaning(&task(&[], &[], "")), Area::ALL, "in no project, saying nothing: every area (B67)");
     }
 
     #[test]
@@ -1439,7 +1445,7 @@ mod tests {
         assert_eq!(areas.of(&task(&["client"], "")), Area::WORK);
         assert_eq!(areas.of(&task(&["santé"], "")), Area::PERSONAL);
         assert_eq!(areas.of(&task(&["admin"], "")), Area::ADMIN);
-        assert_eq!(areas.of(&task(&[], "")), Area::ADMIN, "the rest is admin");
+        assert_eq!(areas.of(&task(&[], "")), Area::ALL, "in no project, saying nothing: every area (B67, 4 December 2026)");
         assert_eq!(areas.of(&task(&["client", "famille"], "")), Area::WORK.with(Area::LEISURE), "together");
         assert_eq!(areas.of(&task(&["client"], "leisure")), Area::LEISURE, "its own first");
     }

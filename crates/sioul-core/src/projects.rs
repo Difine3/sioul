@@ -1235,7 +1235,7 @@ mod tests {
         let areas = TaskAreas::of_config(&crate::config::Config::default(), &store().projects);
         let of_task = |project: &str| areas.of(&crate::tasks::Task { projects: vec![project.to_string()], ..crate::tasks::Task::default() });
         assert_eq!((of_task("garden"), of_task("lumen"), of_task("taxes"), of_task("choir"), of_task("paintings")), (Area::PERSONAL, Area::ALL, Area::ALL, Area::WORK.with(Area::LEISURE), Area::LEISURE));
-        assert_eq!(of_task(""), Area::ADMIN, "a task in no project that says nothing: as before");
+        assert_eq!(of_task(""), Area::ALL, "a task in no project that says nothing: every area (B67, 4 December 2026)");
         // The form's view of it, and saves.
         let form = |id: &str| ProjectEdit::of(&of(id));
         let area_in = |id: &str| store().get(id).unwrap().area.clone();

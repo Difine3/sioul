@@ -2299,9 +2299,9 @@ mod tests {
         // Admin hours in the evening only: a call to an office still goes in working hours (docs/areas.md).
         let windows = vec![window("monday", "09:00", "12:00", "work"), window("monday", "18:00", "19:00", "admin")];
         let settings = Settings::of_hours(&windows, TaskAreas::usual());
-        let call = Task { office_hours: true, ..task("call", 30) };
+        let call = Task { office_hours: true, categories: vec!["admin".into()], ..task("call", 30) };
         assert_eq!(settings.usable(&call), Area::MIXED);
-        assert_eq!(settings.usable(&task("form", 30)), Area::ADMIN);
+        assert_eq!(settings.usable(&task("form", 30)), Area::ALL, "in no project, saying nothing: any hours (B67)");
         // A date asked, and a task with no hours for it (leisure here): the date comes first, not the one without hours.
         let deadline = Task { due: "2026-10-12".into(), ..task("deadline", 30) };
         let friends = Task { due: "2026-10-20".into(), categories: vec!["friends".into()], ..task("friends", 30) };

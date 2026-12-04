@@ -23,7 +23,7 @@ Une source ou une tâche sert au **travail**, à **vos démarches** (factures, c
 | Un budget | son formulaire : **Pour**, ses cases Travail, Vos démarches, Loisirs | vos démarches |
 | Un agenda | Agenda ⚙ ▸ **Vos agendas** : **Pour** | le travail, sur un compte que vous avez dit réservé au travail ; sinon vos démarches et les loisirs |
 | Un site | son menu : **Pour** | selon son type : messageries sécurisées et espaces clients vont aux démarches ; discussions, réseaux sociaux et rencontres aux loisirs ; appels vidéo et autres sites aux démarches et aux loisirs |
-| Une tâche | son panneau : **Pour** | selon ses étiquettes et son projet : ce que dit son projet (avoir un client ou non n’en dit rien), le travail (une tâche qu’une extension a apportée comme du travail, comme celles de GitHub, les catégories que vous appelez travail), les loisirs (joy, famille, amis…), démarches et loisirs à la fois pour les personnelles (santé) ; une tâche d’un projet qui ne dit rien, toute heure ; sinon les démarches |
+| Une tâche | son panneau : **Pour** | selon ses étiquettes et son projet : ce que dit son projet (avoir un client ou non n’en dit rien), le travail (une tâche qu’une extension a apportée comme du travail, comme celles de GitHub, les catégories que vous appelez travail), les loisirs (joy, famille, amis…), démarches et loisirs à la fois pour les personnelles (santé) ; une tâche qui ne dit rien, dans un projet qui ne dit rien ou dans aucun projet, compte pour tous les domaines : elle vient à toute heure et s’affiche dans chaque vue, quels que soient ses filtres |
 
 Les adresses électroniques sont le seul endroit où rien n’est deviné à votre place : dire à quoi sert chaque adresse, c’est ce qui sépare une adresse professionnelle d’une adresse personnelle.
 
