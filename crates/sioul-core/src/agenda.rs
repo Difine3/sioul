@@ -5049,7 +5049,9 @@ mod tests {
     /// calendar, an address book, a task list or a folder on a server, or
     /// queues one for the next sync (`MKCALENDAR`, an extended or a plain
     /// `MKCOL`, Google's `calendars.insert` and `tasklists.insert`, IMAP's
-    /// `CREATE`, `vdir::create` and `create_as`), is named in
+    /// `CREATE`, `vdir::create`, `create_as` and `restore_collection`, and
+    /// the queue itself: a collection's state written `pending`, which every
+    /// one of them reaches a server through), is named in
     /// `tests/server-makers.txt` by its file, its function and its words,
     /// under why its name is one the person typed, or why what it makes is
     /// no server resource of its own (the hard rule of 3 December 2026: no
@@ -5059,7 +5061,7 @@ mod tests {
     #[test]
     fn no_server_resource_without_a_typed_name() {
         let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let makers = ["\"MKCALENDAR\"", "\"MKCOL\"", ".mkcol(", "\"POST\", \"/calendars\"", "\"/users/@me/lists\"", "session.create(", "vdir::create(", "vdir::create_as(", "crate::vdir::create", " create_as(kind", "make_calendar("];
+        let makers = ["\"MKCALENDAR\"", "\"MKCOL\"", ".mkcol(", "\"POST\", \"/calendars\"", "\"/users/@me/lists\"", "session.create(", "vdir::create(", "vdir::create_as(", "crate::vdir::create", " create_as(kind", "make_calendar(", "restore_collection(", "pending: true", ".pending = true", "pending: account"];
         let list = include_str!("../tests/server-makers.txt");
         let named: Vec<(&str, &str, &str, usize)> = list
             .lines()

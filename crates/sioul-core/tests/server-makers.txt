@@ -16,6 +16,13 @@ sioul-app/src/mirrors.rs	make_mirror	vdir::create(Kind::Calendars, account, name
 sioul-cli/src/dav.rs	run	vdir::create(vdir::Kind::Contacts, &account, &name, None, &[])
 sioul-cli/src/tasks.rs	new_list	vdir::create(Kind::Calendars, account, name, color, components)
 
+# The queue itself: a collection's state written `pending`, what the sync's makers below read. `create_as` writes it for each place above (a collection kept on this device alone is never queued).
+sioul-core/src/vdir.rs	create_as	pending: account != LOCAL
+# The Undo of a removal or a merge of a book kept on this device, or made here and never sent: queued again under the name it had, the one the person typed when making it.
+sioul-core/src/vdir.rs	restore_collection	pending: true
+sioul-core/src/contactbatch.rs	restore	vdir::restore_collection(
+sioul-app/src/addressbooks.rs	restore_from_copy	vdir::restore_collection(
+
 # The sync's makers of what waits to be made (`State::pending`): only what the places above queued, under its typed name.
 sioul-sync/src/dav.rs	create_pending	"MKCALENDAR"
 sioul-sync/src/dav.rs	create_pending	"MKCOL"
