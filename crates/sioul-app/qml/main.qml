@@ -1394,6 +1394,13 @@ SioulWindow {
     // What a draft is written in (ComposeWindow.qml, a phone's Compose.qml): read the first time a draft opens.
     property Component composer: null
 
+    // A phone's draft open: the focus session and a routine played step aside
+    // until it closes, so that they never cover what a draft shows at its foot
+    // (Attach, the line that says what stops sending, the security key's PIN,
+    // Send) nor, with the keyboard up, the text being typed. Their time goes on,
+    // read from the clock when they come back.
+    readonly property bool panelsAside: window.oneWindow && window.drafts.length > 0
+
     // A routine played, in its own small window on top of the others; on a
     // phone over the pages, at their bottom right corner (RoutinePanel.qml):
     // made the first time one is played.
@@ -1405,6 +1412,7 @@ SioulWindow {
         anchors.bottom: parent.bottom
         anchors.rightMargin: 40
         anchors.bottomMargin: 60
+        visible: !window.panelsAside
     }
     Connections {
         target: routinePlayerLoader.item
@@ -1437,6 +1445,7 @@ SioulWindow {
         anchors.bottom: parent.bottom
         anchors.rightMargin: 40
         anchors.bottomMargin: 60
+        visible: !window.panelsAside
         active: sioul.focusSession !== ""
         Component.onCompleted: focusWindowLoader.setSource(window.oneWindow ? "FocusPanel.qml" : "FocusWindow.qml", window.oneWindow ? { sioul: sioul, theme: theme, inside: true } : { sioul: sioul, theme: theme, transientParent: null })
     }

@@ -104,7 +104,7 @@ Une tâche peut aussi dire **ce que ça coûte**, dans son panneau : *léger*,
 
 Commencer est le plus difficile, alors Sioul y aide. **Commencer** propose d’abord **Juste deux minutes**, puis 15, 25 ou 45 minutes, ou **Sans fin fixée**. Il est dans Maintenant, sur la carte d’une tâche, et dans le menu d’une tâche (un clic droit ou un appui long) dans **Liste**, **Tableau** et **Gantt**, pour n’importe quelle tâche, à toute heure. Une tâche qui a des étapes se commence par ses étapes, une à une.
 
-La fenêtre de concentration reste au premier plan pendant que vous travaillez ailleurs (sur un téléphone, elle flotte par-dessus la page, dans son coin en bas à droite). Un disque se vide, d’une couleur neutre, sans tic-tac et sans son. Sous Linux et sur Android, une notification montre aussi le temps qui court, avec **Pause** et **Arrêter** ([Temps](time.md#where-time-comes-from)).
+La fenêtre de concentration reste au premier plan pendant que vous travaillez ailleurs (sur un téléphone, elle flotte par-dessus la page, dans son coin en bas à droite, et s’efface le temps d’écrire un message). Un disque se vide, d’une couleur neutre, sans tic-tac et sans son. Sous Linux et sur Android, une notification montre aussi le temps qui court, avec **Pause** et **Arrêter** ([Temps](time.md#where-time-comes-from)).
 
 - Pendant qu’elle tourne : **Pause** (**Reprendre** une fois en pause), **Cinq minutes de plus** quand la séance a une fin, et **Arrêter**.
 - Deux minutes avant la fin : « Encore deux minutes : le moment de trouver où s’arrêter. »
@@ -349,7 +349,7 @@ Une **routine** est une suite que vous refaites souvent, dans le même ordre :
 
 **Routines**, en haut de la page des tâches, les liste ; une nouvelle s’écrit une étape par ligne, avec ses minutes : « 10 min Ouvrir le Porche », « Faire un thé 5 ».
 
-Une routine se joue dans une petite fenêtre au premier plan (sur un téléphone, par-dessus la page, dans son coin en bas à droite) : l’étape, son temps qui se vide d’une couleur neutre, « Ensuite : … », et la routine en points. **Fait**, **Ouvrir** (ce que l’étape ouvre), **+5 min**, **Passer**, **Pause**, **Arrêter**. Rien de tout cela n’est compté.
+Une routine se joue dans une petite fenêtre au premier plan (sur un téléphone, par-dessus la page, dans son coin en bas à droite, et s’efface le temps d’écrire un message) : l’étape, son temps qui se vide d’une couleur neutre, « Ensuite : … », et la routine en points. **Fait**, **Ouvrir** (ce que l’étape ouvre), **+5 min**, **Passer**, **Pause**, **Arrêter**. Rien de tout cela n’est compté.
 
 Quand le temps d’une étape est fini, la suivante ne commence seule que si la routine le dit. Sinon elle attend, et demande sans un son : « Son temps est fini : fait, ou quelques minutes de plus ? »
 
