@@ -54,7 +54,7 @@ Whoever holds the computer's disk and one of these ways back can open what Sioul
 
 With no way back at all, Sioul can still **Start again from your servers and your other devices**: your mail, agendas and contacts come back from their servers, and what your sharing carries comes back from your other devices. What was sealed is set aside whole, never removed, so that a way back found later still opens it.
 
-On phones and tablets, Sioul does not seal its files yet: they stay in Android's private storage, which Android encrypts, and there is no way back to keep there.
+On phones and tablets, Sioul seals its files only when you choose it ([On a phone](privacy-security.md#on-a-phone)). A way back can be kept on a sealed phone's card, but a phone does not ask for one at its start yet: if Android ever lost the key (the app's data put back on another phone), what was sealed there stays closed, and your mail, agendas, contacts and what your sharing carries come back once you set Sioul up again.
 
 ### The sharing's passphrase {#the-sharing-s-passphrase}
 
@@ -140,7 +140,7 @@ A reinstalled system or a reset keyring loses the key that opens what Sioul keep
 
 - **A copy of an OpenPGP key made in Sioul**, for the kit. Until then, make the key that matters with GnuPG and import it.
 - **Revoking an OpenPGP key** from Sioul: GnuPG does it.
-- **A way back on a phone or a tablet**: Sioul does not seal its files there yet.
+- **A way back used at a phone's or a tablet's start**: one can be kept there, but the screen that asks for it runs on computers only.
 - **The root key kept in the sharing folder itself**, as one more way back.
 - **Your security key for your vault on Android**: the vault opens there with the master password and a code.
 - **A kit gathered by Sioul**: you write it yourself, from this page.

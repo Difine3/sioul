@@ -54,7 +54,7 @@ Qui détient le disque de l’ordinateur et l’un de ces moyens de retour peut 
 
 Sans aucun moyen de retour, Sioul peut encore **Repartir de vos serveurs et de vos autres appareils** : vos courriels, vos agendas et vos contacts reviennent de leurs serveurs, et ce que votre partage transporte revient de vos autres appareils. Ce qui était scellé est mis de côté entier, jamais effacé, pour qu’un moyen de retour retrouvé plus tard l’ouvre encore.
 
-Sur les téléphones et les tablettes, Sioul ne scelle pas encore ses fichiers : ils restent dans le stockage privé d’Android, qu’Android chiffre, et il n’y a pas de moyen de retour à y garder.
+Sur les téléphones et les tablettes, Sioul ne scelle ses fichiers que si vous le choisissez ([Sur un téléphone](privacy-security.md#on-a-phone)). Un moyen de retour peut être gardé sur la carte d’un téléphone scellé, mais un téléphone ne le demande pas encore à son démarrage : si Android perdait un jour la clé (les données de l’application remises sur un autre téléphone), ce qui y était scellé resterait fermé, et vos courriels, agendas, contacts et ce que porte votre partage reviennent une fois Sioul installé à nouveau.
 
 ### La phrase de passe du partage {#the-sharing-s-passphrase}
 
@@ -140,7 +140,7 @@ Un système réinstallé ou un trousseau remis à zéro perd la clé qui ouvre c
 
 - **Une copie d’une clé OpenPGP créée dans Sioul**, pour le kit. D’ici là, créez la clé qui compte avec GnuPG et importez-la.
 - **Révoquer une clé OpenPGP** depuis Sioul : GnuPG le fait.
-- **Un moyen de retour sur un téléphone ou une tablette** : Sioul n’y scelle pas encore ses fichiers.
+- **Un moyen de retour utilisé au démarrage d’un téléphone ou d’une tablette** : on peut l’y garder, mais l’écran qui le demande ne tourne que sur les ordinateurs.
 - **La clé racine gardée dans le dossier de partage lui-même**, comme moyen de retour de plus.
 - **Votre clé de sécurité pour votre coffre sur Android** : le coffre s’y ouvre avec le mot de passe maître et un code.
 - **Un kit rassemblé par Sioul** : vous l’écrivez vous-même, à partir de cette page.
