@@ -20,18 +20,18 @@ Un échec sur l’un des quatre systèmes est corrigé avant que quoi que ce soi
 
 Sioul a quelque quatre mille tests, écrits à côté du code qu’ils vérifient, en Rust. La plupart vérifient une règle : le doute sur une prise, le total d’une facture, la façon dont le domaine d’un projet se lit. D’autres suivent un chemin entier : un courriel récupéré, rangé sur le Porche et auquel on répond ; une tâche créée sur un appareil et retrouvée sur un autre ; un dossier de partage ouvert par un second appareil.
 
-- **Deux fois, côte à côte** : les tests d’une partie tournent ensemble, autant que la machine a de fils, puis à nouveau sur les dossiers que la première fois a écrits. Un test qui laisse quelque chose derrière lui, ou qui dépend d’un autre, échoue la seconde fois.
+- **Deux fois, côte à côte**, avant qu’un changement n’entre : les tests d’une partie tournent ensemble, autant que la machine a de fils, puis à nouveau sur les dossiers que la première fois a écrits. Un test qui laisse quelque chose derrière lui, ou qui dépend d’un autre, échoue la seconde fois.
 - **Dans des dossiers faits pour eux** : un test qui écrit les fichiers de Sioul refuse de tourner dans des dossiers qui ne portent pas la marque des dossiers faits pour les tests. Vos propres fichiers ne sont jamais touchés par des tests lancés sur votre ordinateur.
 - **Dans les deux langues** : les tests de la fenêtre tournent en français et sans langue réglée, et comparent les mots de la langue en cours, jamais un texte anglais.
-- **Les pages de la fenêtre** : 124 fichiers de tests QML font tourner chaque page et chaque boîte de dialogue sur une doublure de Sioul qui note chaque appel : un glissement dans la vue du jour, une prise marquée, le Retour d’une boîte de dialogue, rien au-delà du bord d’un téléphone. Un test peut tourner sur le jeu de pages du téléphone à la place.
+- **Les pages de la fenêtre** : 125 fichiers de tests QML font tourner chaque page et chaque boîte de dialogue sur une doublure de Sioul qui note chaque appel : un glissement dans la vue du jour, une prise marquée, le Retour d’une boîte de dialogue, rien au-delà du bord d’un téléphone. Un test peut tourner sur le jeu de pages du téléphone à la place.
 - **Avant une version** : un script fait tout tourner d’un coup, sur des dossiers neufs (`tools/final-pass.sh`), et la fenêtre de démonstration est ouverte à la taille d’un téléphone, en français, ses images regardées.
 
 ## Des doublures, jamais vos comptes {#stand-ins}
 
 Sioul est testé contre des programmes qui imitent un service, jamais contre de vraies boîtes aux lettres ni de vrais agendas :
 
-- **Le courriel** : GreenMail, un serveur IMAP et SMTP fait pour les tests, qui accepte tout identifiant.
-- **Les contacts et les agendas** : Radicale, un serveur CalDAV et CardDAV, démarré sans mot de passe.
+- **Le courriel** : GreenMail, un serveur IMAP et SMTP fait pour les tests, qui accepte tout identifiant, lancé à la main sur un ordinateur pour les tests qui demandent un vrai serveur de courriel.
+- **Les contacts et les agendas** : dans les tests, une doublure CalDAV et CardDAV de Sioul (jetons de synchronisation, connexions coupées, réponses lentes, refus) ; à la main, Radicale, un serveur CalDAV et CardDAV, démarré sans mot de passe.
 - **Les tâches de Google, la connexion de Microsoft, des pages web** : de petits serveurs doublures de Sioul, dans les tests, qui répondent comme le vrai service, refus et erreurs compris.
 - **Un profil de démonstration** : des courriels, des personnes, des rendez-vous et de l’argent inventés, faits par un script (`make-demo.py`), pour les images de la fenêtre et pour mesurer sa vitesse.
 
@@ -60,7 +60,7 @@ Vos appareils partagent par un dossier qu’une application de synchronisation p
 
 - **Une série amenée avant la fin de la précédente** (`a_round_brought_before_the_end_of_the_one_before_loses_nothing`), et une série complète lue en partie, qui ne fait jamais tenir pour connu ce qui la précède.
 - **Un échange arrêté à mi-chemin** : ce qu’il a écrit dans vos fichiers est d’abord noté dans un journal, si bien que l’échange suivant ne le prend jamais pour une modification à vous et ne le renvoie jamais avec une horloge plus tardive ; un changement de réglage arrêté à mi-chemin ne double rien (`a_switch_stopped_half_way_doubles_nothing`).
-- **Une récupération depuis le serveur interrompue** : reprise, jamais prise pour une récupération entière (`an_interrupted_pull_resumes`, `a_first_look_cut_short_is_never_taken_for_a_whole_one`, `a_listing_cut_short_is_no_listing`).
+- **Une récupération depuis le serveur interrompue** : le dossier de partage lu par WebDAV, jamais pris pour une récupération entière (`a_first_look_cut_short_is_never_taken_for_a_whole_one`, `a_listing_cut_short_is_no_listing`) ; la première récupération d’un agenda, reprise à la synchronisation suivante (`an_interrupted_pull_resumes`).
 - **Les restes d’un plantage** : une mémoire écrite à l’avance, des brouillons à moitié enregistrés, sont balayés une fois vieux d’une heure, jamais tout de suite.
 
 ## Où s’arrêtent les vérifications {#limits}

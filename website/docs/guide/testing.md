@@ -20,18 +20,18 @@ A failure on any of the four systems is fixed before anything else lands.
 
 Sioul has some four thousand tests, written beside the code they check, in Rust. Most check one rule: a dose's doubt, an invoice's total, how a project's area is read. Others take a whole path: a message fetched, sorted onto the Porch and answered; a task made on one device and found on another; a sharing folder opened by a second device.
 
-- **Twice, side by side**: the tests of one part run at once, as many as the machine has threads, then run again over the folders the first run wrote. A test that leaves something behind, or that depends on another, fails the second run.
+- **Twice, side by side**, before a change lands: the tests of one part run at once, as many as the machine has threads, then run again over the folders the first run wrote. A test that leaves something behind, or that depends on another, fails the second run.
 - **In folders made for them**: a test that writes Sioul's files refuses to run in folders that do not carry the mark of folders made for tests. Your own files are never touched by a test run on your computer.
 - **In both languages**: the window's tests run in French and with no language set, and compare words in the running language, never English text.
-- **The window's pages**: 124 QML test files run each page and dialog on a stand-in for Sioul that records every call: a drag in the day view, a dose marked, a dialog's Back, nothing past a phone's edge. A test can run on the phone's own set of pages instead.
+- **The window's pages**: 125 QML test files run each page and dialog on a stand-in for Sioul that records every call: a drag in the day view, a dose marked, a dialog's Back, nothing past a phone's edge. A test can run on the phone's own set of pages instead.
 - **Before a version**: one script runs everything at once, on a fresh set of folders (`tools/final-pass.sh`), and the demo window is opened at a phone's size, in French, its pictures looked at.
 
 ## Stand-ins, never your accounts {#stand-ins}
 
 Sioul is tested against programs that imitate a service, never against real mailboxes or calendars:
 
-- **Mail**: GreenMail, an IMAP and SMTP server made for tests, which accepts any login.
-- **Contacts and calendars**: Radicale, a CalDAV and CardDAV server, started without passwords.
+- **Mail**: GreenMail, an IMAP and SMTP server made for tests, which accepts any login, run by hand on a computer for the tests that need a whole mail server.
+- **Contacts and calendars**: in the tests, a CalDAV and CardDAV stand-in of Sioul's own (sync tokens, connections cut, slow answers, refusals); by hand, Radicale, a CalDAV and CardDAV server, started without passwords.
 - **Google's tasks, Microsoft's sign-in, web pages**: small stand-in servers of Sioul's own, in the tests, that answer as the real service does, refusals and errors included.
 - **A demo profile**: invented mail, people, appointments and money, made by a script (`make-demo.py`), for the window's pictures and for measuring its speed.
 
@@ -60,7 +60,7 @@ Your devices share through a folder a sync app carries, which may bring files la
 
 - **A round brought before the end of the one before** (`a_round_brought_before_the_end_of_the_one_before_loses_nothing`), and a full round read in part, which never makes what came before it known.
 - **An exchange stopped half way**: what it wrote into your files is noted in a journal first, so that the next exchange never takes it for a change of yours and never sends it back with a later clock; a switch stopped half way doubles nothing (`a_switch_stopped_half_way_doubles_nothing`).
-- **A pull from the server cut short**: resumed, never taken for a whole one (`an_interrupted_pull_resumes`, `a_first_look_cut_short_is_never_taken_for_a_whole_one`, `a_listing_cut_short_is_no_listing`).
+- **A pull from the server cut short**: the sharing folder read over WebDAV, never taken for a whole one (`a_first_look_cut_short_is_never_taken_for_a_whole_one`, `a_listing_cut_short_is_no_listing`); a calendar's first pull, resumed at the next sync (`an_interrupted_pull_resumes`).
 - **A crash's leftovers**: a memory written ahead, drafts half saved, are swept once they are an hour old, never at once.
 
 ## Where the checks stop {#limits}
