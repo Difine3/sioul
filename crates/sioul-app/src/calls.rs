@@ -1213,7 +1213,7 @@ pub(crate) fn card(address: &str) -> String {
     // nobody knows that rang by its phone's calls line or as a second call, the door to what decided.
     let mut change = String::new();
     if let Some(held) = o.screened.as_ref().filter(|h| h.rang) {
-        let (words, door) = rang_why(&config, &o.phone, held);
+        let (words, door) = rang_why(&config, &o.phone, held, &|at| moment_at(&config, at));
         field("call-card-screened", words.or_else(|| rules::rang_words(tr(), &held.why)).unwrap_or_default());
         change = door;
     } else if let Some(held) = o.screened.as_ref().filter(|h| !h.column.is_empty()) {
@@ -1231,7 +1231,12 @@ pub(crate) fn card(address: &str) -> String {
 /// the line's cell decided (the others keep `rang_words`); no door for
 /// Expecting a call, a press of the person's own that has ended, nor where
 /// the phone has no line (the call screening decided, on that phone's card).
-fn rang_why(config: &Config, phone: &str, held: &Held) -> (Option<String>, String) {
+/// The cell is the moment's that the call's frame names (`line_frames`):
+/// under a layer that hides it (Reachable, or none said) the moment the call
+/// came in, by the clock (`moment`, Unix milliseconds); under do-not-disturb's
+/// switch or in a pause no cell decided (every phone's rule did: review of
+/// rules-crud, S2), so the usual words, no door.
+fn rang_why(config: &Config, phone: &str, held: &Held, moment: &dyn Fn(i64) -> Option<sioul_core::calls_line::When>) -> (Option<String>, String) {
     use sioul_core::calls_line::{Row, When};
     let stranger = matches!(held.who.as_str(), "stranger" | "hidden");
     let lined = config.devices.get(phone).and_then(|s| s.calls.as_ref()).is_some_and(sioul_core::calls_line::Said::says);
@@ -1243,11 +1248,14 @@ fn rang_why(config: &Config, phone: &str, held: &Held) -> (Option<String>, Strin
         "matrix" => {
             let row = if held.hidden || held.who == "hidden" { Row::Hidden } else { Row::Unknown };
             let when = match held.column.as_str() {
-                "sleep" => When::Night,
-                "work" => When::Work,
-                "busy" => When::Busy,
-                _ => When::Day,
+                "sleep" => Some(When::Night),
+                "work" => Some(When::Work),
+                "busy" => Some(When::Busy),
+                "admin" | "leisure" | "meals" | "free" => Some(When::Day),
+                "dnd" | "pause" => None,
+                _ => moment(held.at),
             };
+            let Some(when) = when else { return (None, String::new()) };
             let mut args = sioul_core::i18n::args();
             args.set("context", rules::context(tr(), &held.column));
             let words = tr().text(if row == Row::Hidden { "calls-rang-line-hidden" } else { "calls-rang-line-unknown" }, Some(&args));
@@ -1256,6 +1264,16 @@ fn rang_why(config: &Config, phone: &str, held: &Held) -> (Option<String>, Strin
         "repeat" => (None, door("switch.twice")),
         _ => (None, String::new()),
     }
+}
+
+/// The column of this phone's calls line that held at `at` (Unix
+/// milliseconds), by the clock read now: the night, work hours, else the rest
+/// of the day (`When::of`). For a call whose frame named a layer, not a moment.
+fn moment_at(config: &Config, at: i64) -> Option<sioul_core::calls_line::When> {
+    let zone = sioul_core::zone::now().time_zone().clone();
+    let at = jiff::Timestamp::from_millisecond(at).ok()?.to_zoned(zone);
+    let clock = Clock::load(config, &at);
+    Some(sioul_core::calls_line::When::of(&sioul_core::attention::Now::of_moment(&clock.moment(&at))))
 }
 
 /// The voicemails your operators mailed lately (`[words.voicemail]`: their
@@ -1662,15 +1680,23 @@ mod tests {
     fn a_number_nobody_knows_that_rang_opens_what_decided() {
         let config: Config = toml::from_str(&format!("[device.\"phone-1\"]\ncalls = {}\n", toml::Value::String(sioul_core::calls_line::Profile::Personal.grid().text()))).unwrap();
         let held = |who: &str, why: &str, column: &str| Held { who: who.into(), why: why.into(), column: column.into(), rang: true, ..Held::default() };
-        let (words, door) = rang_why(&config, "phone-1", &held("stranger", "matrix", "work"));
+        let night = |_: i64| Some(sioul_core::calls_line::When::Night);
+        let rang = |held: &Held| rang_why(&config, "phone-1", held, &night);
+        let (words, door) = rang(&held("stranger", "matrix", "work"));
         assert_eq!(door, "settings:devices.calls/phone-1/cell.unknown.work");
         assert!(words.is_some_and(|w| !w.is_empty()));
-        assert_eq!(rang_why(&config, "phone-1", &held("hidden", "matrix", "sleep")).1, "settings:devices.calls/phone-1/cell.hidden.night");
-        assert_eq!(rang_why(&config, "phone-1", &held("stranger", "matrix", "leisure")).1, "settings:devices.calls/phone-1/cell.unknown.day");
-        assert_eq!(rang_why(&config, "phone-1", &held("stranger", "repeat", "work")), (None, "settings:devices.calls/phone-1/switch.twice".to_string()));
-        assert_eq!(rang_why(&config, "phone-1", &held("stranger", "expecting", "work")).1, "");
-        assert_eq!(rang_why(&config, "phone-1", &held("neutral", "matrix", "work")).1, "", "a contact's call: their row, not this");
-        assert_eq!(rang_why(&config, "phone-2", &held("stranger", "matrix", "work")).1, "", "no line: the screening decided");
+        assert_eq!(rang(&held("hidden", "matrix", "sleep")).1, "settings:devices.calls/phone-1/cell.hidden.night");
+        assert_eq!(rang(&held("stranger", "matrix", "leisure")).1, "settings:devices.calls/phone-1/cell.unknown.day");
+        assert_eq!(rang(&held("stranger", "matrix", "busy")).1, "settings:devices.calls/phone-1/cell.unknown.busy");
+        // Reachable hides the moment: the clock's at the call (here the night), never the day's cell.
+        assert_eq!(rang(&held("stranger", "matrix", "reachable")).1, "settings:devices.calls/phone-1/cell.unknown.night");
+        // Do-not-disturb's switch, a pause: every phone's rule decided, no cell of the line.
+        assert_eq!(rang(&held("stranger", "matrix", "dnd")), (None, String::new()));
+        assert_eq!(rang(&held("hidden", "matrix", "pause")), (None, String::new()));
+        assert_eq!(rang(&held("stranger", "repeat", "work")), (None, "settings:devices.calls/phone-1/switch.twice".to_string()));
+        assert_eq!(rang(&held("stranger", "expecting", "work")).1, "");
+        assert_eq!(rang(&held("neutral", "matrix", "work")).1, "", "a contact's call: their row, not this");
+        assert_eq!(rang_why(&config, "phone-2", &held("stranger", "matrix", "work"), &night).1, "", "no line: the screening decided");
     }
 
     /// On a computer, without SIOUL_CALLS and no phone's log here: nothing
