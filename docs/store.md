@@ -29,6 +29,9 @@ Code: `crates/sioul-core/src/sealed/` (the door; `files.rs`, the door through pa
 | A powered-off disk not encrypted | the blobs, their sizes and times; the keyring's file opens at the strength of the session's password, and with it everything Sioul keeps |
 | Someone at the unlocked session, or a program running as the person | everything, as with any application that keeps a key in the keyring |
 | A backup of the folders put back elsewhere | blobs, unreadable without the key |
+| A phone's storage copied to another phone (Android's device-to-device transfer, a backup app) | blobs and Java's sealed notes, unreadable: the KeyStore's keys never leave their phone, and the SharedPreferences file that holds the store's wrapped key is not transferred (`sioul_data_extraction_rules.xml`); the clear files of B49 (the doses' alarms' record, the call screening's table) |
+| A phone that is on and locked, after its first unlock since it started, to a program that acts as Sioul (a flaw of the app, root) | everything: neither KeyStore key asks for an unlock (`sioul`, android-keyring's; `sioul-kept`, `Kept.java`), so that Sioul's processes work while the screen is locked. No other app: Android's sandbox |
+| The same, before the first unlock | of the store, nothing (the store's wrapped key is in credential-encrypted storage); Java's sealed notes and the clear files in device-protected storage (the call screening's notes and table, the wake-up list), since keys without user authentication are usable then (keystore2 superencrypts only keys bound to the lock screen) |
 
 ## The door (`sioul_core::sealed`)
 
