@@ -38,6 +38,16 @@ const STAGE: &str = "sealed-unsealing";
 const READY: &str = "sealed-unsealing.ready";
 /// What the store kept, set aside until the staged files are in place.
 const ASIDE: &str = "sealed-unsealed";
+/// Held by the process that puts the profile back in clear, for its whole
+/// run, in the configuration's folder (a dot name, which the move passes
+/// over): a start of another of Sioul's processes meanwhile finds it held and
+/// leaves the copy being made alone (`finish_unsealing`). The system lets it
+/// go when that process ends, killed or not.
+const RUNNING: &str = ".unsealing.lock";
+
+fn running(folders: &Folders) -> PathBuf {
+    folders.config.join(RUNNING)
+}
 
 fn io(e: std::io::Error) -> Error {
     Error::Io(e.to_string())
@@ -50,6 +60,8 @@ pub enum Unsealing {
     None,
     /// A copy stopped before it was whole: removed, the store still the profile's.
     RolledBack,
+    /// Another process is putting the profile back in clear now: nothing touched.
+    Running,
     /// A copy whole, the store taken away: finished, the profile in clear.
     Finished,
 }
@@ -70,6 +82,9 @@ impl Store {
     /// did not open given in the error. How many files are in clear.
     pub fn unseal_in_place(&self, progress: &dyn Fn(usize, usize)) -> Result<usize, Error> {
         let folders = self.profile().clone();
+        // Held for the whole run, before the profile's lock (the order `finish_unsealing` takes
+        // them in): a process that starts meanwhile never rolls back the copy being made.
+        let _running = super::lock::take(&running(&folders), true, false)?;
         // A copy an earlier try left: begun again from nothing (under the lock, a moment).
         {
             let _lock = ProfileLock::exclusive(&folders)?;
@@ -235,9 +250,14 @@ fn place_all(from: &Path, to: &Path) -> Result<(), Error> {
 }
 
 /// At a start, before any file is read: a putting back in clear that was
-/// stopped, finished when its copy was whole, else rolled back. Under the
-/// profile's lock, so that a process that starts while the window does it
-/// waits for it, then finds nothing to do.
+/// stopped, finished when its copy was whole, else rolled back. One that is
+/// running now in another process (its lock held, `RUNNING`) is left alone:
+/// its copy is made without the profile's lock, and a process Android starts
+/// meanwhile (the notifications' listener rebound, an alarm, a text) would
+/// otherwise remove it under its feet, and the files copied before would be
+/// lost once the store goes (the review of 4 December 2026, B1). Under the
+/// profile's lock, so that a process that starts while the store goes waits
+/// for it, then finds nothing to do.
 pub fn finish_unsealing(folders: &Folders) -> Result<Unsealing, Error> {
     let begun = ready(folders).exists() || Root::ALL.iter().any(|root| stage(folders, *root).exists() || folders.of(*root).join(ASIDE).exists());
     if !begun {
@@ -246,6 +266,7 @@ pub fn finish_unsealing(folders: &Folders) -> Result<Unsealing, Error> {
     if !folders.config.is_dir() {
         return Ok(Unsealing::None);
     }
+    let Some(_running) = super::lock::try_exclusive(&running(folders))? else { return Ok(Unsealing::Running) };
     let _lock = ProfileLock::exclusive(folders)?;
     if ready(folders).exists() {
         finish(folders)?;
@@ -358,6 +379,28 @@ mod tests {
             assert_eq!(finish_unsealing(&folders).unwrap(), Unsealing::None, "{step:?} {n}: done once");
             let _ = std::fs::remove_dir_all(base);
         }
+    }
+
+    #[test]
+    fn a_process_that_starts_while_it_goes_back_in_clear_leaves_the_copy_alone() {
+        // Another of Sioul's processes started by Android during the copy (the listener rebound,
+        // an alarm): its start looks for a putting back in clear stopped half way. It must find
+        // this one running and touch nothing, or the files copied before would be lost (B1).
+        let (base, folders) = made("started-meanwhile");
+        let store = Store::open(&folders, &RootKey::test(), Options::default()).unwrap();
+        let seen = std::sync::Mutex::new(Vec::new());
+        store
+            .unseal_in_place(&|done, _| {
+                if done == 2 {
+                    let folders = folders.clone();
+                    let found = std::thread::spawn(move || finish_unsealing(&folders).unwrap()).join().unwrap();
+                    seen.lock().unwrap().push(found);
+                }
+            })
+            .unwrap();
+        in_clear(&folders);
+        assert_eq!(*seen.lock().unwrap(), vec![Unsealing::Running], "the other start left it alone");
+        let _ = std::fs::remove_dir_all(base);
     }
 
     #[test]
