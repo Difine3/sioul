@@ -198,6 +198,14 @@ sioul-app/src/taskwrites.rs	keep	1	crate::files::remove_file(&path)
 sioul-app/src/taskwrites.rs	keep	1	crate::files::write_whole(&path, &temporary, crate::backend::json(&kept))
 sioul-app/src/taskwrites.rs	resume_with	1	crate::files::remove_file(&path)
 
+# sioul-app/src/door.rs: Java's door to Sioul's own files on a phone (the texts' last question, a picture message's part), written whole: no item.
+sioul-app/src/door.rs	write	1	crate::files::write_whole(path, &beside, bytes)
+
+# sioul-app/src/kept.rs: on a computer, the names of Java's own files on a phone, at their old places in the state folder (the call screening's notes, the home card, the texts' results): no item.
+sioul-app/src/kept.rs	write	1	crate::files::write_whole(&path, &path.with_file_name(format!(".{file}.{}.new", std::process::id())), text)
+sioul-app/src/kept.rs	remove	1	crate::files::remove_file(path(name))
+sioul-app/src/kept.rs	keep	1	crate::files::write_whole(&path, &path.with_file_name(format!(".{file}.{}.new", std::process::id())), text)
+
 # sioul-app/src/texts.rs: the phone's texts: its ledgers, media sealed at rest, messages to send and their copies: no item.
 sioul-app/src/texts.rs	write_whole	1	crate::files::write(&fresh, bytes)
 sioul-app/src/texts.rs	write_whole	1	crate::files::rename(&fresh, path)
@@ -205,9 +213,9 @@ sioul-app/src/texts.rs	write_whole	1	crate::files::remove_file(&fresh)
 sioul-app/src/texts.rs	load_at	1	crate::files::remove_dir_all(dir.join(old))
 sioul-app/src/texts.rs	save_at	1	write_whole(path, serde_json::to_string(self).map_err(|e| e.to_string())?.as_bytes())
 sioul-app/src/texts.rs	bring_media	1	crate::files::remove_file(&copy)
-sioul-app/src/texts.rs	trim_results	1	crate::files::OpenOptions::new()
-sioul-app/src/texts.rs	trim_results	1	crate::files::remove_file(&aside)
-sioul-app/src/texts.rs	trim_results	1	crate::files::rename(&current, &aside)
+sioul-app/src/texts.rs	trim_results_in	1	crate::files::OpenOptions::new()
+sioul-app/src/texts.rs	trim_results_in	1	crate::files::remove_file(&aside)
+sioul-app/src/texts.rs	trim_results_in	1	crate::files::rename(&current, &aside)
 sioul-app/src/texts.rs	copy_results	1	crate::files::remove_file(self.pdu_path(&o.key))
 sioul-app/src/texts.rs	prepare	1	crate::files::remove_file(&opened)
 sioul-app/src/texts.rs	decide	1	crate::files::remove_file(self.pdu_path(key))
