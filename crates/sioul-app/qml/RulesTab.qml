@@ -10,7 +10,9 @@
 // is chosen in a list. The keyboard browses it without a letter (BÉPO): Tab
 // from the search to the filters, the heads and the table; in the table, Up
 // and Down, Home and End, Page Up and Page Down, Enter to open, Space to
-// turn on or off. A row opens its card (RuleEditor.qml): the rule, what it
+// turn on or off. The table is made off the window's thread
+// (`ask("rules-view")`, docs/store.md, "Threads"), and the switches are
+// written there too. A row opens its card (RuleEditor.qml): the rule, what it
 // did lately, and at its foot Remove (Undo in the status line; a rule a
 // newer Sioul wrote, which cannot be put back, asked first). A rule kept in
 // its own place (a project's route, a budget's mail rule, Mail's filters, a
@@ -47,6 +49,8 @@ ColumnLayout {
     // thenKey, thenName, mark, markText, sentence, problem, unknown, rule, open, openText, lately}],
     // preset, choices, threshold}], readOnly, note, count, migrate, migrateText}.
     property var view: ({ rows: [], readOnly: false, note: "", count: 0 })
+    // The first answer came: until then nothing says "no rule yet".
+    property bool answered: false
     // A rule a newer Sioul wrote, waiting for its removal to be confirmed.
     property string removing: ""
     // What converting the older settings would do, once asked (`rulesMigratePlan`), and whether it is shown.
@@ -97,9 +101,19 @@ ColumnLayout {
         return kept.slice().sort((a, b) => way * by(a, b) || a.whenOrder - b.whenOrder || text(a.conditions, b.conditions) || text(a.then, b.then) || text(a.id, b.id))
     }
 
+    // The table asked again, made off the window's thread: the last one made shows at once,
+    // the new one comes by `answered` (docs/store.md, "Threads").
     function reload() {
-        tab.view = JSON.parse(tab.sioul.rulesView() || "null") || tab.view
-        // A card open on a row: what it did lately, as it stands now.
+        tab.take(tab.sioul.ask("rules-view", ""))
+    }
+
+    // The table's answer shown; a card open on a row given its row as it stands now.
+    function take(answer) {
+        const view = JSON.parse(answer || "null")
+        if (!view)
+            return
+        tab.view = view
+        tab.answered = true
         if (tab.editor && tab.editor.opened && tab.editor.row)
             tab.editor.row = (tab.view.rows || []).find(r => r.id === tab.editor.row.id) || tab.editor.row
     }
@@ -248,6 +262,11 @@ ColumnLayout {
         function onRulesChanged() {
             tab.reload()
         }
+        // The table, made off the window's thread.
+        function onAnswered(key, answer) {
+            if (key === "rules-view ")
+                tab.take(answer)
+        }
     }
 
     Label {
@@ -356,7 +375,7 @@ ColumnLayout {
     // Nothing yet: one line that invites.
     Label {
         objectName: "rulesNone"
-        visible: tab.view.rows.length === 0
+        visible: tab.answered && tab.view.rows.length === 0
         Layout.fillWidth: true
         text: tab.sioul.text("rules-none")
         textFormat: Text.PlainText

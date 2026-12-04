@@ -26,8 +26,9 @@
 //!
 //! Nothing here reads mail, judges a message or builds the engine on the
 //! window's thread: the history names its messages from the index the
-//! window already holds; the preview, the past, the starts and an act's
-//! Undo run on threads of their own and answer by a signal or the status line.
+//! window already holds; the table (`view`, through `ask`), its switches,
+//! the preview, the past, the starts and an act's Undo run on threads of
+//! their own and answer by a signal or the status line.
 
 use crate::backend::{QtThread, Shared, json, load_config, say, tr};
 use cxx_qt_lib::QString;
@@ -105,6 +106,46 @@ fn names(config: &Config, projects: Option<&ProjectStore>, rules: &Rules, shared
 /// A thread of its own, named so that a failure says which.
 fn spawn(name: &str, work: impl FnOnce() + Send + 'static) {
     let _ = std::thread::Builder::new().name(name.to_string()).spawn(work);
+}
+
+/// What the table's switches write, one after the other on a thread of its own.
+type Switch = Box<dyn FnOnce() + Send>;
+static SWITCHES: std::sync::Mutex<Option<std::sync::mpsc::Sender<Switch>>> = std::sync::Mutex::new(None);
+
+/// A switch's write, off the window's thread and in the order pressed (on,
+/// then off, lands off): the thread is made at the first press and kept.
+fn in_turn(work: impl FnOnce() + Send + 'static) {
+    let mut guard = SWITCHES.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut job: Switch = Box::new(work);
+    if let Some(switches) = guard.as_ref() {
+        match switches.send(job) {
+            Ok(()) => return,
+            Err(std::sync::mpsc::SendError(back)) => job = back,
+        }
+    }
+    let (switches, pressed) = std::sync::mpsc::channel::<Switch>();
+    let _ = switches.send(job);
+    let made = std::thread::Builder::new().name("rules-switches".into()).spawn(move || {
+        while let Ok(job) = pressed.recv() {
+            // A panic on bad data leaves the next presses free to be written.
+            let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(job));
+        }
+    });
+    if made.is_ok() {
+        *guard = Some(switches);
+    }
+}
+
+/// A row's switch, a rule of yours (`set_on`), written off the window's thread.
+pub(crate) fn switch_rule(qt: &QtThread, shared: &Arc<Shared>, id: String, on: bool) {
+    let (qt, shared) = (qt.clone(), Arc::clone(shared));
+    in_turn(move || set_on(&qt, &shared, &id, on));
+}
+
+/// A preset's row's switch (`set_preset_on`), written off the window's thread.
+pub(crate) fn switch_preset(qt: &QtThread, shared: &Arc<Shared>, id: String, on: bool) {
+    let (qt, shared) = (qt.clone(), Arc::clone(shared));
+    in_turn(move || set_preset_on(&qt, &shared, &id, on));
 }
 
 // ---------------------------------------------------------------- the list
@@ -349,7 +390,10 @@ fn place_of(source: &readers::Source, names: &words::Names) -> (String, String, 
     }
 }
 
-/// The table as Settings ▸ Rules shows it (`View`, as JSON).
+/// The table as Settings ▸ Rules shows it (`View`, as JSON). It reads the
+/// rules, their acts, the projects, the ledger and the topics through the
+/// store: made off the window's thread (`ask("rules-view")`, docs/store.md,
+/// "Threads").
 pub(crate) fn view(shared: &Shared) -> String {
     let config = load_config();
     let projects = project_store(&config);

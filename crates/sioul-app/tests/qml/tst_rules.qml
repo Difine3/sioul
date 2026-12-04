@@ -41,6 +41,7 @@ Item {
         id: mock
 
         signal rulesChanged
+        signal answered(string key, string answer)
         signal rulesPreviewed(string found)
         signal rulesStartsFound(string found)
 
@@ -104,8 +105,11 @@ Item {
                   rule: { id: "preset:payment-refused-task", on: true, preset: "payment-refused-task", when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "task", action: "make", with: { model: "pay", days: 1 } } },
                   presetRule: { id: "preset:payment-refused-task", on: true, preset: "payment-refused-task", when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "task", action: "make", with: { model: "pay", days: 1 } } } }],
         })
-        function rulesView() {
-            return JSON.stringify(mock.view)
+        // The table, made off the window's thread: the last answer at once (`late`: none yet).
+        property bool late: false
+        function ask(kind, json) {
+            mock.calls.push({ what: "ask", kind: kind })
+            return kind === "rules-view" && !mock.late ? JSON.stringify(mock.view) : ""
         }
         function rulesCatalogue() {
             return JSON.stringify(mock.catalogue)
@@ -234,6 +238,7 @@ Item {
         }
 
         function init() {
+            mock.late = false
             mock.calls = []
             tab.removing = ""
             tab.query = ""
@@ -270,6 +275,23 @@ Item {
             compare(find(tab.line("r4"), "ruleMarkNarrow").text, "=")
             compare(find(tab.line("read:route:1"), "ruleMarkNarrow").text, "↗")
             compare(past(tab, []).join("; "), "", "nothing past 412 points")
+        }
+
+        // The table comes off the window's thread: nothing said before its answer, then its rows.
+        function test_the_table_comes_by_its_answer() {
+            mock.late = true
+            tab.view = { rows: [], readOnly: false, note: "", count: 0 }
+            tab.answered = false
+            mock.calls = []
+            tab.reload()
+            compare(calls("ask").length, 1)
+            compare(calls("ask")[0].kind, "rules-view")
+            verify(!find(tab, "rulesNone").visible, "no \"no rule yet\" before the answer")
+            mock.answered("rules-view ", JSON.stringify(mock.view))
+            compare(tab.shown.length, 8)
+            mock.answered("calls-view ", JSON.stringify({ rows: [] }))
+            compare(tab.shown.length, 8, "another page's answer leaves the table")
+            mock.late = false
         }
 
         // The words and the two filters narrow the rows; accents and case aside.

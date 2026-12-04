@@ -2613,12 +2613,6 @@ pub mod qobject {
         #[qinvokable]
         fn new_mail_filter(self: Pin<&mut Sioul>, given: &QString) -> QString;
 
-        /// Settings ▸ Rules (wiring.rs, docs/rules.md): the one list, grouped
-        /// by what happens, your rules and those kept elsewhere, each in
-        /// words, what each did lately; the presets the same way; as JSON.
-        #[qinvokable]
-        fn rules_view(self: &Sioul) -> QString;
-
         /// What a rule can be made of: the core's declarations, in your words (JSON).
         #[qinvokable]
         fn rules_catalogue(self: &Sioul) -> QString;
@@ -2641,7 +2635,8 @@ pub mod qobject {
         #[qinvokable]
         fn save_rule(self: Pin<&mut Sioul>, rule: &QString, also: bool) -> QString;
 
-        /// A rule turned on or off, said in the status line.
+        /// A rule turned on or off, said in the status line; written off the
+        /// window's thread, in the order pressed.
         #[qinvokable]
         fn set_rule_on(self: Pin<&mut Sioul>, id: &QString, on: bool);
 
@@ -2657,7 +2652,7 @@ pub mod qobject {
         #[qinvokable]
         fn rules_migrate(self: Pin<&mut Sioul>);
 
-        /// One act of a rule (JSON, as `rules_view` gave it) undone.
+        /// One act of a rule (JSON, as the table's view gave it) undone.
         #[qinvokable]
         fn undo_rule_act(self: Pin<&mut Sioul>, act: &QString);
 
@@ -2673,8 +2668,9 @@ pub mod qobject {
         #[qinvokable]
         fn rule_from_preset(self: &Sioul, id: &QString) -> QString;
 
-        /// A preset the engine runs turned on or off (Settings ▸ Rules ▸
-        /// Presets, its one place), said in the status line.
+        /// A preset the engine runs turned on or off (its row in Settings ▸
+        /// Rules, its one place), said in the status line; written off the
+        /// window's thread, in the order pressed.
         #[qinvokable]
         fn set_preset_on(self: Pin<&mut Sioul>, id: &QString, on: bool);
 
@@ -3547,7 +3543,8 @@ pub mod qobject {
         /// the new one comes by `answered` when it changed. Kinds:
         /// "notices-view" (the Porch's notices), "calls-view" (its calls),
         /// "phone-messages-view" (its phone's messages), "holder-questions"
-        /// (the agenda's questions of who takes a child's event).
+        /// (the agenda's questions of who takes a child's event), "rules-view"
+        /// (Settings ▸ Rules' table, `wiring::view`).
         #[qinvokable]
         fn ask(self: &Sioul, kind: &QString, json: &QString) -> QString;
     }
@@ -10004,6 +10001,10 @@ impl qobject::Sioul {
             "calls-view" => Arc::new(crate::calls::view),
             "phone-messages-view" => Arc::new(crate::phonemsgs::view),
             "holder-questions" => Arc::new(crate::children::questions),
+            "rules-view" => {
+                let shared = self.shared();
+                Arc::new(move || crate::wiring::view(&shared))
+            }
             _ => return QString::default(),
         };
         QString::from(&crate::asked::ask(&self.qt_thread(), &kind, &json, work))
@@ -10477,10 +10478,6 @@ impl qobject::Sioul {
         QString::from(&crate::filters::new_from(&given.to_string()))
     }
 
-    fn rules_view(&self) -> QString {
-        QString::from(&crate::wiring::view(&self.shared()))
-    }
-
     fn rules_catalogue(&self) -> QString {
         QString::from(&crate::wiring::catalogue())
     }
@@ -10502,7 +10499,7 @@ impl qobject::Sioul {
     }
 
     fn set_rule_on(self: Pin<&mut Self>, id: &QString, on: bool) {
-        crate::wiring::set_on(&self.qt_thread(), &self.shared(), &id.to_string(), on);
+        crate::wiring::switch_rule(&self.qt_thread(), &self.shared(), id.to_string(), on);
     }
 
     fn remove_rule(self: Pin<&mut Self>, id: &QString) {
@@ -10534,7 +10531,7 @@ impl qobject::Sioul {
     }
 
     fn set_preset_on(self: Pin<&mut Self>, id: &QString, on: bool) {
-        crate::wiring::set_preset_on(&self.qt_thread(), &self.shared(), &id.to_string(), on);
+        crate::wiring::switch_preset(&self.qt_thread(), &self.shared(), id.to_string(), on);
     }
 
     fn set_preset_choice(self: Pin<&mut Self>, id: &QString, choice: &QString, on: bool) {
