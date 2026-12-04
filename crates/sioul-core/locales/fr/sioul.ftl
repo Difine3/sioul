@@ -9435,6 +9435,7 @@ topics-train-waits = { $topic } : rangé d’après vos mots et ses règles ta
 topics-train-compared = { $topic } sur les courriels les plus récents : { $was } avec la table en service, { $now } avec la nouvelle (F1).
 topics-train-no-topic = Aucun thème n’a encore assez de courrier : pas de table, vos mots et vos règles les rangent.
 topics-train-too-few = Trop peu de courrier pour apprendre et tester dans l’ordre du temps : pas de table.
+topics-train-learned-nothing = Le modèle n’a rien appris (F1 { $f1 }, { $coverage } des courriels les plus récents avec un thème sûr) : aucune table écrite ; celle en service, s’il y en a une, reste.
 topics-train-first = La première table, écrite (F1 { $f1 }, { $coverage } des courriels les plus récents avec un thème sûr) ; le courrier gardé ici rangé par elle.
 topics-train-replaced = Une nouvelle table, pas moins bonne, écrite (F1 { $f1 }, { $coverage } avec un thème sûr, { $churn } des thèmes affichés changés) ; le courrier gardé ici rangé par elle.
 topics-train-not-written = Mesurée, pas écrite (--no-replace) : F1 { $f1 }, { $coverage } des courriels les plus récents avec un thème sûr.

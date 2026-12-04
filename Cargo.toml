@@ -53,6 +53,10 @@ opt-level = 3
 opt-level = 3
 [profile.dev.package.wasmi_core]
 opt-level = 3
+# fastText, optimised in debug builds too: the topics' tests learn from lines
+# as long as real mail's (1,000 words), which takes minutes unoptimised.
+[profile.dev.package.fasttext]
+opt-level = 3
 
 [workspace.dependencies]
 mail-parser = "0.11"

@@ -54,9 +54,15 @@ pub(crate) enum TopicsCommand {
         /// The word vectors' dimension (100).
         #[arg(long)]
         dim: Option<u32>,
-        /// fastText's passes over the mail (25).
+        /// fastText's passes over the mail (50).
         #[arg(long)]
         epochs: Option<u32>,
+        /// fastText's learning rate (1.0).
+        #[arg(long)]
+        lr: Option<f64>,
+        /// The longest character n-grams, 0 for none (0); the shortest 3 when there are some.
+        #[arg(long)]
+        maxn: Option<u32>,
         /// Bucket counts, the first the table's, the others compared (50000,200000).
         #[arg(long, value_delimiter = ',')]
         buckets: Vec<u32>,
@@ -104,13 +110,18 @@ pub(crate) fn run(s: &Session, command: TopicsCommand) -> Result<(), String> {
     match command {
         TopicsCommand::Seeds { json } => long(s, json, None, |progress, cancel| seeds(s, &dirs, progress, cancel)),
         TopicsCommand::Train { no_replace, json } => long(s, json, None, |progress, cancel| train(s, &dirs, !no_replace, progress, cancel)),
-        TopicsCommand::Eval { threads, dim, epochs, buckets, none_weights, quick, seeded_precision, model2vec, json } => {
+        TopicsCommand::Eval { threads, dim, epochs, lr, maxn, buckets, none_weights, quick, seeded_precision, model2vec, json } => {
             let mut options = Options::of(&s.config);
             if let Some(threads) = threads {
                 options.spam.threads = threads.max(1);
             }
             options.dim = dim.unwrap_or(options.dim).max(1);
             options.epochs = epochs.unwrap_or(options.epochs).max(1);
+            options.lr = lr.unwrap_or(options.lr).clamp(0.001, 10.0);
+            if let Some(maxn) = maxn {
+                options.maxn = maxn.min(12);
+                options.minn = if maxn == 0 { 0 } else { 3.min(options.maxn) };
+            }
             if !buckets.is_empty() {
                 options.buckets = buckets.into_iter().map(|b| b.max(1)).collect();
             }
@@ -279,6 +290,7 @@ pub(crate) fn train(s: &Session, dirs: &Dirs, replace: bool, progress: &mut dyn 
     let outcome = match &trained.outcome {
         topics::model::Outcome::NoTopic => s.tr.text("topics-train-no-topic", None),
         topics::model::Outcome::TooFew => s.tr.text("topics-train-too-few", None),
+        topics::model::Outcome::LearnedNothing => s.say("topics-train-learned-nothing", &[("f1", number(s, trained.macro_f1, 3)), ("coverage", share(s, trained.coverage))]),
         topics::model::Outcome::First | topics::model::Outcome::Replaced if !written => s.say("topics-train-not-written", &[("f1", number(s, trained.macro_f1, 3)), ("coverage", share(s, trained.coverage))]),
         topics::model::Outcome::First => s.say("topics-train-first", &[("f1", number(s, trained.macro_f1, 3)), ("coverage", share(s, trained.coverage))]),
         topics::model::Outcome::Replaced => s.say("topics-train-replaced", &[("f1", number(s, trained.macro_f1, 3)), ("coverage", share(s, trained.coverage)), ("churn", share(s, trained.churn))]),

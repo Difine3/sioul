@@ -9368,6 +9368,7 @@ topics-train-waits = { $topic }: sorted by your words and its rules until it has
 topics-train-compared = { $topic } on the newest mail: { $was } with the table in use, { $now } with the new one (F1).
 topics-train-no-topic = No topic has mail enough yet: no table, your words and rules sort them.
 topics-train-too-few = Too little mail to learn and test in time order: no table.
+topics-train-learned-nothing = The model learned nothing (F1 { $f1 }, { $coverage } of the newest mail with a sure topic): no table written; the one in use, if any, stays.
 topics-train-first = The first table, written (F1 { $f1 }, { $coverage } of the newest mail with a sure topic); the mail kept here judged by it.
 topics-train-replaced = A new table, no worse, written (F1 { $f1 }, { $coverage } with a sure topic, { $churn } of the topics shown changed); the mail kept here judged by it.
 topics-train-not-written = Measured, not written (--no-replace): F1 { $f1 }, { $coverage } of the newest mail with a sure topic.

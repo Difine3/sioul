@@ -116,6 +116,15 @@ impl Sources {
     }
 }
 
+/// fastText's learning rate for topics. A message's line holds hundreds of
+/// words (its sender's, its subject's, up to 1,000 of its text), and each
+/// update is divided by the line's rows: at fastText's usual 0.1 the model
+/// never left the uniform guess on real mail (every topic near 1/K, nothing
+/// sure; measured 4 December 2026, docs/topics.md "Learning rate").
+pub const LR: f64 = 1.0;
+/// fastText's passes over the mail for topics.
+pub const EPOCHS: u32 = 50;
+
 /// How topics are read, learned and measured; `Default` holds docs/topics.md's values.
 #[derive(Debug, Clone)]
 pub struct Options {
@@ -157,11 +166,11 @@ impl Default for Options {
         Options {
             spam: train::Options::default(),
             dim: 100,
-            epochs: 25,
-            lr: 0.1,
+            epochs: EPOCHS,
+            lr: LR,
             min_count: 5,
-            minn: 3,
-            maxn: 6,
+            minn: 0,
+            maxn: 0,
             buckets: vec![50_000, 200_000],
             none_weights: vec![0.1, 0.25, 0.5],
             precision: 0.9,
@@ -178,6 +187,17 @@ impl Default for Options {
 }
 
 impl Options {
+    /// The shortest character n-grams: none when there are no n-grams
+    /// (`maxn` 0), so that every Sioul reads the table (it refuses `minn` > `maxn`).
+    pub fn minn(&self) -> u32 {
+        self.minn.min(self.maxn)
+    }
+
+    /// A way's buckets: none without character n-grams (fastText makes none either).
+    fn bucket(&self, way: &Way) -> u32 {
+        if self.maxn == 0 { 0 } else { way.bucket }
+    }
+
     /// The defaults, with the spam filter's rules and words from the configuration.
     pub fn of(config: &sioul_core::config::Config) -> Options {
         let language = config.language.clone().unwrap_or_else(sioul_core::i18n::system_language);
@@ -1197,8 +1217,8 @@ fn learn(dirs: &Dirs, data: &Data, ids: &[usize], way: &Way, options: &Options, 
         lr: options.lr,
         word_ngrams: 1,
         min_count: options.min_count.max(1) as i32,
-        bucket: way.bucket as i32,
-        minn: options.minn as i32,
+        bucket: options.bucket(way) as i32,
+        minn: options.minn() as i32,
         maxn: options.maxn as i32,
         thread: options.spam.threads.max(1) as i32,
         seed: options.spam.seed as i32,
@@ -1533,7 +1553,8 @@ pub fn evaluate(dirs: &Dirs, read: &Read, options: &Options, model: Option<&Stat
         // Other bucket counts: the fewest within half a point of the best.
         let mut by_bucket: Vec<(u32, Option<f64>)> = vec![(kept_way.bucket, kept.0.test.macro_f1)];
         let mut candidates = Vec::new();
-        for &bucket in options.buckets.iter().skip(1) {
+        // Without character n-grams there are no buckets to compare.
+        for &bucket in options.buckets.iter().skip(1).filter(|_| options.maxn > 0) {
             let way = Way { bucket, ..kept_way };
             let mut other = measure(dirs, &data, &way, None, options, progress, cancel)?;
             other.0 = named(other.0);
@@ -1557,7 +1578,7 @@ pub fn evaluate(dirs: &Dirs, read: &Read, options: &Options, model: Option<&Stat
         way: measured.name.clone(),
         method: measured.method,
         senders: kept_way.senders,
-        bucket: kept_way.bucket,
+        bucket: options.bucket(&kept_way),
         temperature: calibration.temperature,
         sure: ids.iter().cloned().zip(calibration.sure.iter().copied()).collect(),
         maybe: options.maybe,
@@ -1641,7 +1662,7 @@ fn fold(learned: &Learned, way: &Way, calibration: &Calibrated, ids: &[String], 
         word_scores.extend(sums.into_iter().map(|s| s as f32));
     }
     let first = nwords as usize * c;
-    let buckets: Vec<f32> = (0..way.bucket as usize * c).map(|i| learned.scalars.get(first + i).copied().unwrap_or(0.0)).collect();
+    let buckets: Vec<f32> = (0..options.bucket(way) as usize * c).map(|i| learned.scalars.get(first + i).copied().unwrap_or(0.0)).collect();
     let mut bias: Vec<f32> = match dict.get_id(eos) {
         Some(e) => learned.scalars[e as usize * c..(e as usize + 1) * c].to_vec(),
         None => vec![0.0; c],
@@ -1655,9 +1676,9 @@ fn fold(learned: &Learned, way: &Way, calibration: &Calibrated, ids: &[String], 
     let mut table = Table {
         tokenizer: sioul_core::spam::tokenize::TOKENIZER,
         senders: sioul_core::topics::SENDERS,
-        minn: options.minn,
+        minn: options.minn(),
         maxn: options.maxn,
-        bucket: way.bucket,
+        bucket: options.bucket(way),
         topics: ids.len(),
         none: c > ids.len(),
         words,
@@ -1709,7 +1730,7 @@ fn fold_checked(learned: &Learned, data: &Data, way: &Way, calibration: &Calibra
         })
         .count() as u64;
     Fold {
-        bucket: way.bucket,
+        bucket: options.bucket(way),
         words: wide.words.len() as u64,
         checked,
         error_f32,
@@ -1873,8 +1894,8 @@ pub(crate) mod tests {
         let read = read(&dirs, &trusted(), &sources, &options, true, None, &mut |_| {}, &Cancel::new()).unwrap();
         let evaluation = evaluate(&dirs, &read, &options, None, &mut |_| {}, &Cancel::new()).unwrap();
         assert_eq!(evaluation.seeded.proposal.topics.len(), 3);
-        // Threshold, the best none share, without senders, the other bucket count.
-        assert_eq!(evaluation.ways.len(), 4, "{:#?}", evaluation.ways);
+        // Threshold, the best none share, without senders; no other bucket count without character n-grams.
+        assert_eq!(evaluation.ways.len(), 3, "{:#?}", evaluation.ways);
         assert_eq!(evaluation.none_weights.len(), 2);
         let decided = evaluation.decided.as_ref().unwrap();
         assert_eq!(decided.sure.len(), 3);
