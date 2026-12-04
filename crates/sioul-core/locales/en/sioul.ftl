@@ -12052,6 +12052,10 @@ store-phone-unseal-help = Every file goes back in clear where it lies, in the ap
 store-phone-unsealing = Back in clear: { $done } of { $of } files.
 store-phone-unsealed = What Sioul keeps on this phone is in clear again. Sioul closes now: open it again.
 store-phone-not-unsealed = What Sioul keeps on this phone stays sealed ({ $why }). Nothing is lost.
+store-phone-lost = What Sioul keeps on this phone is sealed, and Android no longer holds its key: the app's data was moved to another phone, or Android lost the key. Nothing of it can be read here. Start again: what is sealed is set aside, never removed, and Sioul opens again empty. Your mail, agendas and contacts come back from their servers, and what your sharing carries comes back from your other devices once this phone joins it again with its passphrase.
+store-phone-start-again = Start again from your servers and your other devices
+store-phone-started-again = What was sealed here is set aside. Sioul closes now: open it again, and join your sharing with its passphrase.
+store-phone-not-started-again = Nothing was set aside ({ $why }).
 store-left-plain = { $count ->
     [one] A file could not be sealed and stays in clear where it is, read as before: the next start tries again.
    *[other] { $count } files could not be sealed and stay in clear where they are, read as before: the next start tries again.

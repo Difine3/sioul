@@ -54,7 +54,7 @@ Whoever holds the computer's disk and one of these ways back can open what Sioul
 
 With no way back at all, Sioul can still **Start again from your servers and your other devices**: your mail, agendas and contacts come back from their servers, and what your sharing carries comes back from your other devices. What was sealed is set aside whole, never removed, so that a way back found later still opens it.
 
-On phones and tablets, Sioul seals its files only when you choose it ([On a phone](privacy-security.md#on-a-phone)). A way back can be kept on a sealed phone's card, but a phone does not ask for one at its start yet: if Android ever lost the key (the app's data put back on another phone), what was sealed there stays closed, and your mail, agendas, contacts and what your sharing carries come back once you set Sioul up again.
+On phones and tablets, Sioul seals its files only when you choose it ([On a phone](privacy-security.md#on-a-phone)). A way back can be kept on a sealed phone's card, but a phone does not ask for one at its start yet: if Android ever lost the key (the app's data moved to another phone, which never takes Android's keys along), what was sealed there stays closed. Settings ▸ Sharing ▸ What Sioul keeps here then says so and offers **Start again from your servers and your other devices**: what was sealed is set aside, never removed, Sioul opens again empty, and your mail, agendas, contacts and what your sharing carries come back once the phone joins your sharing again with its passphrase.
 
 ### The sharing's passphrase {#the-sharing-s-passphrase}
 

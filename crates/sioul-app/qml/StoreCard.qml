@@ -23,7 +23,7 @@ ColumnLayout {
     // Read again when a sealing or a way back in clear ends.
     property int readings: 0
     readonly property var kept: card.readings >= 0 && typeof card.sioul.storeWays === "function" ? JSON.parse(card.sioul.storeWays() || "{}") : ({})
-    // A phone's sealing and its way back (phonestore.rs): {line, offer, unseal, busy, said, closing}.
+    // A phone's sealing and its way back (phonestore.rs): {line, offer, lost, unseal, busy, said, closing}.
     property var here: ({})
     readonly property bool working: (card.here.busy || "") !== "" || card.here.closing === true
 
@@ -77,6 +77,26 @@ ColumnLayout {
         text: card.sioul.text("store-phone-seal")
         onClicked: {
             card.sioul.sealStoreHere();
+            card.look();
+        }
+    }
+    // A phone whose store's key is gone (the app's data moved to another phone): said, and
+    // starting again offered, since a phone has no screen before the window to type a way back.
+    Label {
+        objectName: "storeHereLost"
+        visible: card.here.lost === true
+        Layout.fillWidth: true
+        text: card.sioul.text("store-phone-lost")
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: card.theme.text
+    }
+    Button {
+        objectName: "storeHereStartAgain"
+        visible: card.here.lost === true
+        text: card.sioul.text("store-phone-start-again")
+        onClicked: {
+            card.sioul.startAgainHere();
             card.look();
         }
     }

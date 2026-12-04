@@ -54,9 +54,24 @@ fn sealed() -> bool {
     sioul_core::sealed::opened().is_ok()
 }
 
-/// What the card needs: {line, offer, unseal, busy, done, of, said, closing}.
+/// Whether the profile holds a store (`store.toml`, either copy), open here or not.
+fn has_store() -> bool {
+    sioul_core::sealed::Store::ids(&sioul_core::sealed::Folders::of_profile()).is_ok_and(|ids| !ids.is_empty())
+}
+
+/// A store here whose key the keyring no longer holds (the app's data moved
+/// to another phone, Android's KeyStore lost it): never while it merely
+/// waits. A phone has no screen before the window to type a way back yet,
+/// so the card says it and offers to start again (the review of 4 December
+/// 2026, S1).
+fn key_lost() -> bool {
+    asked_here() && !sealed() && has_store() && matches!(sioul_sync::storekey::root_key(&sioul_core::sealed::Folders::of_profile()), Err(sioul_sync::storekey::KeyError::Missing))
+}
+
+/// What the card needs: {line, offer, lost, unseal, busy, done, of, said, closing}.
 pub(crate) fn state_json() -> serde_json::Value {
     let state = state().clone();
+    let lost = state.busy.is_empty() && !state.closing && key_lost();
     // The progress in the person's words: "Sealing: 120 of 8000 files."
     let line = match state.busy {
         "sealing" => crate::backend::say("store-phone-sealing", &[("done", state.done.to_string()), ("of", state.of.to_string())]),
@@ -65,7 +80,8 @@ pub(crate) fn state_json() -> serde_json::Value {
     };
     serde_json::json!({
         "line": line,
-        "offer": asked_here() && !sealed() && state.busy.is_empty() && !state.closing,
+        "offer": asked_here() && !sealed() && !has_store() && state.busy.is_empty() && !state.closing,
+        "lost": lost,
         "unseal": asked_here() && sealed() && state.busy.is_empty() && !state.closing,
         "busy": state.busy,
         "done": state.done,
@@ -134,6 +150,43 @@ pub(crate) fn resume() {
         };
         end(said);
     });
+}
+
+/// Starting again on a phone whose store's key is gone (`key_lost`), the
+/// person's choice: what is sealed here set aside whole, never removed
+/// (`storekey::set_aside_sealed`, as a computer's "Start again"), under the
+/// profile's lock; then Sioul closes and opens again in clear, empty: mail,
+/// agendas and contacts come back from their servers, and what the sharing
+/// carries once the phone joins it again. Whether it began.
+pub(crate) fn start_again() -> bool {
+    if !key_lost() || !begin("starting") {
+        return false;
+    }
+    std::thread::spawn(|| {
+        let folders = sioul_core::sealed::Folders::of_profile();
+        let result = sioul_core::sealed::ProfileLock::exclusive(&folders)
+            .map_err(|e| e.to_string())
+            .and_then(|_lock| {
+                // Asked again under the lock: only for a key truly gone.
+                match sioul_sync::storekey::root_key(&folders) {
+                    Err(sioul_sync::storekey::KeyError::Missing) => sioul_sync::storekey::set_aside_sealed(&folders).map_err(|e| e.to_string()),
+                    Ok(_) => Err("the key is there again".to_string()),
+                    Err(e) => Err(e.to_string()),
+                }
+            });
+        match result {
+            Ok(_) => {
+                end(crate::backend::tr().text("store-phone-started-again", None));
+                state().closing = true;
+                std::thread::sleep(std::time::Duration::from_secs(4));
+                if cfg!(target_os = "android") {
+                    let _ = crate::steps::java("end-all", "{}");
+                }
+            }
+            Err(e) => end(crate::backend::say("store-phone-not-started-again", &[("why", e)])),
+        }
+    });
+    true
 }
 
 /// Back in clear, the person's choice, on a thread of its own: whether it began.

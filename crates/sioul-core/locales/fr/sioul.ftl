@@ -12490,6 +12490,10 @@ store-phone-unseal-help = Chaque fichier revient en clair là où il est, dans l
 store-phone-unsealing = Retour en clair : { $done } fichiers sur { $of }.
 store-phone-unsealed = Ce que Sioul garde sur ce téléphone est de nouveau en clair. Sioul se ferme maintenant : rouvrez-le.
 store-phone-not-unsealed = Ce que Sioul garde sur ce téléphone reste scellé ({ $why }). Rien n’est perdu.
+store-phone-lost = Ce que Sioul garde sur ce téléphone est scellé, et Android n’en garde plus la clé : les données de l’application ont été déplacées sur un autre téléphone, ou Android a perdu la clé. Rien ne peut en être lu ici. Repartez : ce qui est scellé est mis de côté, jamais effacé, et Sioul s’ouvre de nouveau à vide. Vos courriels, vos agendas et vos contacts reviennent de leurs serveurs, et ce que votre partage transporte revient de vos autres appareils une fois que ce téléphone le rejoint de nouveau avec sa phrase de passe.
+store-phone-start-again = Repartir de vos serveurs et de vos autres appareils
+store-phone-started-again = Ce qui était scellé ici est mis de côté. Sioul se ferme maintenant : rouvrez-le, et rejoignez votre partage avec sa phrase de passe.
+store-phone-not-started-again = Rien n’a été mis de côté ({ $why }).
 store-left-plain = { $count ->
     [one] Un fichier n’a pas pu être scellé et reste en clair là où il est, lu comme avant : le prochain démarrage réessaie.
    *[other] { $count } fichiers n’ont pas pu être scellés et restent en clair là où ils sont, lus comme avant : le prochain démarrage réessaie.

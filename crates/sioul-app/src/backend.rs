@@ -2395,6 +2395,9 @@ pub mod qobject {
         /// Back in clear, begun on a thread of its own: whether it began.
         #[qinvokable]
         fn unseal_store_here(self: &Sioul) -> bool;
+        /// A phone whose store's key is gone: what is sealed set aside, Sioul started again in clear.
+        #[qinvokable]
+        fn start_again_here(self: &Sioul) -> bool;
         /// A passphrase way back kept: "" or why not.
         #[qinvokable]
         fn keep_passphrase_way(self: &Sioul, passphrase: &QString, sharing: bool) -> QString;
@@ -10200,6 +10203,10 @@ impl qobject::Sioul {
 
     fn unseal_store_here(&self) -> bool {
         crate::phonestore::unseal()
+    }
+
+    fn start_again_here(&self) -> bool {
+        crate::phonestore::start_again()
     }
 
     fn keep_passphrase_way(&self, passphrase: &QString, sharing: bool) -> QString {

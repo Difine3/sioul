@@ -5,7 +5,8 @@
 // phonestore.rs), on a stand-in for Sioul: in clear, the offer and what it
 // does; pressed, the progress shown while it runs, then what it said and the
 // card read again as sealed; sealed, the way back in clear, its progress,
-// and nothing more offered while Sioul closes.
+// and nothing more offered while Sioul closes; a store whose key is gone,
+// said, and starting again offered instead of the sealing.
 // Run by tools/qml-test.sh.
 
 import QtQuick
@@ -30,6 +31,8 @@ Item {
         property string busy: ""
         property string said: ""
         property bool closing: false
+        property bool lost: false
+        property int startedAgain: 0
         property int seals: 0
         property int unseals: 0
 
@@ -43,11 +46,16 @@ Item {
             return JSON.stringify({ sealed: mock.sealed, ways: [], stale: [], passphrase: "", sharing: false, versions: 2 })
         }
         function storeHere() {
-            return JSON.stringify({ line: mock.busy === "" ? "" : mock.busy + " 3 of 8", offer: !mock.sealed && mock.busy === "", unseal: mock.sealed && mock.busy === "" && !mock.closing, busy: mock.busy, said: mock.said, closing: mock.closing })
+            return JSON.stringify({ line: mock.busy === "" ? "" : mock.busy + " 3 of 8", offer: !mock.sealed && !mock.lost && mock.busy === "", lost: mock.lost && mock.busy === "" && !mock.closing, unseal: mock.sealed && mock.busy === "" && !mock.closing, busy: mock.busy, said: mock.said, closing: mock.closing })
         }
         function sealStoreHere() {
             mock.seals++
             mock.busy = "sealing"
+            return true
+        }
+        function startAgainHere() {
+            mock.startedAgain++
+            mock.busy = "starting"
             return true
         }
         function unsealStoreHere() {
@@ -104,6 +112,8 @@ Item {
             mock.busy = ""
             mock.said = ""
             mock.closing = false
+            mock.lost = false
+            mock.startedAgain = 0
             mock.seals = 0
             mock.unseals = 0
         }
@@ -127,6 +137,23 @@ Item {
             compare(find(card, "storeHereSaid").text, "store-phone-sealed")
             verify(!find(card, "storeHereProgress").visible)
             tryVerify(() => find(card, "storeHereUnseal").visible, 3000, "the way back in clear offered: " + JSON.stringify(card.here))
+        }
+
+        function test_a_store_whose_key_is_gone_says_so_and_starts_again() {
+            mock.lost = true
+            const card = createTemporaryObject(cardMaker, root)
+            verify(find(card, "storeHereLost").visible, "said plainly")
+            compare(find(card, "storeHereLost").text, "store-phone-lost")
+            verify(!find(card, "storeHereSeal").visible, "never the sealing offered over a store that is there")
+            verify(!find(card, "storeHereUnseal").visible)
+            mouseClick(find(card, "storeHereStartAgain"))
+            compare(mock.startedAgain, 1)
+            verify(!find(card, "storeHereStartAgain").visible, "nothing offered while it runs")
+            mock.busy = ""
+            mock.closing = true
+            mock.said = "store-phone-started-again"
+            tryCompare(find(card, "storeHereSaid"), "text", "store-phone-started-again", 3000)
+            verify(!find(card, "storeHereStartAgain").visible && !find(card, "storeHereSeal").visible, "nothing more while Sioul closes")
         }
 
         function test_back_in_clear_then_nothing_while_sioul_closes() {
