@@ -282,6 +282,7 @@ fn step() -> Said {
             Some(sioul_sync::plain::Held::Server(why)) => lines.push(say("plain-held-server", &[("why", why.clone())])),
             Some(sioul_sync::plain::Held::NoPlace) => lines.push(say("plain-held-no-place", &[("place", pair.place.clone())])),
             Some(sioul_sync::plain::Held::NoRight) => lines.push(say("plain-held-no-right", &[("place", pair.place.clone())])),
+            Some(sioul_sync::plain::Held::NoRoom) => lines.push(say("plain-held-no-room", &[("place", pair.place.clone())])),
         }
         for copy in &outcome.conflicts {
             lines.push(say("plain-conflict", &[("path", copy.clone())]));

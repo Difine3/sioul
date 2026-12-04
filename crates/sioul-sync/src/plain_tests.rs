@@ -395,6 +395,10 @@ fn a_place_is_made_only_under_a_typed_name() {
     pair.typed = true;
     let outcome = step(&bench.dir.join("a").join("state"), &pair, &bench.login, "Phone", NOW + 60_000);
     assert_eq!(outcome.held, Some(Held::NoRight), "{outcome:?}");
+    // No room there (507): said as such, asked again at the next step.
+    files.refuse("MKCOL", 507);
+    let outcome = step(&bench.dir.join("a").join("state"), &pair, &bench.login, "Phone", NOW + 120_000);
+    assert_eq!(outcome.held, Some(Held::NoRoom), "{outcome:?}");
 }
 
 /// A blank profile beside a server that holds notes: every one comes, byte

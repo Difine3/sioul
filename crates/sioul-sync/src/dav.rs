@@ -1685,8 +1685,12 @@ pub(crate) fn google_changes(api: &crate::calendars::GoogleApi, account: &str) -
 /// Creates on the server the collections made here: a calendar or task list
 /// with MKCALENDAR (RFC 4791 §5.3.1), an address book with an extended MKCOL
 /// (RFC 5689), at `<home><id>/`, with its name, colour and, for a calendar,
-/// what it holds. Already there (405) counts as made. One refused, the others
-/// are still made; the first refusal is returned.
+/// what it holds. Already there (405, and one there now) counts as made. One
+/// refused, the others are still made; the first refusal is returned. A
+/// server that lets this account make none (403, or 405 with nothing there)
+/// or has no room (507) is a normal case, said as such (`said::NO_RIGHT_TO_MAKE`,
+/// `said::NO_ROOM_TO_MAKE`; the hard rule of 3 December 2026), never as a
+/// failed command.
 fn create_pending(client: &Client, account: &str, kind: Kind, home: &str) -> Result<(), SyncError> {
     let mut refused = None;
     for collection in vdir::collections(kind).into_iter().filter(|c| c.account == account) {
@@ -1713,25 +1717,41 @@ fn create_pending(client: &Client, account: &str, kind: Kind, home: &str) -> Res
             ),
         };
         let answer = client.send(method, &url, &[("Content-Type", "application/xml; charset=utf-8")], Some(&body))?;
-        // An address book answered 405 is made only when an address book is there now (review F6):
-        // 405 is also the answer of a server that makes none. Else refused, kept here, said.
-        let made = match (kind, answer.status) {
-            (_, 200..=299) => true,
-            (Kind::Calendars, 405) => true,
+        // A collection answered 405 is made only when one of its kind is there now (review F6, for
+        // calendars too since 4 December 2026): 405 is also the answer of a server that makes none.
+        let made = match answer.status {
+            200..=299 => true,
             // Its check failing for a passing reason: asked again at the next sync, never refused for good (review V9).
-            (Kind::Contacts, 405) => match client.propfind_answer(&url, "0", "<d:resourcetype/>") {
-                Ok((207, found)) => found.iter().any(|r| r.is(CARDDAV, "addressbook")),
+            405 => match client.propfind_answer(&url, "0", "<d:resourcetype/>") {
+                Ok((207, found)) => found.iter().any(|r| match kind {
+                    Kind::Calendars => r.is(CALDAV, "calendar"),
+                    Kind::Contacts => r.is(CARDDAV, "addressbook"),
+                }),
                 // Nothing there: not made. A passing failure (5xx, 429, the network): asked again.
                 Ok((404 | 403 | 405 | 410, _)) => false,
                 _ => continue,
             },
             _ => false,
         };
-        // Refused for good (4xx but 429): never asked again; a passing error (5xx, 429): asked at the next sync.
+        // No right to make it (403, or 405 with nothing there), or no room (507): said as such,
+        // in your words, its name given (the hard rule of 3 December 2026), never as a failure.
+        let said = match answer.status {
+            _ if made => None,
+            403 | 405 => Some(SyncError::Said(crate::said::NO_RIGHT_TO_MAKE, collection.name.clone())),
+            507 => Some(SyncError::Said(crate::said::NO_ROOM_TO_MAKE, collection.name.clone())),
+            _ => None,
+        };
+        // An address book refused for good (4xx but 429): never asked again, its line says so
+        // (`book-refused`); a calendar or a list without the right is asked again at each sync,
+        // and said each time; a passing error (5xx, 429): asked at the next sync.
         if kind == Kind::Contacts && !made && (400..500).contains(&answer.status) && answer.status != 429 {
             state.refused = true;
             go_on(&mut refused, state.save(&path).map_err(SyncError::Disk))?;
-            refused.get_or_insert(SyncError::Server(format!("{method} {url}: {}", answer.status)));
+            refused.get_or_insert(said.unwrap_or_else(|| SyncError::Server(format!("{method} {url}: {}", answer.status))));
+            continue;
+        }
+        if let Some(said) = said {
+            refused.get_or_insert(said);
             continue;
         }
         match answer.status {

@@ -3528,6 +3528,7 @@ pub(crate) fn server_problem(code: &str) -> String {
     match kind {
         "no-place" => tr().text("share-server-no-place", None),
         "no-right" => say("share-server-no-right", &[("host", about())]),
+        "no-room" => say("share-server-no-room", &[("host", about())]),
         "no-files" => say("share-server-no-files", &[("host", about())]),
         "no-password" => tr().text("share-server-no-password", None),
         "login" => say("share-server-refused", &[("host", about())]),
@@ -4568,9 +4569,13 @@ mod tests {
             assert!(!line.is_empty() && !line.contains("share-"), "{said}: {line}");
         }
         assert!(mirror_line(&State { confirmed: 0, said: "seal-differs:cloud.example.org".into(), ..kept }).contains("cloud.example.org"));
-        for code in ["no-place", "no-files:cloud.example.org", "no-password:cloud", "login:cloud.example.org", "tls:cloud.example.org", "network:cloud.example.org", "server:cloud.example.org", "sealed-meanwhile"] {
+        for code in ["no-place", "no-right:cloud.example.org", "no-room:cloud.example.org", "no-files:cloud.example.org", "no-password:cloud", "login:cloud.example.org", "tls:cloud.example.org", "network:cloud.example.org", "server:cloud.example.org", "sealed-meanwhile"] {
             let words = server_problem(code);
             assert!(!words.is_empty() && !words.contains("share-"), "{code}: {words}");
+        }
+        // No right and no room are said as such, never as an error (the hard rule of 3 December 2026).
+        for code in ["no-right:cloud.example.org", "no-room:cloud.example.org"] {
+            assert_ne!(server_problem(code), server_problem("server:cloud.example.org"), "{code}");
         }
     }
 

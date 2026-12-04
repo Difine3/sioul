@@ -397,6 +397,9 @@ pub enum Held {
     /// The server refused to make the folder typed: the account may not make
     /// folders there.
     NoRight,
+    /// The server has no room left to make the folder typed (507): asked
+    /// again at the next step.
+    NoRoom,
 }
 
 /// A file here: its size and time, and its own name (its key is in NFC).
@@ -604,6 +607,10 @@ pub(crate) fn step_with(state: &Path, pair: &Pair, login: &Login, device: &str, 
             Ok(()) => Tree { files: BTreeMap::new(), folders: BTreeMap::new(), listed: 0 },
             Err(SyncError::Server(e)) if e == "MKCOL: 403" => {
                 outcome.held = Some(Held::NoRight);
+                return outcome;
+            }
+            Err(SyncError::Server(e)) if e == "MKCOL: 507" => {
+                outcome.held = Some(Held::NoRoom);
                 return outcome;
             }
             Err(e) => {

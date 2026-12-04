@@ -427,3 +427,35 @@ fn whose_a_book_is_and_a_server_that_says_nothing() {
     assert!(sioul_core::addressbooks::groups_count(&quiet, &config).count, "as today");
     assert_eq!(sioul_core::addressbooks::line(&quiet, &config, &tr()).groups_note, tr().text("book-writers-unsaid", None));
 }
+
+/// The hard rule of 3 December 2026: a calendar named by the person that its
+/// server lets this account make none of (403, or 405 with nothing there
+/// after it) is said as a matter of rights, its name given; one its server
+/// has no room for (507), as room. Never taken for made where nothing is,
+/// and asked again at the next sync.
+#[test]
+fn a_calendar_its_server_lets_none_make_is_said_as_a_right_or_room() {
+    use std::sync::atomic::{AtomicU16, Ordering};
+    let (dav, home_url) = Dav::start(&["personal"]);
+    home();
+    sioul_core::config::stand_ins_only();
+    let id = "make-rights";
+    Homes { calendars: Some(home_url.clone()), contacts: None }.save(id).unwrap();
+    let account: Account = toml::from_str(&format!("id = \"{id}\"\nkind = \"dav\"\naddress = \"jane@example.org\"\nhost = \"127.0.0.1\"\n")).unwrap();
+    sync_with(&client(), &account).unwrap();
+    let status = std::sync::Arc::new(AtomicU16::new(403));
+    let answer = status.clone();
+    dav.fault(move |r: &super::stand_in::Request| (r.method == "MKCALENDAR").then(|| Fault::Status(answer.load(Ordering::SeqCst))));
+    let made = vdir::create(Kind::Calendars, id, "Team rota", None, &["VEVENT"]).unwrap();
+    for (answered, code) in [(403, crate::said::NO_RIGHT_TO_MAKE), (405, crate::said::NO_RIGHT_TO_MAKE), (507, crate::said::NO_ROOM_TO_MAKE)] {
+        status.store(answered, Ordering::SeqCst);
+        let asked = dav.seen().iter().filter(|s| s.starts_with("MKCALENDAR")).count();
+        let report = sync_with(&client(), &account).unwrap();
+        assert!(dav.seen().iter().filter(|s| s.starts_with("MKCALENDAR")).count() > asked, "{answered}: asked again");
+        assert!(report.problems.iter().any(|p| matches!(p, SyncError::Said(c, name) if *c == code && name == "Team rota")), "{answered}: {:?}", report.problems);
+        let state = State::load(&made.state_path());
+        assert!(state.pending && state.url.is_empty() && !state.refused, "{answered}: never taken for made: {state:?}");
+        let words = report.problems.iter().map(|p| p.sentence(&tr(), id)).collect::<Vec<_>>().join("\n");
+        assert!(words.contains("Team rota") && !words.contains("MKCALENDAR"), "{answered}: {words}");
+    }
+}

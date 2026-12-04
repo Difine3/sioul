@@ -2684,7 +2684,7 @@ pub(crate) fn open_with(login: &Login, place: &str, limits: Limits) -> Result<Op
 
 /// A new sharing there: each missing folder of its place, the one the person
 /// typed (never a name Sioul chose, 3 December 2026), made (`MKCOL`; 403 is
-/// "no-right", said calmly),
+/// "no-right", 507 "no-room", said calmly),
 /// then `folder`'s seal sent only if none is there yet (`If-None-Match: *`):
 /// two devices starting at once never seal it twice ("sealed-meanwhile").
 pub fn create(login: &Login, opened: &Opened, folder: &Path) -> Result<(), String> {
@@ -2700,8 +2700,9 @@ pub(crate) fn create_with(login: &Login, opened: &Opened, folder: &Path, limits:
         at = format!("{at}{}/", encode_path(name));
         match server.mkcol(&at).map_err(failed)? {
             201 | 405 => {}
-            // The account may not make folders there: said as such, never as a failure.
+            // The account may not make folders there, or the server has no room: said as such, never as a failure.
             403 => return Err(format!("no-right:{host}")),
+            507 => return Err(format!("no-room:{host}")),
             _ => return Err(format!("server:{host}")),
         }
     }

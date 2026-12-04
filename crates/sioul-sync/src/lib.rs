@@ -290,6 +290,12 @@ pub mod said {
     pub const REFUSED: &str = "sync-said-refused";
     /// No folder of that name on this account (the name follows).
     pub const NO_FOLDER: &str = "sync-said-no-folder";
+    /// A calendar, a task list or an address book named by the person that
+    /// its server does not let this account make (403, or 405 with nothing
+    /// there): a normal case (its name follows).
+    pub const NO_RIGHT_TO_MAKE: &str = "sync-said-no-right-to-make";
+    /// The same, its server out of room (507; its name follows).
+    pub const NO_ROOM_TO_MAKE: &str = "sync-said-no-room-to-make";
     /// A folder Sioul keeps no copy of (the name follows).
     pub const NOT_KEPT: &str = "sync-said-not-kept";
     /// The inbox, Sent, Drafts, the trash, the junk or the archive: never deleted (the name follows).
