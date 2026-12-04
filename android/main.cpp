@@ -523,7 +523,19 @@ extern "C" void sioul_android_broadcast(const char *package, const char *receive
     const jobject intent = env->NewObject(intents, make, javaText(env, action));
     if (threw(env) || !intent)
         return;
-    env->CallObjectMethod(intent, name, javaText(env, package), javaText(env, receiver));
+    // Sioul's own receivers by the app's own package, whatever Rust names: a build
+    // under another application id (a trial package beside the installed Sioul)
+    // never reaches the other one's.
+    jstring target = javaText(env, package);
+    if (strcmp(package, "com.aurelienpierre.sioul") == 0) {
+        const jmethodID own = env->GetMethodID(env->GetObjectClass(context), "getPackageName", "()Ljava/lang/String;");
+        const auto ownName = own ? static_cast<jstring>(env->CallObjectMethod(context, own)) : nullptr;
+        if (threw(env))
+            return;
+        if (ownName)
+            target = ownName;
+    }
+    env->CallObjectMethod(intent, name, target, javaText(env, receiver));
     if (threw(env))
         return;
     env->CallVoidMethod(context, send, intent);

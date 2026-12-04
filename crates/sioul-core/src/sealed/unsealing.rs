@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright © 2026 Aurélien Pierre
+
+//! Back in clear where it lies (docs/store.md, "Back in clear"): what a
+//! profile's store holds written out as the plain files of today's layout,
+//! in the profile's own folders, and the store taken away. The way a phone
+//! goes back from its sealing, as a computer goes with `sioul store unseal`.
+//!
+//! Never half: every file is first written in clear beside, under each
+//! folder's `sealed-unsealing/` (a name that stays in clear by rule and that
+//! the move passes over), then a mark says the copy is whole
+//! (`<config>/sealed-unsealing.ready`). Only then does the store go: its
+//! `store.toml` and its `sealed/` folders set aside (`sealed-unsealed…`), the
+//! staged files renamed into their places, what was set aside removed.
+//!
+//! - **Stopped before the mark** (killed, the battery out, a file that does
+//!   not open): rolled back. The store is untouched and still the profile's;
+//!   the staged copy is removed at the next start (`finish_unsealing`), or
+//!   at once on an error.
+//! - **Stopped after the mark**: finished at the next start of any of
+//!   Sioul's programs, before a file is read (`finish_unsealing`): each step
+//!   looks at what is there, so that it is done once whatever was done before.
+//!
+//! The profile's lock is held exclusive throughout, so that no other writer
+//! of Sioul writes meanwhile. A process that opened the store before keeps it
+//! for its life (`files::open_profile`): the caller ends Sioul's other
+//! processes before and after, and its own.
+
+use super::disk::{self, Step, crash};
+use super::{Error, Folders, Kind, LogicalPath, ProfileLock, Root, Store};
+use std::path::{Path, PathBuf};
+
+/// Each folder's staged copy in clear.
+const STAGE: &str = "sealed-unsealing";
+/// The mark that the staged copy is whole, in the configuration's folder.
+const READY: &str = "sealed-unsealing.ready";
+/// What the store kept, set aside until the staged files are in place.
+const ASIDE: &str = "sealed-unsealed";
+
+fn io(e: std::io::Error) -> Error {
+    Error::Io(e.to_string())
+}
+
+/// What `finish_unsealing` found at a start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Unsealing {
+    /// Nothing begun: nothing done.
+    None,
+    /// A copy stopped before it was whole: removed, the store still the profile's.
+    RolledBack,
+    /// A copy whole, the store taken away: finished, the profile in clear.
+    Finished,
+}
+
+fn ready(folders: &Folders) -> PathBuf {
+    folders.config.join(READY)
+}
+
+fn stage(folders: &Folders, root: Root) -> PathBuf {
+    folders.of(root).join(STAGE)
+}
+
+impl Store {
+    /// Every file of this profile's store written in clear where it lies, and
+    /// the store taken away (this module's documentation). `progress` is told
+    /// (done, of) as each file is copied. A file that does not open stops it
+    /// all: nothing changed, the store still the profile's, and the paths that
+    /// did not open given in the error. How many files are in clear.
+    pub fn unseal_in_place(&self, progress: &dyn Fn(usize, usize)) -> Result<usize, Error> {
+        let folders = self.profile().clone();
+        let _lock = ProfileLock::exclusive(&folders)?;
+        // A copy an earlier try left: begun again from nothing.
+        roll_back(&folders)?;
+        let mut all: Vec<(LogicalPath, Kind)> = Vec::new();
+        for root in Root::ALL {
+            let top = LogicalPath::new(root.name())?;
+            let mut folders_here = self.folders(&top)?;
+            if !folders_here.contains(&top) {
+                folders_here.push(top.clone());
+            }
+            for folder in folders_here {
+                all.extend(self.list(&folder)?.into_iter().map(|entry| (entry.path, entry.kind)));
+            }
+        }
+        let mut damaged = Vec::new();
+        let staged = (|| -> Result<(), Error> {
+            for (done, (path, kind)) in all.iter().enumerate() {
+                let bytes = match kind {
+                    Kind::File => self.read(path).map(|o| o.map(|o| o.bytes)),
+                    Kind::Lines => self.read_lines(path).map(|l| l.map(|l| l.lines.into_iter().map(|(_, line)| line + "\n").collect::<String>().into_bytes())),
+                };
+                match bytes {
+                    Ok(Some(bytes)) => {
+                        let target = staged_place(&folders, path).ok_or_else(|| Error::Io(format!("{path}: no folder for it")))?;
+                        disk::place(&target, |out| out.write_all(&bytes)).map_err(io)?;
+                    }
+                    Ok(None) => {}
+                    Err(_) => damaged.push(path.to_string()),
+                }
+                crash(Step::Staged).map_err(io)?;
+                progress(done + 1, all.len());
+            }
+            if !damaged.is_empty() {
+                return Err(Error::Io(format!("these files do not open, so nothing was put back in clear: {}", damaged.join(", "))));
+            }
+            for root in Root::ALL {
+                let stage = stage(&folders, root);
+                if stage.is_dir() {
+                    disk::sync_dir(&stage).map_err(io)?;
+                }
+            }
+            crash(Step::BeforeReady).map_err(io)?;
+            disk::place(&ready(&folders), |out| out.write_all(b"every file of the store is in clear beside\n")).map_err(io)?;
+            Ok(())
+        })();
+        if let Err(e) = staged {
+            if !matches!(&e, Error::Io(text) if disk::is_crash(&std::io::Error::other(text.clone()))) {
+                let _ = roll_back(&folders);
+            }
+            return Err(e);
+        }
+        crash(Step::AfterReady).map_err(io)?;
+        finish(&folders)?;
+        Ok(all.len() - damaged.len())
+    }
+}
+
+/// Where a logical path's file is staged: `<its folder>/sealed-unsealing/<the rest>`.
+fn staged_place(folders: &Folders, path: &LogicalPath) -> Option<PathBuf> {
+    let root = Root::ALL.into_iter().find(|root| root.name() == path.root_name())?;
+    let rest = path.as_str().strip_prefix(path.root_name())?.trim_start_matches('/');
+    Some(rest.split('/').fold(stage(folders, root), |place, part| place.join(part)))
+}
+
+/// A staged copy that is not whole removed: the store stays the profile's.
+fn roll_back(folders: &Folders) -> Result<(), Error> {
+    for root in Root::ALL {
+        let stage = stage(folders, root);
+        if stage.exists() {
+            std::fs::remove_dir_all(&stage).map_err(io)?;
+        }
+    }
+    Ok(())
+}
+
+/// The store taken away and the staged files put in their places, each step
+/// done once whatever was done before (a start after a stop goes on here).
+fn finish(folders: &Folders) -> Result<(), Error> {
+    // The store's own files set aside: from here the profile reads as one in clear.
+    let store_file = folders.store_file();
+    let store_aside = folders.config.join(format!("{ASIDE}-store.toml"));
+    if store_file.exists() {
+        std::fs::rename(&store_file, &store_aside).map_err(io)?;
+    }
+    for root in Root::ALL {
+        let sealed = folders.sealed(root);
+        if sealed.exists() {
+            let aside = folders.of(root).join(ASIDE);
+            if aside.exists() {
+                std::fs::remove_dir_all(&aside).map_err(io)?;
+            }
+            std::fs::rename(&sealed, &aside).map_err(io)?;
+        }
+        disk::sync_dir(folders.of(root)).map_err(io)?;
+    }
+    crash(Step::AfterAside).map_err(io)?;
+    for root in Root::ALL {
+        let stage = stage(folders, root);
+        if stage.is_dir() {
+            place_all(&stage, folders.of(root))?;
+            std::fs::remove_dir_all(&stage).map_err(io)?;
+        }
+    }
+    for root in Root::ALL {
+        let aside = folders.of(root).join(ASIDE);
+        if aside.exists() {
+            std::fs::remove_dir_all(&aside).map_err(io)?;
+        }
+    }
+    let _ = std::fs::remove_file(&store_aside);
+    let _ = std::fs::remove_file(ready(folders));
+    disk::sync_dir(&folders.config).map_err(io)?;
+    Ok(())
+}
+
+/// Every file under `from` renamed to the same place under `to` (the same disk).
+fn place_all(from: &Path, to: &Path) -> Result<(), Error> {
+    for entry in std::fs::read_dir(from).map_err(io)? {
+        let entry = entry.map_err(io)?;
+        let target = to.join(entry.file_name());
+        if entry.file_type().map_err(io)?.is_dir() {
+            disk::private_dir(&target).map_err(io)?;
+            place_all(&entry.path(), &target)?;
+        } else {
+            std::fs::rename(entry.path(), &target).map_err(io)?;
+            crash(Step::Placed).map_err(io)?;
+        }
+    }
+    disk::sync_dir(to).map_err(io)
+}
+
+/// At a start, before any file is read: a putting back in clear that was
+/// stopped, finished when its copy was whole, else rolled back. Under the
+/// profile's lock, so that a process that starts while the window does it
+/// waits for it, then finds nothing to do.
+pub fn finish_unsealing(folders: &Folders) -> Result<Unsealing, Error> {
+    let begun = ready(folders).exists() || Root::ALL.iter().any(|root| stage(folders, *root).exists() || folders.of(*root).join(ASIDE).exists());
+    if !begun {
+        return Ok(Unsealing::None);
+    }
+    if !folders.config.is_dir() {
+        return Ok(Unsealing::None);
+    }
+    let _lock = ProfileLock::exclusive(folders)?;
+    if ready(folders).exists() {
+        finish(folders)?;
+        return Ok(Unsealing::Finished);
+    }
+    roll_back(folders)?;
+    // Set aside, the mark gone: a finish stopped after its last placing.
+    for root in Root::ALL {
+        let aside = folders.of(root).join(ASIDE);
+        if aside.exists() && !folders.sealed(root).exists() && !folders.store_file().exists() {
+            std::fs::remove_dir_all(&aside).map_err(io)?;
+        }
+    }
+    Ok(Unsealing::RolledBack)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::disk::CRASH;
+    use super::super::{How, Options, RootKey};
+    use super::*;
+
+    const FILES: &[(&str, &str)] = &[
+        ("config/config.toml", "[device]\nname = \"a phone\"\n"),
+        ("data/mail/acc/INBOX/cur/1.eml", "Subject: a message\n\nhello\n"),
+        ("state/quiet.toml", "paused = true\n"),
+        ("data/notes/a note.md", "# A note\n"),
+    ];
+
+    fn made(name: &str) -> (PathBuf, Folders) {
+        let base = std::env::temp_dir().join(format!("sioul-unsealing-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let folders = Folders::under(&base);
+        let store = Store::create(&folders, &RootKey::test(), Options::default()).unwrap();
+        for (path, text) in FILES {
+            store.write(&LogicalPath::new(path).unwrap(), text.as_bytes(), How::default()).unwrap();
+        }
+        let log = LogicalPath::new("state/calls/log.jsonl").unwrap();
+        store.append_line(&log, "{\"at\":1}", How::default()).unwrap();
+        store.append_line(&log, "{\"at\":2}", How::default()).unwrap();
+        (base, folders)
+    }
+
+    fn plain(folders: &Folders, path: &str) -> Option<String> {
+        let root = Root::ALL.into_iter().find(|r| path.starts_with(r.name()))?;
+        std::fs::read_to_string(folders.of(root).join(path.strip_prefix(root.name())?.trim_start_matches('/'))).ok()
+    }
+
+    fn in_clear(folders: &Folders) {
+        for (path, text) in FILES {
+            assert_eq!(plain(folders, path).as_deref(), Some(*text), "{path}");
+        }
+        assert_eq!(plain(folders, "state/calls/log.jsonl").as_deref(), Some("{\"at\":1}\n{\"at\":2}\n"));
+        assert!(!folders.store_file().exists() && Store::ids(folders).unwrap().is_empty(), "no store left");
+        for root in Root::ALL {
+            assert!(!folders.sealed(root).exists() && !stage(folders, root).exists() && !folders.of(root).join(ASIDE).exists(), "{root:?}: nothing of the store left");
+        }
+        assert!(!ready(folders).exists());
+    }
+
+    fn still_sealed(folders: &Folders) {
+        let store = Store::open(folders, &RootKey::test(), Options::default()).unwrap();
+        for (path, text) in FILES {
+            assert_eq!(store.read(&LogicalPath::new(path).unwrap()).unwrap().map(|o| o.bytes).as_deref(), Some(text.as_bytes()), "{path}");
+            assert!(plain(folders, path).is_none(), "{path}: nothing in clear");
+        }
+        for root in Root::ALL {
+            assert!(!stage(folders, root).exists(), "{root:?}: the copy removed");
+        }
+    }
+
+    #[test]
+    fn a_profile_goes_back_in_clear_where_it_lies() {
+        let (base, folders) = made("whole");
+        let store = Store::open(&folders, &RootKey::test(), Options::default()).unwrap();
+        let told = std::sync::Mutex::new(Vec::new());
+        let count = store.unseal_in_place(&|done, of| told.lock().unwrap().push((done, of))).unwrap();
+        assert_eq!(count, FILES.len() + 1);
+        assert_eq!(told.lock().unwrap().last().copied(), Some((count, count)), "the progress told to the end");
+        in_clear(&folders);
+        assert_eq!(finish_unsealing(&folders).unwrap(), Unsealing::None, "nothing left to do");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn a_putting_back_in_clear_killed_half_way_rolls_back_or_finishes() {
+        // Before the mark: rolled back, still sealed. After it: finished at the next start.
+        let cases: &[(Step, u32, Unsealing)] = &[
+            (Step::Staged, 0, Unsealing::RolledBack),
+            (Step::Staged, 2, Unsealing::RolledBack),
+            (Step::BeforeReady, 0, Unsealing::RolledBack),
+            (Step::AfterReady, 0, Unsealing::Finished),
+            (Step::AfterAside, 0, Unsealing::Finished),
+            (Step::Placed, 0, Unsealing::Finished),
+            (Step::Placed, 3, Unsealing::Finished),
+        ];
+        for (i, (step, n, then)) in cases.iter().enumerate() {
+            let (base, folders) = made(&format!("killed-{i}"));
+            let store = Store::open(&folders, &RootKey::test(), Options::default()).unwrap();
+            CRASH.with(|c| c.set(Some((*step, *n))));
+            assert!(store.unseal_in_place(&|_, _| {}).is_err(), "{step:?} {n}: stopped");
+            CRASH.with(|c| c.set(None));
+            drop(store);
+            assert_eq!(finish_unsealing(&folders).unwrap(), *then, "{step:?} {n}");
+            match then {
+                Unsealing::RolledBack => still_sealed(&folders),
+                _ => in_clear(&folders),
+            }
+            assert_eq!(finish_unsealing(&folders).unwrap(), Unsealing::None, "{step:?} {n}: done once");
+            let _ = std::fs::remove_dir_all(base);
+        }
+    }
+
+    #[test]
+    fn a_file_that_does_not_open_stops_it_all_and_changes_nothing() {
+        let (base, folders) = made("damaged");
+        let store = Store::open(&folders, &RootKey::test(), Options::default()).unwrap();
+        // Every blob of the state folder made unreadable: its file does not open.
+        let state = folders.sealed(Root::State);
+        let mut stack = vec![state];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+                let path = entry.path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.file_name().is_some_and(|n| n.len() > 20) && std::fs::metadata(&path).is_ok_and(|m| m.len() > 64) {
+                    let mut bytes = std::fs::read(&path).unwrap();
+                    let at = bytes.len() / 2;
+                    bytes[at] ^= 0xff;
+                    std::fs::write(&path, bytes).unwrap();
+                }
+            }
+        }
+        let e = store.unseal_in_place(&|_, _| {}).unwrap_err();
+        assert!(e.to_string().contains("do not open"), "{e}");
+        assert!(folders.store_file().exists(), "the store kept");
+        for root in Root::ALL {
+            assert!(!stage(&folders, root).exists(), "{root:?}: the copy removed");
+        }
+        assert!(plain(&folders, "config/config.toml").is_none(), "nothing in clear");
+        let _ = std::fs::remove_dir_all(base);
+    }
+}

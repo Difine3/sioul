@@ -4,8 +4,10 @@
 // "What Sioul keeps here" (docs/store.md, "Ways back"), in Settings ▸ Your
 // folder and sharing: whether what Sioul keeps on this device is sealed, how
 // many earlier versions of each file it keeps (n), and the ways back to it
-// (WaysBack.qml), each an option. On a profile in clear (a phone, no
-// keyring), it says so and offers nothing.
+// (WaysBack.qml), each an option. On a profile in clear without a keyring,
+// it says so and offers nothing. On a phone, the sealing is the person's
+// choice, offered here with what it does, and so is the way back in clear
+// (phonestore.rs): each runs away from the window, its progress shown.
 
 pragma ComponentBehavior: Bound
 
@@ -18,7 +20,28 @@ ColumnLayout {
 
     required property var sioul
     required property var theme
-    readonly property var kept: typeof card.sioul.storeWays === "function" ? JSON.parse(card.sioul.storeWays() || "{}") : ({})
+    // Read again when a sealing or a way back in clear ends.
+    property int readings: 0
+    readonly property var kept: card.readings >= 0 && typeof card.sioul.storeWays === "function" ? JSON.parse(card.sioul.storeWays() || "{}") : ({})
+    // A phone's sealing and its way back (phonestore.rs): {line, offer, unseal, busy, said, closing}.
+    property var here: ({})
+    readonly property bool working: (card.here.busy || "") !== "" || card.here.closing === true
+
+    function look() {
+        const was = card.working;
+        card.here = typeof card.sioul.storeHere === "function" ? JSON.parse(card.sioul.storeHere() || "{}") : ({});
+        if (was && !card.working)
+            card.readings++;
+    }
+
+    Component.onCompleted: card.look()
+
+    Timer {
+        interval: 500
+        repeat: true
+        running: card.working
+        onTriggered: card.look()
+    }
 
     spacing: 8
 
@@ -33,6 +56,44 @@ ColumnLayout {
         objectName: "storeCardState"
         Layout.fillWidth: true
         text: card.sioul.text(card.kept.sealed ? "store-card-sealed" : "store-card-plain")
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: card.theme.text
+    }
+    // A phone: the offer, its progress, what it said, the way back in clear.
+    Label {
+        objectName: "storeHereOffer"
+        visible: card.here.offer === true
+        Layout.fillWidth: true
+        text: card.sioul.text("store-phone-offer")
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        font.pixelSize: 13
+        color: card.theme.muted
+    }
+    Button {
+        objectName: "storeHereSeal"
+        visible: card.here.offer === true
+        text: card.sioul.text("store-phone-seal")
+        onClicked: {
+            card.sioul.sealStoreHere();
+            card.look();
+        }
+    }
+    Label {
+        objectName: "storeHereProgress"
+        visible: (card.here.line || "") !== ""
+        Layout.fillWidth: true
+        text: card.here.line || ""
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: card.theme.text
+    }
+    Label {
+        objectName: "storeHereSaid"
+        visible: (card.here.said || "") !== "" && (card.here.busy || "") === ""
+        Layout.fillWidth: true
+        text: card.here.said || ""
         textFormat: Text.PlainText
         wrapMode: Text.WordWrap
         color: card.theme.text
@@ -83,6 +144,25 @@ ColumnLayout {
         sourceComponent: WaysBack {
             sioul: card.sioul
             theme: card.theme
+        }
+    }
+    Label {
+        visible: card.here.unseal === true
+        Layout.fillWidth: true
+        Layout.topMargin: 6
+        text: card.sioul.text("store-phone-unseal-help")
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        font.pixelSize: 13
+        color: card.theme.muted
+    }
+    Button {
+        objectName: "storeHereUnseal"
+        visible: card.here.unseal === true
+        text: card.sioul.text("store-phone-unseal")
+        onClicked: {
+            card.sioul.unsealStoreHere();
+            card.look();
         }
     }
 }

@@ -12042,6 +12042,16 @@ store-versions-help = How many earlier versions of each file Sioul keeps, to men
 store-card-title = What Sioul keeps here
 store-card-sealed = Sealed on this device: your session opens it.
 store-card-plain = In clear on this device: not sealed.
+store-phone-offer = On this phone, what Sioul keeps lies in clear in the app's own storage, which Android encrypts while the phone is off. Sealed, each file is sealed under a key that Android's keystore keeps for Sioul alone, as on a computer: a copy of the app's storage reads as nothing without it. The doses' alarms, the wake-up list and the call screening's table stay outside, under Android's encryption alone, so that they work before you unlock the phone after a restart. It takes a few minutes, Sioul stays open meanwhile, and you can go back.
+store-phone-seal = Seal what Sioul keeps on this phone
+store-phone-sealing = Sealing: { $done } of { $of } files.
+store-phone-sealed = What Sioul keeps on this phone is sealed.
+store-phone-not-sealed = What Sioul keeps on this phone stays in clear ({ $why }). Nothing is lost.
+store-phone-unseal = Put it back in clear
+store-phone-unseal-help = Every file goes back in clear where it lies, in the app's own storage, and the key is no longer needed. The doses' alarms and the call screening are not touched. Sioul closes at the end: open it again.
+store-phone-unsealing = Back in clear: { $done } of { $of } files.
+store-phone-unsealed = What Sioul keeps on this phone is in clear again. Sioul closes now: open it again.
+store-phone-not-unsealed = What Sioul keeps on this phone stays sealed ({ $why }). Nothing is lost.
 store-left-plain = { $count ->
     [one] A file could not be sealed and stays in clear where it is, read as before: the next start tries again.
    *[other] { $count } files could not be sealed and stay in clear where they are, read as before: the next start tries again.

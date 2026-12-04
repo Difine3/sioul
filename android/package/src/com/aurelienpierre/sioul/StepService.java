@@ -165,6 +165,22 @@ public final class StepService extends Service
     /** Tells Rust it runs in the service's process: it never touches Android's modes from here. */
     static native void nativeService();
 
+    // ---------------------------------------------------------------- Sioul's processes ended
+
+    /** Sioul's own processes but this one ended, and this one last when `self` (back in clear: phonestore.rs). */
+    static void endProcesses(Context context, boolean self)
+    {
+        int here = android.os.Process.myPid();
+        android.app.ActivityManager manager = context.getSystemService(android.app.ActivityManager.class);
+        java.util.List<android.app.ActivityManager.RunningAppProcessInfo> running = manager == null ? null : manager.getRunningAppProcesses();
+        if (running != null)
+            for (android.app.ActivityManager.RunningAppProcessInfo process : running)
+                if (process.pid != here && process.uid == android.os.Process.myUid())
+                    android.os.Process.killProcess(process.pid);
+        if (self)
+            android.os.Process.killProcess(here);
+    }
+
     // ---------------------------------------------------------------- Rust's questions
 
     /** Rust's question (android/main.cpp), from either process. Any thread. */
@@ -211,6 +227,15 @@ public final class StepService extends Service
             case "kept":
                 // Java's own sealed files (Kept.java; crates/sioul-app/src/kept.rs).
                 return Kept.call(Kept.folder(context), asked);
+            case "end-others":
+                // Back in clear (phonestore.rs): Sioul's other processes keep the store they
+                // opened for their life, so they end first; Android starts them again as needed.
+                endProcesses(context, false);
+                return "true";
+            case "end-all":
+                // Then this one too: the person opens Sioul again, on files in clear.
+                endProcesses(context, true);
+                return "true";
             case "written":
                 // A file AppNotes watches was written by Rust (docs/android.md, "Java's files"): the
                 // listener told, in its own process, by a broadcast to its receiver.

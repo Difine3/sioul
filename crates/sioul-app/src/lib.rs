@@ -214,6 +214,7 @@ mod payments;
 mod pauses;
 mod phonecard;
 mod phonemsgs;
+mod phonestore;
 // texts: SMS phase (b).
 mod texts;
 mod thingsearch;
@@ -600,6 +601,12 @@ pub fn run() -> i32 {
             eprintln!("Sioul: what Sioul keeps here stays in clear this time: {why}");
             *NOT_SEALED.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = why.clone();
         }
+        // A phone's sealing stopped half way: gone on with where it stopped, off the window's
+        // thread, its progress on the card; the window opens meanwhile (phonestore.rs).
+        sioul_sync::storekey::Begin::Move { .. } if phonestore::asked_here() => phonestore::resume(),
+        // A phone has no screen before the window: what Sioul keeps stays closed, never read
+        // nor written in clear beside it, and the window says why on its card.
+        sioul_sync::storekey::Begin::NeedsKey(e) if cfg!(target_os = "android") => eprintln!("Sioul: what Sioul keeps here is not open: {e}"),
         _ => {}
     }
     // The screen before the window, when the keyring has not given the key yet
@@ -610,7 +617,7 @@ pub fn run() -> i32 {
     // keyring does (G5), and the window opens whatever the move left in clear,
     // said once (G1).
     #[cfg(not(target_os = "android"))]
-    if matches!(begin, sioul_sync::storekey::Begin::NeedsKey(_) | sioul_sync::storekey::Begin::Move { .. }) {
+    if matches!(begin, sioul_sync::storekey::Begin::NeedsKey(_)) || (matches!(begin, sioul_sync::storekey::Begin::Move { .. }) && !phonestore::asked_here()) {
         let made = matches!(begin, sioul_sync::storekey::Begin::Move { made: true });
         if !gate(made) {
             return 1;
@@ -841,6 +848,13 @@ pub unsafe extern "C" fn sioul_android_init(vm: *mut std::ffi::c_void, context: 
     // Each write of a file that moves what the notifications' listener holds, said to it
     // (AppNotes.java): on a sealed profile the names on the disk say nothing to a watcher.
     sioul_core::sealed::set_on_written(appnotes::on_written);
+    // Each of Sioul's processes here opens what Sioul keeps sealed, once the person sealed
+    // it (docs/store.md, "On a phone"), after a putting back in clear stopped half way is
+    // finished or rolled back.
+    if let Err(e) = sioul_core::sealed::finish_unsealing(&sioul_core::sealed::Folders::of_profile()) {
+        eprintln!("Sioul: a putting back in clear stopped half way could not be finished: {e}");
+    }
+    sioul_sync::storekey::open_on_demand("phone");
     // SAFETY: as the caller promises.
     match unsafe { sioul_sync::android::init(vm, context) } {
         Ok(()) => true,

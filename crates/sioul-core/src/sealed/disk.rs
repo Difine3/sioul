@@ -168,6 +168,16 @@ pub(crate) enum Step {
     BetweenManifests,
     /// A fold: both copies of the manifest written, the journal not begun again.
     BeforeNewJournal,
+    /// Back in clear (`unsealing`): a file staged in clear beside, the next not yet.
+    Staged,
+    /// Back in clear: every file staged, the mark that says so not written.
+    BeforeReady,
+    /// Back in clear: the mark written, `store.toml` still in place.
+    AfterReady,
+    /// Back in clear: the store's own files set aside, nothing placed yet.
+    AfterAside,
+    /// Back in clear: a staged file put in its place, the next not yet.
+    Placed,
 }
 
 #[cfg(test)]

@@ -117,6 +117,11 @@ target_link_options(sioul PRIVATE "-Wl,-z,max-page-size=16384")
 # itself are written packed (RELR, read by Android 9 and later).
 target_link_options(sioul PRIVATE "-Wl,--exclude-libs,ALL" "-Wl,--pack-dyn-relocs=android+relr" "-Wl,--use-android-relr-tags")
 
+# The package's own sources: this folder's, or a copy a trial build makes
+# under another application id beside the installed Sioul (its own data,
+# its own name), so that nothing of the trial reaches the installed one.
+set(SIOUL_PACKAGE_SOURCE "${CMAKE_CURRENT_SOURCE_DIR}/package" CACHE PATH "The Android package's sources (package/, or a trial's copy)")
+
 # The works of others inside the program, with their licences (NOTICES.md):
 # copied into the package's assets when the build is configured, and again
 # when one of them changes, so that the APK carries them in assets/licenses/
@@ -128,13 +133,13 @@ foreach(notice
         crates/sioul-app/fonts/LICENSE-DejaVu
         crates/sioul-app/icons/COPYING-ICONS)
     get_filename_component(notice_name "${notice}" NAME)
-    configure_file("${SIOUL_ROOT}/${notice}" "${CMAKE_CURRENT_SOURCE_DIR}/package/assets/licenses/${notice_name}" COPYONLY)
+    configure_file("${SIOUL_ROOT}/${notice}" "${SIOUL_PACKAGE_SOURCE}/assets/licenses/${notice_name}" COPYONLY)
 endforeach()
 
 math(EXPR SIOUL_VERSION_CODE "${PROJECT_VERSION_MAJOR} * 10000 + ${PROJECT_VERSION_MINOR} * 100 + ${PROJECT_VERSION_PATCH}")
 set_target_properties(sioul PROPERTIES
     # The manifest, the icon, the backup rules (package/).
-    QT_ANDROID_PACKAGE_SOURCE_DIR "${CMAKE_CURRENT_SOURCE_DIR}/package"
+    QT_ANDROID_PACKAGE_SOURCE_DIR "${SIOUL_PACKAGE_SOURCE}"
     QT_ANDROID_PACKAGE_NAME "com.aurelienpierre.sioul"
     QT_ANDROID_APP_NAME "Sioul"
     QT_ANDROID_VERSION_NAME "${PROJECT_VERSION}"

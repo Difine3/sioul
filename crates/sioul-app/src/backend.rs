@@ -2385,6 +2385,16 @@ pub mod qobject {
         /// What Sioul keeps here: sealed or not, its ways back, n (`storegate::ways_json`).
         #[qinvokable]
         fn store_ways(self: &Sioul) -> QString;
+        /// A phone's sealing, the person's choice, and its way back in clear
+        /// (`phonestore::state_json`): {offer, unseal, busy, done, of, said, closing}.
+        #[qinvokable]
+        fn store_here(self: &Sioul) -> QString;
+        /// The sealing begun on a thread of its own: whether it began.
+        #[qinvokable]
+        fn seal_store_here(self: &Sioul) -> bool;
+        /// Back in clear, begun on a thread of its own: whether it began.
+        #[qinvokable]
+        fn unseal_store_here(self: &Sioul) -> bool;
         /// A passphrase way back kept: "" or why not.
         #[qinvokable]
         fn keep_passphrase_way(self: &Sioul, passphrase: &QString, sharing: bool) -> QString;
@@ -10178,6 +10188,18 @@ impl qobject::Sioul {
 
     fn store_ways(&self) -> QString {
         QString::from(&crate::storegate::ways_json())
+    }
+
+    fn store_here(&self) -> QString {
+        QString::from(&crate::phonestore::state_json().to_string())
+    }
+
+    fn seal_store_here(&self) -> bool {
+        crate::phonestore::seal()
+    }
+
+    fn unseal_store_here(&self) -> bool {
+        crate::phonestore::unseal()
     }
 
     fn keep_passphrase_way(&self, passphrase: &QString, sharing: bool) -> QString {

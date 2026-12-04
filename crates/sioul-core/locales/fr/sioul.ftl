@@ -12480,6 +12480,16 @@ store-versions-help = Combien de versions précédentes de chaque fichier Sioul 
 store-card-title = Ce que Sioul garde ici
 store-card-sealed = Scellé sur cet appareil : votre session l’ouvre.
 store-card-plain = En clair sur cet appareil : non scellé.
+store-phone-offer = Sur ce téléphone, ce que Sioul garde est en clair dans le stockage propre à l’application, qu’Android chiffre quand le téléphone est éteint. Scellé, chaque fichier l’est sous une clé que le trousseau d’Android garde pour Sioul seul, comme sur un ordinateur : une copie du stockage de l’application ne se lit pas sans elle. Les alarmes des prises, la liste des réveils et la table du filtrage des appels restent à part, sous le seul chiffrement d’Android, pour fonctionner avant que vous déverrouilliez le téléphone après un redémarrage. Cela prend quelques minutes, Sioul reste ouvert pendant ce temps, et vous pouvez revenir en arrière.
+store-phone-seal = Sceller ce que Sioul garde sur ce téléphone
+store-phone-sealing = Scellement : { $done } fichiers sur { $of }.
+store-phone-sealed = Ce que Sioul garde sur ce téléphone est scellé.
+store-phone-not-sealed = Ce que Sioul garde sur ce téléphone reste en clair ({ $why }). Rien n’est perdu.
+store-phone-unseal = Le remettre en clair
+store-phone-unseal-help = Chaque fichier revient en clair là où il est, dans le stockage propre à l’application, et la clé n’est plus utile. Les alarmes des prises et le filtrage des appels ne changent pas. Sioul se ferme à la fin : rouvrez-le.
+store-phone-unsealing = Retour en clair : { $done } fichiers sur { $of }.
+store-phone-unsealed = Ce que Sioul garde sur ce téléphone est de nouveau en clair. Sioul se ferme maintenant : rouvrez-le.
+store-phone-not-unsealed = Ce que Sioul garde sur ce téléphone reste scellé ({ $why }). Rien n’est perdu.
 store-left-plain = { $count ->
     [one] Un fichier n’a pas pu être scellé et reste en clair là où il est, lu comme avant : le prochain démarrage réessaie.
    *[other] { $count } fichiers n’ont pas pu être scellés et restent en clair là où ils sont, lus comme avant : le prochain démarrage réessaie.

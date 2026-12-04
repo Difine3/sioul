@@ -313,3 +313,76 @@ fn biggest_mail_folder(mail: &Path) -> std::path::PathBuf {
 fn newest(dir: &Path) -> Option<std::path::PathBuf> {
     files::read_dir(dir).ok()?.filter_map(Result::ok).filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).max().map(|(_, p)| p)
 }
+
+/// A phone-shaped profile (about 8 000 files, 300 MB: mail of one account,
+/// calendars, contacts, records, texts' media, the sharing's memory) in
+/// clear, then sealed by the move as a phone's offer seals it, then put back
+/// in clear where it lies (`unseal_in_place`), each timed; the files read
+/// back the same at the end.
+#[test]
+#[ignore = "a bench: run on demand (docs/store.md, \"Bench\")"]
+fn phone_sealing_and_back() {
+    let root = std::env::var_os("SIOUL_STORE_BENCH_DIR").map_or_else(std::env::temp_dir, std::path::PathBuf::from);
+    let base = root.join(format!("sioul-phone-bench-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&base);
+    std::fs::create_dir_all(&base).unwrap();
+    let folders = Folders::under(&base);
+    let mut files: Vec<(String, usize, bool)> = Vec::new();
+    let mut seed = 7u64;
+    let mut pick = |lo: usize, hi: usize| {
+        seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+        lo + (seed >> 33) as usize % (hi - lo)
+    };
+    for i in 0..4500 {
+        let attached = i % 6 == 0;
+        files.push((format!("data/mail/acc/INBOX/cur/17000{i:05}.M{i}P1.host:2,S"), if attached { pick(60_000, 200_000) } else { pick(2_000, 20_000) }, !attached));
+    }
+    for i in 0..1500 {
+        files.push((format!("data/calendars/acc/perso/{i:04}.ics"), pick(1_000, 5_000), true));
+    }
+    for i in 0..900 {
+        files.push((format!("data/contacts/acc/main/{i:04}.vcf"), pick(1_500, 8_000), true));
+    }
+    for i in 0..400 {
+        files.push((format!("data/records/r{i:03}.toml"), pick(300, 3_000), true));
+    }
+    for i in 0..300 {
+        files.push((format!("state/share/history/notes/{i:03}"), pick(5_000, 60_000), true));
+    }
+    for i in 0..300 {
+        files.push((format!("state/misc/{i:03}.toml"), pick(200, 4_000), true));
+    }
+    for i in 0..60 {
+        files.push((format!("data/texts/media/{i}.bin"), 1_500_000, false));
+    }
+    for i in 0..40 {
+        files.push((format!("config/c{i:02}.toml"), pick(300, 8_000), true));
+    }
+    let total: u64 = files.iter().map(|(_, size, _)| *size as u64).sum();
+    for (i, (path, size, text)) in files.iter().enumerate() {
+        let (top, rest) = path.split_once('/').unwrap();
+        let root = Root::ALL.into_iter().find(|r| r.name() == top).unwrap();
+        let place = folders.of(root).join(rest);
+        std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+        std::fs::write(&place, content(*size, i as u64, *text)).unwrap();
+    }
+    println!("phone profile: {} files, {:.0} MB, in clear, in {}", files.len(), total as f64 / 1e6, root.display());
+
+    let store = Store::create(&folders, &RootKey::test(), Options::for_profile("bench")).unwrap();
+    let started = Instant::now();
+    let moved = store.move_plain_files().unwrap();
+    let sealing = started.elapsed().as_secs_f64();
+    println!("sealed by the move: {} files in {sealing:.1} s ({:.0} files/s, {}), {} left in clear", moved.files, files.len() as f64 / sealing, rate(total, sealing), moved.left.len());
+
+    let store = Store::open(&folders, &RootKey::test(), Options::for_profile("bench")).unwrap();
+    let started = Instant::now();
+    let back = store.unseal_in_place(&|_, _| {}).unwrap();
+    let unsealing = started.elapsed().as_secs_f64();
+    println!("back in clear: {back} files in {unsealing:.1} s ({:.0} files/s)", back as f64 / unsealing);
+    for (i, (path, size, text)) in files.iter().enumerate().step_by(97) {
+        let (top, rest) = path.split_once('/').unwrap();
+        let root = Root::ALL.into_iter().find(|r| r.name() == top).unwrap();
+        assert_eq!(std::fs::read(folders.of(root).join(rest)).unwrap(), content(*size, i as u64, *text), "{path}");
+    }
+    let _ = std::fs::remove_dir_all(&base);
+}

@@ -171,13 +171,12 @@ fn root_key_asking(folders: &Folders) -> Result<RootKey, KeyError> {
 /// locked, calls under Sioul's folders fail and are asked again a few seconds
 /// later; nothing is ever read or written in clear beside the store.
 ///
-/// Not on Android yet: Java reads several of Sioul's files there by their
-/// paths (the doses' alarms, the home card, texts sent), so the phone's
-/// files stay as they are until those readers go through the door too.
+/// On a phone too (from 4 December 2026): each of Sioul's processes there
+/// (the window's, the background step's, the listener's, an alarm's) opens
+/// the profile's store with the key Android's KeyStore keeps, once the
+/// person sealed it; Java reaches Sioul's files through Rust's door, and
+/// keeps its own sealed apart (docs/android.md, "Java's files").
 pub fn open_on_demand(origin: &'static str) {
-    #[cfg(target_os = "android")]
-    let _ = origin;
-    #[cfg(not(target_os = "android"))]
     sioul_core::sealed::files::set_opener(Box::new(move |folders| {
         let key = root_key(folders).map_err(|e| match e {
             KeyError::Locked | KeyError::NoService | KeyError::Missing | KeyError::NoStore => sioul_core::sealed::Error::NotOpen,
@@ -226,8 +225,11 @@ pub fn remembered() -> Option<RootKey> {
 /// yet (its key kept in the keyring first); says what is left to do.
 pub fn begin(origin: &'static str) -> Begin {
     open_on_demand(origin);
-    if cfg!(target_os = "android") {
-        return Begin::Plain("a phone's files stay as they are until Java's readers go through the door".to_string());
+    // A putting back in clear stopped half way: finished, or rolled back, before anything is read.
+    match sioul_core::sealed::finish_unsealing(&Folders::of_profile()) {
+        Ok(sioul_core::sealed::Unsealing::None) => {}
+        Ok(done) => eprintln!("Sioul: a putting back in clear stopped half way: {done:?}"),
+        Err(e) => return Begin::NeedsKey(KeyError::Other(e.to_string())),
     }
     // The sandbox's demo never reaches a keyring (its own D-Bus session): plain, unless the tests' key stands in.
     if std::env::var_os("SIOUL_DEMO").is_some() && test_key().is_none() {
@@ -239,6 +241,11 @@ pub fn begin(origin: &'static str) -> Begin {
         Err(e) => return Begin::NeedsKey(KeyError::Other(e.to_string())),
     };
     if ids.is_empty() {
+        // A phone's sealing is the person's choice, offered in the window (Settings ▸ Sharing,
+        // "What Sioul keeps here"; `seal_here`): never made by itself at a start.
+        if cfg!(target_os = "android") || std::env::var_os("SIOUL_SEAL_WHEN_ASKED").is_some() {
+            return Begin::Plain("sealed only when the person chooses it".to_string());
+        }
         // A profile a sync app carries: never sealed there (each device's store is its own), left as it was.
         if let Some(carried) = sioul_core::sealed::carried_by_sync(&folders, &Options::for_profile(origin)) {
             return Begin::Plain(format!("{} is carried by a sync app", carried.display()));
@@ -265,6 +272,28 @@ pub fn begin(origin: &'static str) -> Begin {
         },
         Err(e) => Begin::NeedsKey(e),
     }
+}
+
+/// The person chose to seal what Sioul keeps here (a phone's offer): the
+/// store made (its key kept in the keyring first, read back), mounted in this
+/// process, then every plain file moved in, `progress` told as it goes. Off
+/// the window's thread, never in the background step (the caller's). A move
+/// stopped half way goes on at the next start, where it stopped (`begin`'s
+/// `Move`): the plain files are the truth until each is sealed.
+pub fn seal_here(origin: &'static str, progress: &dyn Fn(usize, usize)) -> Result<sioul_core::sealed::Moved, KeyError> {
+    let folders = Folders::of_profile();
+    if let Some(carried) = sioul_core::sealed::carried_by_sync(&folders, &Options::for_profile(origin)) {
+        return Err(KeyError::Other(format!("{} is carried by a sync app", carried.display())));
+    }
+    let config_path = sioul_core::config::default_path();
+    if crate::files::exists(&config_path) && sioul_core::config::Config::load(&config_path).is_err() {
+        return Err(KeyError::Other("the configuration does not read: the sealing waits for it".to_string()));
+    }
+    let store = match sioul_core::sealed::opened() {
+        Ok(store) => store,
+        Err(_) => mount(create_remembered(&folders, Options::for_profile(origin))?),
+    };
+    move_now(&store, progress)
 }
 
 /// A new store (`create` remembers its key for the ways back).
