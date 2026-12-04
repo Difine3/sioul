@@ -441,7 +441,8 @@ pub(crate) fn card() -> String {
     say("topics-day-one", &[("n", card.started.len().to_string()), ("topics", card.started.join(", "))])
 }
 
-/// The presets not started yet, offered under "Add a topic": [{id, name}], as JSON.
+/// The presets not started yet, offered under "Add a topic": [{id, name}], as JSON;
+/// one a topic of yours adopts is held there already (`Matcher::held`).
 pub(crate) fn presets_offered() -> String {
     let config = load_config();
     let language = config.language.clone().unwrap_or_else(sioul_core::i18n::system_language);
@@ -449,8 +450,9 @@ pub(crate) fn presets_offered() -> String {
     let offered: Vec<serde_json::Value> = matcher
         .presets
         .iter()
-        .filter(|p| !config.topics.iter().any(|t| t.id == p.id || t.preset.as_deref() == Some(p.id.as_str())))
-        .map(|p| serde_json::json!({ "id": p.id, "name": topics::presets::name_in(p, &language) }))
+        .enumerate()
+        .filter(|(p, _)| !matcher.held(&config.topics, *p))
+        .map(|(_, p)| serde_json::json!({ "id": p.id, "name": topics::presets::name_in(p, &language) }))
         .collect();
     serde_json::to_string(&offered).unwrap_or_else(|_| "[]".into())
 }

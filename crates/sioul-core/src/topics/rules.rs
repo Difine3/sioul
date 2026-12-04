@@ -394,6 +394,9 @@ mod tests {
         // "Internet connection" never takes the codes.
         let others = [Topic { id: "secu".into(), name: "Sécurité sociale".into(), ..Topic::default() }, Topic { id: "box".into(), name: "Connexion internet".into(), ..Topic::default() }, Topic { id: "it".into(), name: "Sicurezza".into(), ..Topic::default() }];
         assert_eq!(shipped.topic_for(&others, sign_in), None);
+        // Adopted, the preset is held there: neither offered under "Add a topic" nor started on day one,
+        // since a topic started from it would take the codes away from yours.
+        assert!(shipped.held(&topics, sign_in) && !shipped.held(&others, sign_in));
         assert_eq!(shipped.find_subject(Some("x.example"), "Réinitialisation de votre mot de passe"), Some(sign_in));
         assert_eq!(shipped.presets[shipped.find_subject(Some("x.example"), "Votre colis est en route").unwrap()].id, "orders");
     }

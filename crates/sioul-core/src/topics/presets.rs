@@ -268,6 +268,14 @@ impl Matcher {
         topics.iter().position(|t| t.preset.is_none() && preset.adopts.iter().any(|w| has_words(&folded(&t.name), &folded(w.trim()))))
     }
 
+    /// Whether a topic of yours holds preset `p` already: one started from it,
+    /// one with its id, or one of yours that adopts it (`topic_for`). Such a
+    /// preset is neither offered nor started again: a second topic from it
+    /// would take its mail away from yours.
+    pub fn held(&self, topics: &[super::Topic], p: usize) -> bool {
+        self.presets.get(p).is_some_and(|preset| topics.iter().any(|t| t.id == preset.id)) || self.topic_for(topics, p).is_some()
+    }
+
     /// A preset by its id.
     pub fn get(&self, id: &str) -> Option<&Preset> {
         self.presets.iter().find(|p| p.id == id)
@@ -393,10 +401,9 @@ pub fn judge(matcher: &Matcher, card: &crate::card::Card, trusted: &[String]) ->
 pub fn day_one(path: &Path, counts: &BTreeMap<String, Counted>, matcher: &Matcher, language: &str, today: &str) -> Result<Vec<super::Topic>, String> {
     let config = crate::config::Config::load(path).unwrap_or_default();
     let mut started = Vec::new();
-    for preset in &matcher.presets {
+    for (p, preset) in matcher.presets.iter().enumerate() {
         let enough = counts.get(&preset.id).is_some_and(|c| c.total() >= DAY_ONE);
-        let there = config.topics.iter().any(|t| t.id == preset.id || t.preset.as_deref() == Some(preset.id.as_str()));
-        if enough && !there {
+        if enough && !matcher.held(&config.topics, p) {
             let topic = topic_of(preset, language);
             super::put(path, &topic)?;
             started.push(topic);
