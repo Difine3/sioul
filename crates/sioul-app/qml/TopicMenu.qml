@@ -98,8 +98,13 @@ SafePopup {
                 objectName: "topicChoice:" + choice.modelData.id
                 Layout.fillWidth: true
                 flat: true
-                checkable: true
+                // Not `checkable`: a click would toggle `checked` and break this binding, and
+                // the menu, kept from one message to the next, would show the last tick on
+                // the next message (4 December 2026). Said as a check to assistive tools.
                 checked: choice.modelData.id === menu.current
+                Accessible.role: Accessible.CheckBox
+                Accessible.checkable: true
+                Accessible.checked: choice.checked
                 // Your own words: plain text all the same.
                 text: menu.theme.plain(choice.modelData.name)
                 contentItem: Label {
@@ -108,7 +113,9 @@ SafePopup {
                     elide: Text.ElideRight
                     color: menu.theme.text
                 }
-                onClicked: menu.give(choice.modelData.id)
+                // A click on the ticked topic takes it off, as a tick reads (her answer B81, 4
+                // December 2026); on another, gives it.
+                onClicked: menu.give(choice.modelData.id === menu.current ? "" : choice.modelData.id)
             }
         }
         Button {

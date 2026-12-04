@@ -295,5 +295,37 @@ Item {
             verify(named(page, "topicGroupsLook").visible)
             mock.deviceKind = ""
         }
+
+        // One menu kept (as the Reader and the mailbox keep theirs): a topic given to
+        // one message never shows ticked on the next, which has none or another (her
+        // bug of 4 December 2026: a click on a `checkable` button broke the bound tick).
+        function test_the_last_message_ticks_never_stay() {
+            const menu = createTemporaryObject(menuComponent, root)
+            mock.asked = []
+            menu.openAt(anchor, "[[\"/m/1\"]]", "/m/1", "")
+            shown(menu)
+            mouseClick(named(menu.contentItem, "topicChoice:tax"))
+            compare(mock.asked[0], ["tag", "[[\"/m/1\"]]", "tax"])
+            tryCompare(menu, "opened", false)
+            menu.openAt(anchor, "[[\"/m/2\"]]", "/m/2", "")
+            shown(menu)
+            verify(!named(menu.contentItem, "topicChoice:tax").checked, "the last message's topic stays ticked on a message with none")
+            menu.close()
+            tryCompare(menu, "opened", false)
+            menu.openAt(anchor, "[[\"/m/3\"]]", "/m/3", "choir")
+            shown(menu)
+            verify(named(menu.contentItem, "topicChoice:choir").checked)
+            verify(!named(menu.contentItem, "topicChoice:tax").checked, "two topics ticked on a message that has one")
+        }
+
+        // A click on the ticked topic takes it off (her answer B81): it never gives it again.
+        function test_the_ticked_topic_is_taken_off() {
+            const menu = createTemporaryObject(menuComponent, root)
+            mock.asked = []
+            menu.openAt(anchor, "[[\"/m/4\"]]", "/m/4", "choir")
+            shown(menu)
+            mouseClick(named(menu.contentItem, "topicChoice:choir"))
+            compare(mock.asked[0], ["tag", "[[\"/m/4\"]]", ""])
+        }
     }
 }
