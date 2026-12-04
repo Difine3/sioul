@@ -26,6 +26,34 @@
           {
             "domain": "paypal.fr",
             "source": "https://www.paypal.fr/"
+          },
+          {
+            "domain": "cetelem.fr",
+            "source": "https://www.cetelem.fr/"
+          },
+          {
+            "domain": "cofidis.fr",
+            "source": "https://www.cofidis.fr/"
+          },
+          {
+            "domain": "sofinco.fr",
+            "source": "https://www.sofinco.fr/"
+          },
+          {
+            "domain": "franfinance.fr",
+            "source": "https://www.franfinance.fr/"
+          },
+          {
+            "domain": "younited-credit.com",
+            "source": "https://www.younited-credit.com/"
+          },
+          {
+            "domain": "floa.fr",
+            "source": "https://www.floa.fr/"
+          },
+          {
+            "domain": "oney.fr",
+            "source": "https://www.oney.fr/"
           }
         ]
       }
@@ -122,6 +150,38 @@
           {
             "domain": "mma.fr",
             "source": "https://www.mma.fr/"
+          },
+          {
+            "domain": "harmonie-mutuelle.fr",
+            "source": "https://www.harmonie-mutuelle.fr/"
+          },
+          {
+            "domain": "mgen.fr",
+            "source": "https://www.mgen.fr/"
+          },
+          {
+            "domain": "malakoffhumanis.com",
+            "source": "https://www.malakoffhumanis.com/"
+          },
+          {
+            "domain": "ag2rlamondiale.fr",
+            "source": "https://www.ag2rlamondiale.fr/"
+          },
+          {
+            "domain": "april.fr",
+            "source": "https://www.april.fr/"
+          },
+          {
+            "domain": "swisslife.fr",
+            "source": "https://www.swisslife.fr/"
+          },
+          {
+            "domain": "alan.com",
+            "source": "https://www.alan.com/"
+          },
+          {
+            "domain": "lamutuellegenerale.fr",
+            "source": "https://www.lamutuellegenerale.fr/"
           }
         ]
       }
@@ -581,6 +641,34 @@
           {
             "domain": "dhl.com",
             "source": "https://www.dhl.com/"
+          },
+          {
+            "domain": "shipup.co",
+            "source": "https://www.shipup.co/"
+          },
+          {
+            "domain": "colisprive.com",
+            "source": "https://www.colisprive.com/"
+          },
+          {
+            "domain": "colisprive.fr",
+            "source": "https://www.colisprive.fr/"
+          },
+          {
+            "domain": "parcelperform.com",
+            "source": "https://www.parcelperform.com/"
+          },
+          {
+            "domain": "aftership.com",
+            "source": "https://www.aftership.com/"
+          },
+          {
+            "domain": "gls-group.com",
+            "source": "https://www.gls-group.com/"
+          },
+          {
+            "domain": "relaiscolis.com",
+            "source": "https://www.relaiscolis.com/"
           }
         ],
         "subjects": [
