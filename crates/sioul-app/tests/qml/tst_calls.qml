@@ -27,6 +27,9 @@ Item {
 
         property var changes: []
         property string hidden: "voicemail"
+        // This phone has a calls line of its own: the screening's two rows are that line's (`line_rows`).
+        property bool lined: false
+        property string lineHiddenWork: "rings"
         // Whether Android lets Sioul read the call history (`Calls.state`'s "history").
         property bool history: false
         function text(key) { return key }
@@ -45,8 +48,21 @@ Item {
                     expecting: "screening-expecting",
                     rows: [
                         { key: "screening.on", kind: "bool", label: "screening-on", help: "screening-on-help", value: true, choices: [] },
-                        { key: "screening.hidden", kind: "choice", label: "screening-hidden", help: "screening-hidden-help", value: mock.hidden, choices: choices },
-                    ],
+                    ].concat(mock.lined ? [] : [{ key: "screening.hidden", kind: "choice", label: "screening-hidden", help: "screening-hidden-help", value: mock.hidden, choices: choices }]),
+                    line: !mock.lined ? null : {
+                        said: "screening-line-named(Pixel)",
+                        rows: ["unknown", "hidden"].map(row => ({
+                            row: row,
+                            label: "screening-" + row,
+                            help: "",
+                            cells: ["work", "day", "night", "busy"].map(when => ({
+                                when: when,
+                                label: "phone-calls-when-" + when,
+                                value: row === "hidden" && when === "work" ? mock.lineHiddenWork : "voicemail",
+                                choices: [{ value: "rings", label: "phone-calls-rings" }, { value: "voicemail", label: "phone-calls-voicemail" }].concat(when === "busy" ? [{ value: "usual", label: "phone-calls-usual" }] : []),
+                            })),
+                        })),
+                    },
                 },
             })
         }
@@ -56,6 +72,8 @@ Item {
             mock.changes = mock.changes.concat([[verb, asked]])
             if (verb === "set" && asked.key === "screening.hidden")
                 mock.hidden = asked.value
+            if (verb === "cell" && asked.row === "hidden" && asked.when === "work")
+                mock.lineHiddenWork = asked.value
             if (verb === "ask-history")
                 mock.history = true
             return mock.setup()
@@ -104,6 +122,34 @@ Item {
             compare(mock.changes[0][0], "ask-history")
             tryCompare(ask(), "length", 0)
             mock.changes = []
+        }
+
+        // A phone with its own calls line (her word of 4 December 2026): numbers not in your
+        // contacts and hidden numbers are that line's rows, four moments each, said in one line
+        // naming the phone; the screening's own row is gone; a choice sends "cell".
+        function test_a_line_s_rows_are_the_one_setting() {
+            mock.changes = []
+            mock.lined = true
+            setup.reload()
+            tryVerify(() => findChild(setup, "screening-cell-hidden-work") !== null)
+            compare(findChild(setup, "screening-row-screening.hidden"), null, "the screening's own row is not shown")
+            const said = findChild(setup, "screening-line-said")
+            verify(said.visible && said.text === "screening-line-named(Pixel)")
+            for (const when of ["work", "day", "night", "busy"])
+                verify(findChild(setup, "screening-cell-unknown-" + when) !== null, when)
+            const box = findChild(setup, "screening-cell-hidden-work")
+            compare(box.currentIndex, 0, "Rings")
+            compare(findChild(setup, "screening-cell-hidden-busy").count, 3, "while busy, As usual too")
+            box.currentIndex = 1
+            box.activated(1)
+            compare(mock.changes.length, 1)
+            compare(JSON.stringify(mock.changes[0]), JSON.stringify(["cell", { row: "hidden", when: "work", value: "voicemail" }]))
+            tryCompare(findChild(setup, "screening-cell-hidden-work"), "currentIndex", 1)
+            mock.lined = false
+            mock.changes = []
+            setup.reload()
+            tryVerify(() => findChild(setup, "screening-row-screening.hidden") !== null)
+            verify(!findChild(setup, "screening-line-said").visible)
         }
 
         function test_the_screening_s_rows_are_drawn_and_saved_through_the_page() {

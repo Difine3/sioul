@@ -28,7 +28,8 @@ ColumnLayout {
     property bool inCard: false
 
     // calls.rs's `setup`: {android, state: {api, available, held, contacts, history, table, emergency_at}, moment,
-    // screening: {title, intro, rows, hears, expecting}}.
+    // screening: {title, intro, rows, line, hears, expecting}}; `line`, null unless this phone has its
+    // own calls line, whose rows then decide numbers not in your contacts and hidden numbers.
     property var shown: ({ android: false, state: null, moment: {}, screening: {} })
     readonly property var phone: setup.shown.state || ({})
     readonly property var screening: setup.shown.screening || ({})
@@ -194,6 +195,80 @@ ColumnLayout {
             sioul: setup.sioul
             theme: setup.theme
             onSave: (key, value) => setup.act("set", { key: key, value: value })
+        }
+    }
+    // Once this phone has its own calls line, numbers not in your contacts and hidden numbers are
+    // that line's rows (calls.rs's `line_rows`): set here moment by moment, the same setting as
+    // its table under Calls, said in one line.
+    Note {
+        objectName: "screening-line-said"
+        visible: setup.screening.line !== null && setup.screening.line !== undefined
+        Layout.topMargin: 6
+        text: setup.screening.line ? setup.screening.line.said || "" : ""
+    }
+    Repeater {
+        model: setup.screening.line ? setup.screening.line.rows || [] : []
+
+        delegate: ColumnLayout {
+            id: lineRow
+
+            required property var modelData
+
+            objectName: "screening-line-" + lineRow.modelData.row
+            Layout.fillWidth: true
+            Layout.topMargin: 6
+            spacing: 4
+
+            Label {
+                Layout.fillWidth: true
+                text: lineRow.modelData.label
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                font.weight: Font.DemiBold
+                color: setup.theme.text
+            }
+            Note {
+                text: lineRow.modelData.help || ""
+            }
+            GridLayout {
+                Layout.fillWidth: true
+                columns: setup.width < 520 ? 1 : 2
+                columnSpacing: 12
+                rowSpacing: 4
+
+                Repeater {
+                    model: lineRow.modelData.cells || []
+
+                    delegate: RowLayout {
+                        id: moment
+
+                        required property var modelData
+
+                        Layout.fillWidth: true
+                        spacing: 6
+
+                        Label {
+                            Layout.preferredWidth: 150
+                            text: moment.modelData.label
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: setup.theme.text
+                        }
+                        PlainComboBox {
+                            objectName: "screening-cell-" + lineRow.modelData.row + "-" + moment.modelData.when
+                            Layout.fillWidth: true
+                            id: momentBox
+
+                            readonly property var choices: moment.modelData.choices || []
+
+                            model: momentBox.choices.map(c => setup.theme.plain(c.label))
+                            currentIndex: momentBox.choices.findIndex(c => c.value === moment.modelData.value)
+                            Accessible.name: lineRow.modelData.label + ", " + moment.modelData.label
+                            onActivated: index => setup.act("cell", { row: lineRow.modelData.row, when: moment.modelData.when, value: momentBox.choices[index].value })
+                        }
+                    }
+                }
+            }
         }
     }
     Note {

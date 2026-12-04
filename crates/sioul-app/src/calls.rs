@@ -1209,14 +1209,53 @@ pub(crate) fn card(address: &str) -> String {
     let phones = phones(&config, std::iter::once(o.phone.clone()).collect(), region);
     let named = phones.known.iter().find(|p| p.id == o.phone).map(|p| p.name.trim().to_string()).filter(|n| !n.is_empty());
     field("call-card-phone", named.unwrap_or_else(|| rules::phone_words(tr(), &o.phone, &phones).row(tr())));
-    // What the screening said of it, when it screened it: the time of day, why it rang.
+    // What the screening said of it, when it screened it: the time of day, why it rang; for a number
+    // nobody knows that rang by its phone's calls line or as a second call, the door to what decided.
+    let mut change = String::new();
     if let Some(held) = o.screened.as_ref().filter(|h| h.rang) {
-        field("call-card-screened", rules::rang_words(tr(), &held.why).unwrap_or_default());
+        let (words, door) = rang_why(&config, &o.phone, held);
+        field("call-card-screened", words.or_else(|| rules::rang_words(tr(), &held.why)).unwrap_or_default());
+        change = door;
     } else if let Some(held) = o.screened.as_ref().filter(|h| !h.column.is_empty()) {
         field("call-card-screened", rules::capitalized(&rules::context(tr(), &held.column)));
     }
     let title = rules::object_title(tr(), &o, name.as_deref(), region, threshold);
-    json!({ "there": true, "address": o.address, "title": title, "when": tr().date(&at, true), "fields": fields }).to_string()
+    json!({ "there": true, "address": o.address, "title": title, "when": tr().date(&at, true), "fields": fields, "change": change, "changeText": tr().text("calls-rang-change", None) }).to_string()
+}
+
+/// Why a call from a number nobody knows, or a hidden one, rang, when the
+/// phone `phone` has a calls line of its own, and the door to change it
+/// (her word of 4 December 2026): the line's cell for its moment
+/// (`settings:devices.calls/<phone>/cell.<row>.<when>`), or the switch "a
+/// second call within 15 minutes rings" (`…/switch.twice`). Words only when
+/// the line's cell decided (the others keep `rang_words`); no door for
+/// Expecting a call, a press of the person's own that has ended, nor where
+/// the phone has no line (the call screening decided, on that phone's card).
+fn rang_why(config: &Config, phone: &str, held: &Held) -> (Option<String>, String) {
+    use sioul_core::calls_line::{Row, When};
+    let stranger = matches!(held.who.as_str(), "stranger" | "hidden");
+    let lined = config.devices.get(phone).and_then(|s| s.calls.as_ref()).is_some_and(sioul_core::calls_line::Said::says);
+    if !stranger || !lined {
+        return (None, String::new());
+    }
+    let door = |target: &str| format!("settings:devices.calls/{phone}/{target}");
+    match held.why.as_str() {
+        "matrix" => {
+            let row = if held.hidden || held.who == "hidden" { Row::Hidden } else { Row::Unknown };
+            let when = match held.column.as_str() {
+                "sleep" => When::Night,
+                "work" => When::Work,
+                "busy" => When::Busy,
+                _ => When::Day,
+            };
+            let mut args = sioul_core::i18n::args();
+            args.set("context", rules::context(tr(), &held.column));
+            let words = tr().text(if row == Row::Hidden { "calls-rang-line-hidden" } else { "calls-rang-line-unknown" }, Some(&args));
+            (Some(words), door(&format!("cell.{}.{}", row.id(), when.id())))
+        }
+        "repeat" => (None, door("switch.twice")),
+        _ => (None, String::new()),
+    }
 }
 
 /// The voicemails your operators mailed lately (`[words.voicemail]`: their
@@ -1377,7 +1416,7 @@ pub(crate) fn setup() -> String {
         "android": crate::devicekind::telephony(),
         "state": state,
         "moment": moment(),
-        "screening": screening_rows(&load_config(), &sioul_core::zone::now()),
+        "screening": screening_rows(&load_config(), &sioul_core::zone::now(), &crate::share::here().id),
     })
     .to_string()
 }
@@ -1395,11 +1434,11 @@ fn row(key: &str, kind: &str, label: &str, help: &str, value: serde_json::Value,
 }
 
 /// Settings ▸ Devices ▸ this phone's card ▸ Calls ▸ Call screening: {title, intro, rows,
-/// hears, expecting}; each row at its value now (`Screening::of`: the
+/// line, hears, expecting}, `here` this phone's id; each row at its value now (`Screening::of`: the
 /// first values while unsaid); numbers nobody knows said with ARCEP's list of
 /// the blocks it gave to no operator, its day, and until when a call's line
 /// says it (it decides nothing: review of part 2, F1).
-fn screening_rows(config: &Config, now: &Zoned) -> serde_json::Value {
+fn screening_rows(config: &Config, now: &Zoned, here: &str) -> serde_json::Value {
     let tr = tr();
     let text = |id: &str| tr.text(id, None);
     let s = Screening::of(config);
@@ -1420,22 +1459,89 @@ fn screening_rows(config: &Config, now: &Zoned) -> serde_json::Value {
         }
         None => text("screening-unknown-help-old"),
     };
+    // Once this phone has a calls line of its own, its rows decide numbers nobody knows and hidden
+    // numbers: the two rows read and write that line, moment by moment (her word of 4 December
+    // 2026), and `[screening]`'s two keys are no longer shown, so that each is one setting.
+    let line = line_rows(config, here, &unknown_help);
+    let mut rows = vec![
+        row("on", "bool", &text("screening-on"), &text("screening-on-help"), json!(s.on), &[]),
+        row("hours", "choice", &text("screening-hours"), &text("screening-hours-help"), json!(s.hours.id()), &[("always", text("screening-hours-always")), ("outside-work", text("screening-hours-outside-work"))]),
+    ];
+    if line.is_null() {
+        rows.push(row("unknown", "choice", &text("screening-unknown"), &unknown_help, json!(s.unknown.id()), &rules));
+        rows.push(row("hidden", "choice", &text("screening-hidden"), &text("screening-hidden-help"), json!(s.hidden.id()), &rules));
+    }
+    rows.extend([
+        row("automated", "choice", &text("screening-automated"), &text("screening-automated-help"), json!(s.automated.id()), &spam),
+        row("impossible", "choice", &text("screening-impossible"), &text("screening-impossible-help"), json!(s.impossible.id()), &spam),
+        row("unverified", "choice", &text("screening-unverified"), &text("screening-unverified-help"), json!(s.unverified.id()), &spam),
+        row("called", "bool", &text("screening-called"), &text("screening-called-help"), json!(s.called), &[]),
+    ]);
     json!({
         "title": text("screening-title"),
         "intro": text("screening-intro"),
-        "rows": [
-            row("on", "bool", &text("screening-on"), &text("screening-on-help"), json!(s.on), &[]),
-            row("hours", "choice", &text("screening-hours"), &text("screening-hours-help"), json!(s.hours.id()), &[("always", text("screening-hours-always")), ("outside-work", text("screening-hours-outside-work"))]),
-            row("unknown", "choice", &text("screening-unknown"), &unknown_help, json!(s.unknown.id()), &rules),
-            row("hidden", "choice", &text("screening-hidden"), &text("screening-hidden-help"), json!(s.hidden.id()), &rules),
-            row("automated", "choice", &text("screening-automated"), &text("screening-automated-help"), json!(s.automated.id()), &spam),
-            row("impossible", "choice", &text("screening-impossible"), &text("screening-impossible-help"), json!(s.impossible.id()), &spam),
-            row("unverified", "choice", &text("screening-unverified"), &text("screening-unverified-help"), json!(s.unverified.id()), &spam),
-            row("called", "bool", &text("screening-called"), &text("screening-called-help"), json!(s.called), &[]),
-        ],
+        "rows": rows,
+        "line": line,
         "hears": text("screening-hears"),
         "expecting": text("screening-expecting"),
     })
+}
+
+/// The call screening's two rows that a phone's calls line decides once it
+/// has one (`calls_line`): numbers not in your contacts and hidden numbers,
+/// each with its four moments (work hours, the rest of the day, the night,
+/// while busy), read from the line of the phone `id`: {said, rows: [{row,
+/// label, help, cells: [{when, label, value, choices}]}]}; null while that
+/// phone's line says nothing, the screening's own keys deciding then.
+fn line_rows(config: &Config, id: &str, unknown_help: &str) -> serde_json::Value {
+    use sioul_core::calls_line::{Cell, Row, When};
+    let Some(grid) = config.devices.get(id).and_then(|s| s.calls.as_ref()).filter(|said| said.says()).map(sioul_core::calls_line::Said::grid) else {
+        return serde_json::Value::Null;
+    };
+    let tr = tr();
+    let text = |key: &str| tr.text(key, None);
+    let name = config.devices.get(id).and_then(|s| s.name.as_deref()).map(str::trim).filter(|n| !n.is_empty()).map(str::to_string);
+    let said = match name {
+        Some(name) => {
+            let mut args = sioul_core::i18n::args();
+            args.set("phone", name);
+            tr.text("screening-line-named", Some(&args))
+        }
+        None => text("screening-line"),
+    };
+    let rows: Vec<serde_json::Value> = [(Row::Unknown, "screening-unknown", unknown_help.to_string()), (Row::Hidden, "screening-hidden", text("screening-hidden-help"))]
+        .into_iter()
+        .map(|(r, label, help)| {
+            let cells: Vec<serde_json::Value> = When::ALL
+                .into_iter()
+                .map(|when| {
+                    let mut choices = vec![json!({ "value": Cell::Rings.id(), "label": text("phone-calls-rings") }), json!({ "value": Cell::Voicemail.id(), "label": text("phone-calls-voicemail") })];
+                    if when == When::Busy {
+                        choices.push(json!({ "value": Cell::Usual.id(), "label": text("phone-calls-usual") }));
+                    }
+                    json!({ "when": when.id(), "label": text(&format!("phone-calls-when-{}", when.id())), "value": grid.cell(&r, when).map(Cell::id).unwrap_or_default(), "choices": choices })
+                })
+                .collect();
+            json!({ "row": r.id(), "label": text(label), "help": help, "cells": cells })
+        })
+        .collect();
+    json!({ "said": said, "rows": rows })
+}
+
+/// A moment of numbers not in your contacts (`unknown`) or of hidden numbers
+/// (`hidden`) set from the call screening's card on the phone `id` that has
+/// its own calls line: that line's cell, written as its table under Calls
+/// writes it (`calls_line::set_cell`); refused where the phone has no line,
+/// whose screening keeps its own keys (`screening::set`).
+fn screening_cell(path: &Path, id: &str, row: &str, when: &str, value: &str) -> Result<(), String> {
+    use sioul_core::calls_line::{self as line, Cell, Profile, Row, When};
+    let row = Row::read(row).filter(|r| matches!(r, Row::Unknown | Row::Hidden)).ok_or_else(|| format!("{row}?"))?;
+    let when = When::read(when).ok_or_else(|| format!("{when}?"))?;
+    let cell = Cell::read(value).ok_or_else(|| format!("{value}?"))?;
+    if line::raw(path, id).is_none() {
+        return Err(format!("{id}: no calls line"));
+    }
+    line::set_cell(path, id, &row, when, cell, &Profile::Own.grid()).map(|_| ())
 }
 
 /// An action of Settings ▸ Calls: "ask-role" (Android's question), "open-roles"
@@ -1443,7 +1549,9 @@ fn screening_rows(config: &Config, now: &Zoned) -> serde_json::Value {
 /// (reading the call history), "open-blocked",
 /// "dial" {number} (the phone app with a code typed in, never called), "set"
 /// {key, value} (a setting of the call screening, `screening::set`; the table
-/// made again at once, off the window's thread). The tab again.
+/// made again at once, off the window's thread), "cell" {row, when, value} (a
+/// moment of numbers not in your contacts or of hidden numbers on this
+/// phone's calls line, once it has one: `line_rows`). The tab again.
 pub(crate) fn setup_change(verb: &str, json: &str) -> String {
     let asked: serde_json::Value = serde_json::from_str(json).unwrap_or_default();
     match verb {
@@ -1454,6 +1562,17 @@ pub(crate) fn setup_change(verb: &str, json: &str) -> String {
                 other => sioul_core::config::SettingValue::Text(other.as_str().unwrap_or_default().to_string()),
             };
             match screening::set(&crate::backend::config_path(), key, &value) {
+                Ok(()) => {
+                    std::thread::spawn(|| refresh(true));
+                }
+                Err(e) => eprintln!("sioul: calls: {e}"),
+            }
+        }
+        // A moment of numbers not in your contacts or of hidden numbers, on this phone's calls line
+        // (`line_rows`): the line written as its card writes it, the table made again at once.
+        "cell" => {
+            let (row, when, value) = (asked["row"].as_str().unwrap_or_default(), asked["when"].as_str().unwrap_or_default(), asked["value"].as_str().unwrap_or_default());
+            match screening_cell(&crate::backend::config_path(), &crate::share::here().id, row, when, value) {
                 Ok(()) => {
                     std::thread::spawn(|| refresh(true));
                 }
@@ -1489,6 +1608,70 @@ pub(crate) fn setup_change(verb: &str, json: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Her word of 4 December 2026 (calls, one place): once a phone has its
+    /// own calls line, the call screening's card shows numbers not in your
+    /// contacts and hidden numbers as that line's four moments and writes the
+    /// line; without one, `[screening]`'s two rows as before, and nothing is
+    /// written to a line. The line written reads as every Sioul that reads
+    /// lines reads it (its format unchanged), and `[screening]` stays as it
+    /// was for a device that reads no line.
+    #[test]
+    fn the_screening_card_writes_the_phone_s_line_once_there_is_one() {
+        use sioul_core::calls_line::{self as line, Cell, Profile, Row, When};
+        let dir = std::env::temp_dir().join(format!("sioul-screening-line-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "[screening]\nhidden = \"ring\"\n").unwrap();
+        let read = || -> Config { toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap() };
+        let keys = |shown: &serde_json::Value| shown["rows"].as_array().unwrap().iter().filter_map(|r| r["key"].as_str().map(str::to_string)).collect::<Vec<_>>();
+        let now = sioul_core::zone::now();
+        // No line: the screening's own two rows, written as before.
+        let shown = screening_rows(&read(), &now, "phone-1");
+        assert!(keys(&shown).contains(&"screening.unknown".to_string()) && keys(&shown).contains(&"screening.hidden".to_string()));
+        assert!(shown["line"].is_null());
+        assert!(screening_cell(&path, "phone-1", "hidden", "night", "voicemail").is_err(), "no line: none written");
+        assert!(line::raw(&path, "phone-1").is_none());
+        // A line: its two rows, moment by moment; the screening's two no longer shown.
+        line::set_profile(&path, "phone-1", Profile::Personal, &Profile::Personal.grid()).unwrap();
+        let shown = screening_rows(&read(), &now, "phone-1");
+        assert!(!keys(&shown).iter().any(|k| k == "screening.unknown" || k == "screening.hidden"), "{shown}");
+        assert_eq!(shown["line"]["rows"][1]["row"], "hidden");
+        assert_eq!(shown["line"]["rows"][1]["cells"].as_array().unwrap().len(), 4);
+        assert_eq!(shown["line"]["rows"][1]["cells"][0]["value"], "rings", "Personal: hidden numbers ring in work hours");
+        assert_eq!(shown["line"]["rows"][1]["cells"][3]["choices"].as_array().unwrap().len(), 3, "while busy, As usual too");
+        screening_cell(&path, "phone-1", "hidden", "work", "voicemail").unwrap();
+        let config = read();
+        let grid = config.devices.get("phone-1").and_then(|s| s.calls.as_ref()).unwrap().grid();
+        assert_eq!(grid.cell(&Row::Hidden, When::Work), Some(Cell::Voicemail));
+        assert_eq!(grid.profile, Profile::Own, "a cell changed by hand: the person's own table");
+        assert_eq!(screening_rows(&config, &now, "phone-1")["line"]["rows"][1]["cells"][0]["value"], "voicemail");
+        assert_eq!(Screening::of(&config).hidden.id(), "ring", "[screening] as it was, for a device that reads no line");
+        assert!(screening_cell(&path, "phone-1", "safe", "work", "rings").is_err(), "those two rows only");
+        assert!(screening_cell(&path, "phone-1", "hidden", "work", "usual").is_err(), "as usual only while busy");
+        // Another phone's line is not this one's: nothing shown for it here.
+        assert!(screening_rows(&config, &now, "phone-2")["line"].is_null());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A call from a number nobody knows that rang says why when its phone's
+    /// line decided, and its Change opens the very cell; a second call opens
+    /// the switch; Expecting a call, and a phone with no line, offer none.
+    #[test]
+    fn a_number_nobody_knows_that_rang_opens_what_decided() {
+        let config: Config = toml::from_str(&format!("[device.\"phone-1\"]\ncalls = {}\n", toml::Value::String(sioul_core::calls_line::Profile::Personal.grid().text()))).unwrap();
+        let held = |who: &str, why: &str, column: &str| Held { who: who.into(), why: why.into(), column: column.into(), rang: true, ..Held::default() };
+        let (words, door) = rang_why(&config, "phone-1", &held("stranger", "matrix", "work"));
+        assert_eq!(door, "settings:devices.calls/phone-1/cell.unknown.work");
+        assert!(words.is_some_and(|w| !w.is_empty()));
+        assert_eq!(rang_why(&config, "phone-1", &held("hidden", "matrix", "sleep")).1, "settings:devices.calls/phone-1/cell.hidden.night");
+        assert_eq!(rang_why(&config, "phone-1", &held("stranger", "matrix", "leisure")).1, "settings:devices.calls/phone-1/cell.unknown.day");
+        assert_eq!(rang_why(&config, "phone-1", &held("stranger", "repeat", "work")), (None, "settings:devices.calls/phone-1/switch.twice".to_string()));
+        assert_eq!(rang_why(&config, "phone-1", &held("stranger", "expecting", "work")).1, "");
+        assert_eq!(rang_why(&config, "phone-1", &held("neutral", "matrix", "work")).1, "", "a contact's call: their row, not this");
+        assert_eq!(rang_why(&config, "phone-2", &held("stranger", "matrix", "work")).1, "", "no line: the screening decided");
+    }
 
     /// On a computer, without SIOUL_CALLS and no phone's log here: nothing
     /// listed, no table written, nothing asked of Java; nothing read but
@@ -1698,7 +1881,7 @@ mod tests {
         let off: Config = toml::from_str("[screening]\non = false\n").unwrap();
         assert!(unknown_rings(&off, false));
         // The settings' rows: eight, each at its value, with its words.
-        let rows = screening_rows(&held, &now);
+        let rows = screening_rows(&held, &now, "");
         let keys: Vec<&str> = rows["rows"].as_array().unwrap().iter().map(|r| r["key"].as_str().unwrap()).collect();
         assert_eq!(keys, ["screening.on", "screening.hours", "screening.unknown", "screening.hidden", "screening.automated", "screening.impossible", "screening.unverified", "screening.called"]);
         assert_eq!((rows["rows"][0]["value"].as_bool(), rows["rows"][3]["value"].as_str(), rows["rows"][3]["choices"].as_array().unwrap().len()), (Some(true), Some("voicemail"), 3));
@@ -1707,7 +1890,7 @@ mod tests {
         // when a call's line says it (17 January 2027); past it, said so. 089 with the plan's date.
         let help = |rows: &serde_json::Value, at: usize| rows["rows"][at]["help"].as_str().unwrap().to_string();
         assert!(help(&rows, 2).contains("19") && help(&rows, 2).contains("17") && help(&rows, 2).contains("2027"), "{}", help(&rows, 2));
-        let old = screening_rows(&held, &later);
+        let old = screening_rows(&held, &later, "");
         assert!(help(&old, 2).contains("19") && help(&old, 2) != help(&rows, 2), "{}", help(&old, 2));
         assert!(help(&rows, 5).contains("2026") && help(&rows, 5).contains("08 9"), "{}", help(&rows, 5));
     }

@@ -148,11 +148,17 @@ ColumnLayout {
     // lands in, its Details opened, that section unfolded, and brought into
     // view once laid out (`shown`); for "here", this phone's own sections.
     // None without such a card.
-    function reveal(part) {
-        const id = part === "calls" ? tab.callsDoor : part === "apps" ? tab.appsDoor : part === "here" || part === "allow" ? tab.hereDoor : ""
+    function reveal(asked) {
+        // "calls/<id>/<target>": that phone's Calls, at a cell or a switch (a call's Change); a phone
+        // that is not listed here gives way to the usual one.
+        const pieces = asked.split("/")
+        const part = pieces[0]
+        const phone = pieces.length > 1 && tab.calls[pieces[1]] !== undefined ? pieces[1] : ""
+        const target = pieces.length > 2 ? pieces.slice(2).join("/") : ""
+        const id = part === "calls" ? (phone || tab.callsDoor) : part === "apps" ? tab.appsDoor : part === "here" || part === "allow" ? tab.hereDoor : ""
         const device = id === "" ? null : tab.detailsOf(id)
         const card = device ? tab.cardOf(device, id) : null
-        const found = !card ? null : part === "here" ? card : card.reveal(part)
+        const found = !card ? null : part === "here" ? card : card.reveal(part, target)
         // No card to land in: one line says why, at the tab's top (review of `phones`, L17).
         if (part === "calls" || part === "apps")
             tab.doorSaid = found ? "" : tab.sioul.text(part === "calls" ? "devices-door-no-phone" : "devices-door-no-apps")

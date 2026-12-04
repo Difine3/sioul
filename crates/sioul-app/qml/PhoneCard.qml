@@ -62,15 +62,57 @@ ColumnLayout {
     // reload (what this phone says of itself, read again) keeps them and what is unfolded.
     readonly property string blocks: card.phoneHere ? ["apps", "lists", "messages", "texts"].concat(card.sioul.telephony === true ? ["screening"] : []).concat(["dnd", "files"]).join(" ") : card.listsHere ? "lists" : ""
 
-    // A door's part in view: its section unfolded, and returned to be scrolled to.
-    function reveal(part) {
+    // A door's part in view: its section unfolded, and returned to be scrolled to. For Calls, a
+    // `target` ("cell.unknown.work", "switch.twice": a call's Change) takes the keyboard's focus
+    // there, and on the phone itself its call screening is unfolded too (Settings ▸ Calls).
+    function reveal(part, target) {
         const name = part === "calls" ? "foldCalls" : part === "restricted" ? "foldRestricted" : part === "allow" ? "foldAllow" : "fold-lists"
+        let found = null
         for (let i = 0; i < card.children.length; i++) {
             const fold = card.children[i] as Fold
-            if (fold && fold.objectName === name && fold.visible) {
+            if (fold && fold.visible && (fold.objectName === name || (part === "calls" && fold.objectName === "fold-screening"))) {
                 fold.open = true
-                return fold
+                if (fold.objectName === name)
+                    found = fold
             }
+        }
+        if (found && part === "calls" && (target || "") !== "")
+            focusLater.ask(target)
+        return found
+    }
+
+    // The calls line made once its fold opened: the cell or switch a door asked for, focused.
+    Timer {
+        id: focusLater
+
+        property string target: ""
+        property int tries: 0
+
+        function ask(target) {
+            focusLater.target = target
+            focusLater.tries = 0
+            focusLater.restart()
+        }
+
+        interval: 100
+        onTriggered: {
+            const body = card.find(card, "body-calls") as Loader
+            const line = body ? body.item as CallsLine : null
+            if (line && line.focusOn(focusLater.target))
+                return
+            if (++focusLater.tries < 20)
+                focusLater.restart()
+        }
+    }
+
+    // An item of the card by its name.
+    function find(item, name) {
+        if (item.objectName === name)
+            return item
+        for (let i = 0; i < item.children.length; i++) {
+            const found = card.find(item.children[i], name)
+            if (found)
+                return found
         }
         return null
     }

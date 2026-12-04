@@ -44,11 +44,13 @@ Until you change it, the table shows what the phone does today, as every phone d
 
 ## The call screening {#the-call-screening}
 
+**Settings ▸ Calls**, one step from the first page of Settings, opens it: this phone's card in Devices (on a computer, the first phone's), its Calls and its call screening unfolded.
+
 Calls from numbers nobody knows (in none of your address books, Sioul's or the phone's) and from hidden numbers are the call screening's, apart from do-not-disturb: neither do-not-disturb nor any state of yours switches it off. On the phone, Settings ▸ Devices ▸ this phone's card ▸ The call screening on this phone ▸ **Call screening**. Every phone follows these settings until it has a table of its own; from then on, that phone follows its table's rows Everyone else and Hidden numbers, and its switches ([Each phone its own calls](#calls-per-phone)):
 
 - **Screen calls from numbers nobody knows**: on, at all hours as usual. Off, such numbers ring when your contacts may: while you are [Reachable](hours.md#work-now), at every hour.
 - **When**: at all hours, or only outside your work and admin hours.
-- **Numbers not in your contacts** and **Hidden numbers**: to your voicemail, ringing in your work and admin hours (a hospital's switchboard often calls from a hidden number), or ringing. Until you change one of the screening's settings, they follow what your Calls rows of numbers not in your contacts and hidden numbers said; the first setting you change fixes both, and no preset of What reaches you changes them.
+- **Numbers not in your contacts** and **Hidden numbers**: to your voicemail, ringing in your work and admin hours (a hospital's switchboard often calls from a hidden number), or ringing. Until you change one of the screening's settings, they follow what your Calls rows of numbers not in your contacts and hidden numbers said; the first setting you change fixes both, and no preset of What reaches you changes them. Once the phone has a table of its own, these two are its rows Everyone else and Hidden numbers, set here moment by moment (work hours, the rest of the day, the night, while busy): one line says which phone's table they set, and a change here is the same change as in its table under **Calls**, so each has one setting.
 - **Automated callers** (since 2023, a machine may show only a number from the roots ARCEP keeps for machines), **numbers that cannot be a caller's** (France's numbering plan forbids numbers beginning 08 9 as a caller ID) and **numbers your network could not verify**: to your voicemail at all hours, a second call too, even while you expect a call; or each as other numbers nobody knows.
 - **Numbers you called in the last 14 days** ring as your contacts do, so that someone you called can call you back. The phone keeps the numbers you call for 14 days, and only while this is on.
 
@@ -72,7 +74,7 @@ A missed call from someone in your address books also makes a task, "Call back N
 
 ### A call's card {#call-card}
 
-Each call is a thing of its own in Sioul, as a message or a task is. Click a row of calls on the Porch (or choose **The call's card** in its **⋮**), or a call on a person's sheet: its card says with whom, their number, when, how long, which way, whether it was answered (or sent to voicemail by your phone's screening), on which phone, and what it is tied to: the person's card, and the task it made. A task made for a call lists that call among its ties too. A phone keeps its calls a month; after that, the card says the call is no longer kept. AI agents you allow read your calls the same way, each by its address, and never write one.
+Each call is a thing of its own in Sioul, as a message or a task is. Click a row of calls on the Porch (or choose **The call's card** in its **⋮**), or a call on a person's sheet: its card says with whom, their number, when, how long, which way, whether it was answered (or sent to voicemail by your phone's screening), on which phone, and what it is tied to: the person's card, and the task it made. A task made for a call lists that call among its ties too. A call from a number nobody knows, or a hidden one, that rang because its phone's table lets it ring then says so ("This phone's calls let numbers not in your contacts ring during work.") or that it was a second call within 15 minutes, with **Change**, which opens that phone's table at that very cell, or at the switch for second calls. A phone keeps its calls a month; after that, the card says the call is no longer kept. AI agents you allow read your calls the same way, each by its address, and never write one.
 
 ### On your computers {#on-your-computers}
 

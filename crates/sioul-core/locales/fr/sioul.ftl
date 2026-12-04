@@ -4144,6 +4144,7 @@ settings-about-reminders = Rappels des dates demandées, fenêtre de Sioul ferm�
 settings-about-pauses = Temps libre et pause : quand le travail finit, ce qui vous aide, l’écran de la pause.
 settings-about-files = Vos appareils au même point, par un dossier ou un serveur, scellés ; ce que porte chaque partie.
 settings-about-devices = Vos appareils : ce qu’est chacun, à quoi il sert, ce qui passe devant sur chacun ; les appels de chaque téléphone, et ce qu’Android doit permettre sur celui-ci.
+settings-about-calls = Appels : numéros inconnus de vos contacts, numéros masqués, qui bloquer, le filtrage des appels de chaque téléphone.
 settings-about-invoices = Qui émet vos factures, leurs numéros, la TVA, la banque et les mentions légales.
 settings-about-extensions = Des programmes à part de Sioul qui apportent un agenda d’un service qu’il ne parle pas lui-même, comme l’emploi du temps d’une école.
 settings-about-ai = Ce que les agents d’IA peuvent utiliser : ce qui n’est dans aucun projet, les SMS, le filtre à indésirables.
@@ -7299,6 +7300,9 @@ calls-rang-expecting = Vous attendiez un appel : les numéros que personne ne 
 calls-rang-screening-off = Le filtrage des appels était arrêté.
 calls-rang-work-hours = Le filtrage des appels se repose pendant vos heures de travail et de démarches, comme vous l’avez choisi.
 calls-rang-screening = Le filtrage des appels laisse alors sonner ces numéros.
+calls-rang-line-unknown = Les appels de ce téléphone laissent sonner les numéros absents de vos contacts { $context }.
+calls-rang-line-hidden = Les appels de ce téléphone laissent sonner les numéros masqués { $context }.
+calls-rang-change = Changer
 calls-history-called = Vous aviez appelé ce numéro ces deux dernières semaines : il sonne comme vos contacts.
 calls-history-unverified = Votre réseau n’a pas pu vérifier le numéro.
 calls-may-have-left = Un message a peut-être été laissé.
@@ -7495,6 +7499,8 @@ screening-called = Les numéros que vous avez appelés ces 14 derniers jours son
 screening-called-help = Pour que quelqu’un que vous avez appelé puisse vous rappeler : un tel numéro sonne quand vos contacts le peuvent, et pendant que vous attendez un appel. Les numéros que vous appelez sont gardés 14 jours sur { device-this }, seulement tant que ceci est activé.
 screening-hears = Un appelant refusé entend ce qu’il entend quand vous refusez un appel à la main : votre opérateur l’envoie aussitôt sur votre messagerie.
 screening-expecting = Pendant que vous attendez un appel (la ligne d’état, ou la notification qui garde vos appareils au même point), les numéros que personne ne connaît, les numéros masqués et les numéros que vous avez appelés ces derniers jours sonnent, même quand vos contacts attendent ; jamais vos numéros bloqués, les appels automatisés, les numéros qui ne peuvent pas être ceux d’un appelant ni les vérifications ratées. Les personnes que vous connaissez sonnent comme le disent leurs lignes.
+screening-line = Ces deux lignes règlent les appels de ce téléphone, moment par moment : les mêmes lignes que son tableau sous Appels, pour un seul réglage chacune.
+screening-line-named = Ces deux lignes règlent les appels de « { $phone } », ce téléphone, moment par moment : les mêmes lignes que son tableau sous Appels, pour un seul réglage chacune.
 
 ## sioul spam : le filtre antispam de Sioul, appris sur cet ordinateur (crates/sioul-learn)
 spam-stage-labels = Lecture du corpus, et de l’étiquette de chaque courriel…
@@ -10326,6 +10332,7 @@ invoices-settings-platform-help = À partir du 1er septembre 2027, vos factures 
 
 ## Paramètres ▸ Appareils et `sioul devices` : tous les appareils dans un tableau (crates/sioul-sync/src/device_table.rs, DevicesTab.qml, docs/database.md, « Devices »)
 settings-tab-devices = Appareils
+settings-tab-calls = Appels
 devices-title = Vos appareils
 devices-help = Chaque appareil avec lequel Sioul partage, celui-ci d’abord : ce qu’il est, quand il a été ouvert et quand il a partagé pour la dernière fois, son Sioul, ce à quoi vous dites qu’il sert, et ce qu’il partage. Les noms et ce à quoi sert chaque appareil voyagent avec vos réglages. Chaque appareil ne fait alors venir que ce pour quoi il est fait, aux heures prévues pour cela ; sans rien de coché, tout y arrive, comme avant.
 devices-alone = Cet appareil ne partage pas avec vos autres appareils : il est donc le seul de la liste. Le partage se met en place dans Paramètres ▸ Partage.

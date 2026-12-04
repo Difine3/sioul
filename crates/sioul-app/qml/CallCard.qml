@@ -26,7 +26,7 @@ CardFrame {
     required property var window
     // The call's address, `sioul:call/<phone>:<start>-<in|out>`.
     property string address: ""
-    // What `callCard` read: {there, address, title, when, fields: [label, value, label, value, …]}; {there: false, gone}.
+    // What `callCard` read: {there, address, title, when, fields: [label, value, label, value, …], change, changeText}; {there: false, gone}.
     property var shown: null
     readonly property bool there: card.shown !== null && card.shown.there === true
 
@@ -107,6 +107,19 @@ CardFrame {
                     font.weight: index % 2 === 0 ? Font.Normal : Font.DemiBold
                     color: index % 2 === 0 ? card.theme.muted : card.theme.text
                 }
+            }
+        }
+        // A number nobody knows that rang by its phone's calls line, or as a second call: what
+        // decided it, opened at its very cell or switch (Settings ▸ Devices, that phone's card).
+        Button {
+            objectName: "callChange"
+            visible: card.there && (card.shown.change || "") !== ""
+            text: card.theme.plain(card.there ? card.shown.changeText || "" : "")
+            Accessible.description: card.there ? (card.shown.fields || []).slice(-1)[0] || "" : ""
+            onClicked: {
+                const door = card.shown.change
+                card.host.close()
+                card.sioul.reminderOpened(door, "", "")
             }
         }
     }

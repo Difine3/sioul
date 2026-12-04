@@ -4113,6 +4113,7 @@ settings-about-reminders = Reminders of dates asked, with Sioul's window closed 
 settings-about-pauses = Free time and the pause: when work ends, what helps you, the pause's screen.
 settings-about-files = Your devices in step, through a folder or a server, sealed; what each part carries.
 settings-about-devices = Your devices: what each is, what it is for, what comes forward on each; each phone's calls, and what Android must allow on this one.
+settings-about-calls = Calls: numbers not in your contacts, hidden numbers, who to block, the call screening of each phone.
 settings-about-invoices = Who issues your invoices, their numbers, VAT, bank and legal lines.
 settings-about-extensions = Programs apart from Sioul that bring an agenda from a service it does not speak, such as a school's timetable.
 settings-about-ai = What AI agents may use: what is in no project, texts, the spam filter.
@@ -7245,6 +7246,9 @@ calls-rang-expecting = You were expecting a call: numbers nobody knows rang.
 calls-rang-screening-off = Call screening was off.
 calls-rang-work-hours = Call screening rests in your work and admin hours, as you chose.
 calls-rang-screening = Your call screening lets such numbers ring then.
+calls-rang-line-unknown = This phone's calls let numbers not in your contacts ring { $context }.
+calls-rang-line-hidden = This phone's calls let hidden numbers ring { $context }.
+calls-rang-change = Change
 calls-history-called = You had called this number in the last two weeks: it rings as your contacts do.
 calls-history-unverified = Your network could not verify the number.
 calls-may-have-left = They may have left a message.
@@ -7441,6 +7445,8 @@ screening-called = Numbers you called in the last 14 days ring as your contacts 
 screening-called-help = So that someone you called can call you back: such a number rings when your contacts may, and while you expect a call. The numbers you call are kept 14 days on { device-this }, only while this is on.
 screening-hears = A declined caller hears what they hear when you decline a call by hand: your operator sends them to your voicemail at once.
 screening-expecting = While you expect a call (the status line, or the notification that keeps your devices in step), numbers nobody knows, hidden numbers and numbers you called lately ring, even where your contacts wait; never your blocked numbers, automated callers, numbers that cannot be a caller's or failed verifications. The people you know ring as their rows say.
+screening-line = These two rows set this phone's own calls, moment by moment: the same rows as its table under Calls, so there is one setting for each.
+screening-line-named = These two rows set the calls of { $phone }, this phone, moment by moment: the same rows as its table under Calls, so there is one setting for each.
 
 ## sioul spam: Sioul's own spam filter, learned on this computer (crates/sioul-learn)
 spam-stage-labels = Reading the corpus, and each message's label…
@@ -9881,6 +9887,7 @@ invoices-settings-platform-help = From 1 September 2027 your invoices to French 
 
 ## Settings ▸ Devices and `sioul devices`: every device in one table (crates/sioul-sync/src/device_table.rs, DevicesTab.qml, docs/database.md, "Devices")
 settings-tab-devices = Devices
+settings-tab-calls = Calls
 devices-title = Your devices
 devices-help = Every device Sioul shares with, this one first: what each is, when it was last opened and when it last shared, its Sioul, what you say it is for, and what it shares. Names and what each device is for travel with your settings. Each device then brings forward only what it is for, at the hours for it; with nothing ticked, everything comes there, as before.
 devices-alone = This device does not share with your other devices, so it is the only one listed. Settings ▸ Sharing sets it up.

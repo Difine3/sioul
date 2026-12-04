@@ -109,6 +109,10 @@ The notes folder is the Notes page's, in its ⚙ ([Your notes folder](notes.md#y
 - **Between your devices**: sharing with your other devices what Sioul keeps on this one, part by part, sealed with a passphrase; your notes and papers too, if you switch them on. See [Sharing between your devices](sharing.md).
 - **Show earlier versions**: what another device's change replaced here, kept on this device, with **Put back** ([Putting back an older version](sharing.md#putting-back-an-older-version)).
 
+## Calls {#calls}
+
+A tab of its own, before **Devices**, so that calls are easy to find: it opens this phone's card in Devices (on a computer, the first phone's), its **Calls** and its call screening unfolded. Numbers not in your contacts, hidden numbers, who rings when and blocking are set there, on each phone's card. See [Calls](calls.md#the-call-screening).
+
 ## Devices {#devices}
 
 Every device you share with, this one first, each on a short card; in a wide window, the cards line up as a table of four columns: the device, what it is, how it is now, what it is for. The rest is under each card's **Details**, closed until you open it; each card stays as you left it, on this device.

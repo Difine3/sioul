@@ -45,6 +45,12 @@ Item {
             page.shareMade = true
         // A section asked for (a link, a step of the pictures) opens, on a phone too.
         page.listShown = false
+        // Calls: the phone's card in Devices, its Calls unfolded; Back on a phone returns to the list.
+        if (page.section === "calls")
+            Qt.callLater(() => {
+                page.showSetting("devices.calls")
+                page.linked = false
+            })
     }
     // One tab at a time: how it looks, the hours, what reaches you, the words,
     // reminders, the pauses, your folder and sharing, your devices, invoices;
@@ -54,7 +60,10 @@ Item {
     // What a phone sets up (its calls, what Android must allow, other apps'
     // notifications, its texts) is in its own card in Devices (design of 18
     // November 2026: the tab "This phone" merged into it).
-    readonly property var sections: ["look", "hours", "attention", "rules", "words", "reminders", "pauses", "files", "devices", "invoices", "extensions", "ai"]
+    // Calls (her word of 4 December 2026: easy to find): one step from the first page, it opens
+    // the Calls of this phone's card, else of the first phone's, unfolded with its call screening
+    // (`settings:devices.calls`); a place to reach them, no setting of its own.
+    readonly property var sections: ["look", "hours", "attention", "rules", "words", "reminders", "pauses", "files", "calls", "devices", "invoices", "extensions", "ai"]
     // On Android. The system's; the layout test of the tabs sets it to
     // measure a phone's row (tst_settingstabs.qml).
     property bool android: Qt.platform.os === "android"
@@ -82,6 +91,8 @@ Item {
             return page.sioul.text("settings-about-pauses")
         case "files":
             return page.sioul.text("settings-about-files")
+        case "calls":
+            return page.sioul.text("settings-about-calls")
         case "devices":
             return page.sioul.text("settings-about-devices")
         case "invoices":
@@ -264,7 +275,7 @@ Item {
             // A door into a device's card: its Details opened, its section unfolded, brought into
             // view by the tab once laid out (DevicesTab.reveal, `shown`); else the tab.
             const devices = devicesLoader.item as DevicesTab
-            if (devices && ["devices.here", "devices.calls", "devices.apps"].includes(toSetting.key)) {
+            if (devices && (["devices.here", "devices.calls", "devices.apps"].includes(toSetting.key) || toSetting.key.startsWith("devices.calls/"))) {
                 devices.reveal(toSetting.key.slice("devices.".length))
                 return
             }

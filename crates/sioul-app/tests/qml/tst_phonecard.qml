@@ -536,6 +536,9 @@ Item {
             verify(shownSpy.signalArguments[0][0] === calls, "the page told what to scroll to")
             verify(calls.mapToItem(tab, 0, 0).y > walk(tab, i => i.objectName === "device-phone", [])[0].mapToItem(tab, 0, 0).y, "laid out inside the card by then")
             verify(named("phoneCard-phone").reveal("calls") === calls)
+            // A call's Change (CallCard.qml): that phone's Calls, the keyboard's focus at the very cell.
+            verify(tab.reveal("calls/phone/cell.unknown.work") === calls)
+            tryVerify(() => { const c = named("callsCell-unknown-work") || named("callsRow-unknown"); return c !== null && c.activeFocus }, 3000, "the cell, or its row at a phone's width")
             compare(tab.reveal("apps"), null, "no app has times of its own")
             compare(tab.doorSaid, "devices-door-no-apps", "said in a line (L17)")
             verify(named("fold-lists") === null || !showing(named("fold-lists")))

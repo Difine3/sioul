@@ -109,6 +109,10 @@ Le dossier des notes est à la page Notes, dans son ⚙ ([Votre dossier de notes
 - **Entre vos appareils** : partager avec vos autres appareils ce que Sioul garde sur celui-ci, partie par partie, scellé par une phrase de passe ; vos notes et vos papiers aussi, si vous les activez. Voir [Partager entre vos appareils](sharing.md).
 - **Voir les versions précédentes** : ce qu’un changement venu d’un autre appareil a remplacé ici, gardé sur cet appareil, avec **Remettre** ([Remettre une version précédente](sharing.md#putting-back-an-older-version)).
 
+## Appels {#calls}
+
+Un onglet à part, avant **Appareils**, pour trouver les appels facilement : il ouvre la fiche de ce téléphone dans Appareils (sur un ordinateur, celle du premier téléphone), ses **Appels** et son filtrage des appels dépliés. Les numéros absents de vos contacts, les numéros masqués, qui sonne quand et le blocage se règlent là, sur la fiche de chaque téléphone. Voir [Les appels](calls.md#the-call-screening).
+
 ## Appareils {#devices}
 
 Chaque appareil avec lequel vous partagez, celui-ci d’abord, chacun sur une carte courte ; dans une fenêtre large, les cartes s’alignent en un tableau de quatre colonnes : l’appareil, ce qu’il est, où il en est maintenant, ce à quoi il sert. Le reste est dans les **Détails** de chaque carte, fermés jusqu’à ce que vous les ouvriez ; chaque carte reste comme vous l’avez laissée, sur cet appareil.

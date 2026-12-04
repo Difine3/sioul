@@ -59,6 +59,37 @@ ColumnLayout {
 
     spacing: 8
 
+    // A door's cell or switch ("cell.unknown.work", "switch.twice": a call's Change, CallCard.qml):
+    // its row opened at a phone's width, its switch's "More" too, the keyboard's focus on it.
+    // Whether it was found (made once its fold opened: PhoneCard.qml asks again until it is).
+    function focusOn(target) {
+        const parts = target.split(".")
+        let name = ""
+        if (parts[0] === "cell" && parts.length === 3) {
+            line.openRow = parts[1]
+            name = "callsCell-" + parts[1] + "-" + parts[2]
+        } else if (parts[0] === "switch" && parts.length === 2) {
+            if ((line.view.switches || []).some(s => s.key === parts[1] && s.more === true))
+                line.more = true
+            name = "callsSwitch-" + parts[1]
+        }
+        const find = (item, wanted) => {
+            if (item.objectName === wanted && item.visible)
+                return item
+            for (let i = 0; i < item.children.length; i++) {
+                const found = find(item.children[i], wanted)
+                if (found)
+                    return found
+            }
+            return null
+        }
+        // At a phone's width a cell shows once its row is open; else its row's line takes the focus.
+        const item = name === "" ? null : find(line, name) || (parts[0] === "cell" ? find(line, "callsRow-" + parts[1]) : null)
+        if (item)
+            item.forceActiveFocus(Qt.TabFocusReason)
+        return item !== null
+    }
+
     component Said: Label {
         Layout.fillWidth: true
         textFormat: Text.PlainText
