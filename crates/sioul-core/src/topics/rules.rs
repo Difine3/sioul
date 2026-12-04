@@ -390,6 +390,10 @@ mod tests {
         let shipped = Matcher::new(&super::super::presets::built_in(), &crate::presets::Presets::default());
         let sign_in = shipped.presets.iter().position(|p| p.id == "sign-in").unwrap();
         assert_eq!(shipped.topic_for(&topics, sign_in), Some(1));
+        // Only names that say sign-in alone: a "Sécurité sociale" (health insurance) or an
+        // "Internet connection" never takes the codes.
+        let others = [Topic { id: "secu".into(), name: "Sécurité sociale".into(), ..Topic::default() }, Topic { id: "box".into(), name: "Connexion internet".into(), ..Topic::default() }, Topic { id: "it".into(), name: "Sicurezza".into(), ..Topic::default() }];
+        assert_eq!(shipped.topic_for(&others, sign_in), None);
         assert_eq!(shipped.find_subject(Some("x.example"), "Réinitialisation de votre mot de passe"), Some(sign_in));
         assert_eq!(shipped.presets[shipped.find_subject(Some("x.example"), "Votre colis est en route").unwrap()].id, "orders");
     }

@@ -307,16 +307,12 @@
         "sign-in",
         "password",
         "passwords",
-        "security",
-        "connexion",
         "mot de passe",
         "mots de passe",
         "identifiants",
-        "sécurité",
         "anmeldung",
         "passwort",
-        "contraseña",
-        "sicurezza"
+        "contraseña"
       ],
       "rules": {
         "subjects": [
