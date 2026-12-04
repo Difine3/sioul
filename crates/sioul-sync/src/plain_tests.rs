@@ -294,7 +294,7 @@ impl Bench {
     }
 
     fn pair(&self, device: &str) -> Pair {
-        Pair { name: "notes".into(), local: self.dir.join(device).join("notes"), base: self.base.clone(), place: self.place.clone(), left_out: ["sioul-shared"].iter().chain(crate::share::not_notes()).map(|s| s.to_string()).collect(), frugal: self.frugal }
+        Pair { name: "notes".into(), local: self.dir.join(device).join("notes"), base: self.base.clone(), place: self.place.clone(), left_out: ["sioul-shared"].iter().chain(crate::share::not_notes()).map(|s| s.to_string()).collect(), frugal: self.frugal, typed: true }
     }
 
     fn step(&self, device: &str) -> Outcome {
@@ -375,6 +375,26 @@ fn a_first_step_sends_every_file_as_it_is() {
     assert!(files.folders().contains("dav/Notes/admin"));
     let again = bench.step("a");
     assert_eq!((again.sent, again.fetched), (0, 0), "{again:?}");
+}
+
+/// A place whose name the person did not type (the default "Notes") is
+/// used when it is there, never made (the hard rule of 3 December 2026):
+/// missing, nothing is made nor sent, and the step says so; typed, it is
+/// made; a server that refuses to make it (403) is said calmly too.
+#[test]
+fn a_place_is_made_only_under_a_typed_name() {
+    let (files, base) = server();
+    let bench = Bench::new("untyped", base);
+    bench.write("a", "Plan.md", b"# Plan\n");
+    let mut pair = bench.pair("a");
+    pair.typed = false;
+    let outcome = step(&bench.dir.join("a").join("state"), &pair, &bench.login, "Phone", NOW);
+    assert_eq!(outcome.held, Some(Held::NoPlace), "{outcome:?}");
+    assert_eq!((files.seen("MKCOL"), outcome.sent), (0, 0), "nothing made, nothing sent");
+    files.refuse("MKCOL", 403);
+    pair.typed = true;
+    let outcome = step(&bench.dir.join("a").join("state"), &pair, &bench.login, "Phone", NOW + 60_000);
+    assert_eq!(outcome.held, Some(Held::NoRight), "{outcome:?}");
 }
 
 /// A blank profile beside a server that holds notes: every one comes, byte

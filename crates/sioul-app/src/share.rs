@@ -3527,6 +3527,7 @@ pub(crate) fn server_problem(code: &str) -> String {
     let about = || about.to_string();
     match kind {
         "no-place" => tr().text("share-server-no-place", None),
+        "no-right" => say("share-server-no-right", &[("host", about())]),
         "no-files" => say("share-server-no-files", &[("host", about())]),
         "no-password" => tr().text("share-server-no-password", None),
         "login" => say("share-server-refused", &[("host", about())]),

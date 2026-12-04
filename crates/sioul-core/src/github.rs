@@ -25,8 +25,8 @@ use crate::lines;
 /// The id of the extension GitHub's issues come through.
 pub const EXTENSION: &str = "github";
 /// The list Sioul's own connector kept them in, on this device (`local/github`):
-/// the list the extension's sets are given at the move.
-pub const LIST_NAME: &str = "GitHub";
+/// the list the extension's sets are given at the move, when it is there
+/// (never made for it since 3 December 2026).
 pub const LIST_ID: &str = "github";
 /// The keyring entry Sioul's own connector kept its token under: handed to
 /// the extension's sign-in at the move, then forgotten.

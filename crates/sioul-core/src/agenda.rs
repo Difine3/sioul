@@ -5045,6 +5045,65 @@ mod tests {
         assert!(wrong.is_empty(), "each name covers the lines it says, no more, no fewer:\n{}", wrong.join("\n"));
     }
 
+    /// Over the programs' sources, tests aside: every place that makes a
+    /// calendar, an address book, a task list or a folder on a server, or
+    /// queues one for the next sync (`MKCALENDAR`, an extended or a plain
+    /// `MKCOL`, Google's `calendars.insert` and `tasklists.insert`, IMAP's
+    /// `CREATE`, `vdir::create` and `create_as`), is named in
+    /// `tests/server-makers.txt` by its file, its function and its words,
+    /// under why its name is one the person typed, or why what it makes is
+    /// no server resource of its own (the hard rule of 3 December 2026: no
+    /// server resource made by Sioul by itself; a person may have no right
+    /// to make one). A new one fails until it is named there with why; a
+    /// name that covers no line fails too.
+    #[test]
+    fn no_server_resource_without_a_typed_name() {
+        let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let makers = ["\"MKCALENDAR\"", "\"MKCOL\"", ".mkcol(", "\"POST\", \"/calendars\"", "\"/users/@me/lists\"", "session.create(", "vdir::create(", "vdir::create_as(", "crate::vdir::create", " create_as(kind", "make_calendar("];
+        let list = include_str!("../tests/server-makers.txt");
+        let named: Vec<(&str, &str, &str, usize)> = list
+            .lines()
+            .enumerate()
+            .filter(|(_, l)| !l.trim().is_empty() && !l.starts_with('#'))
+            .map(|(i, l)| match l.split('\t').collect::<Vec<_>>().as_slice() {
+                [file, function, words] => (*file, *function, *words, i + 1),
+                _ => panic!("server-makers.txt:{}: file, function, words, by tabs: {l}", i + 1),
+            })
+            .collect();
+        let mut sources = Vec::new();
+        let mut stack = vec![crates.clone()];
+        while let Some(dir) = stack.pop() {
+            for entry in std::fs::read_dir(&dir).into_iter().flatten().filter_map(Result::ok) {
+                let path = entry.path();
+                let name = entry.file_name().to_string_lossy().to_string();
+                if path.is_dir() && name != "target" && name != "tests" {
+                    stack.push(path);
+                } else if name.ends_with(".rs") && !name.contains("tests") && !name.contains("bench") && path.components().any(|c| c.as_os_str() == "src") {
+                    sources.push(path);
+                }
+            }
+        }
+        sources.sort();
+        let (mut astray, mut covered) = (Vec::new(), vec![0usize; named.len()]);
+        for path in sources {
+            let file = path.strip_prefix(&crates).unwrap_or(&path).to_string_lossy().replace('\\', "/");
+            for (_, function, line) in lines_of(&std::fs::read_to_string(&path).unwrap_or_default()) {
+                let Some(maker) = makers.iter().find(|m| line.contains(*m)) else { continue };
+                // Its own definition, and a stand-in server's answer in a test helper, are no maker.
+                if line.trim_start().starts_with("pub fn ") || line.trim_start().starts_with("fn ") || line.trim_start().starts_with("pub(crate) fn ") {
+                    continue;
+                }
+                match named.iter().position(|(f, n, words, _)| *f == file && *n == function && line.contains(words)) {
+                    Some(k) => covered[k] += 1,
+                    None => astray.push(format!("{file}\t{function}\t{}", maker.trim())),
+                }
+            }
+        }
+        assert!(astray.is_empty(), "a server resource made without a typed name (the hard rule of 3 December 2026): ask the person to choose one or type a name, then name it in tests/server-makers.txt with why:\n{}", astray.join("\n"));
+        let unused: Vec<String> = named.iter().zip(&covered).filter(|(_, n)| **n == 0).map(|((f, n, w, at), _)| format!("server-makers.txt:{at}: {f} {n} {w}")).collect();
+        assert!(unused.is_empty(), "named, found nowhere:\n{}", unused.join("\n"));
+    }
+
     /// The door's names, and who may name them (file, function, name): the
     /// door's own chain, then the window's acts, then its start.
     const DOOR: [&str; 5] = ["write_organized", "remove_organized", "guard_organized", "may_organize", "open_organizer_door"];

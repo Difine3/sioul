@@ -110,6 +110,11 @@ pub struct Pair {
     pub left_out: Vec<String>,
     /// A metered line: files of `METERED_LARGEST` or more wait.
     pub frugal: bool,
+    /// The person typed `place` (Settings ▸ Sharing): missing there, it is
+    /// made. Unsaid, the default name ("Notes") is used only when it is
+    /// there already, never made (the hard rule of 3 December 2026: no
+    /// server resource made by Sioul under a name it chose).
+    pub typed: bool,
 }
 
 /// NFC, the form Nextcloud keeps names in.
@@ -386,6 +391,12 @@ pub enum Held {
     ManyGoneHere(usize),
     /// The server could not be asked: why.
     Server(String),
+    /// The folder there is not there, and its name was not typed: nothing
+    /// made, until the person names a folder in Settings ▸ Sharing.
+    NoPlace,
+    /// The server refused to make the folder typed: the account may not make
+    /// folders there.
+    NoRight,
 }
 
 /// A file here: its size and time, and its own name (its key is in NFC).
@@ -585,8 +596,16 @@ pub(crate) fn step_with(state: &Path, pair: &Pair, login: &Login, device: &str, 
     let full = journal.folders.is_empty() || now - journal.listed >= FULL_EVERY || now < journal.listed;
     let tree = match list_there(&server, pair, &journal, full) {
         Ok(tree) => tree,
+        Err(SyncError::NotFound(_)) if journal.files.is_empty() && !pair.typed => {
+            outcome.held = Some(Held::NoPlace);
+            return outcome;
+        }
         Err(SyncError::NotFound(_)) if journal.files.is_empty() => match make_place(&server, pair) {
             Ok(()) => Tree { files: BTreeMap::new(), folders: BTreeMap::new(), listed: 0 },
+            Err(SyncError::Server(e)) if e == "MKCOL: 403" => {
+                outcome.held = Some(Held::NoRight);
+                return outcome;
+            }
             Err(e) => {
                 outcome.held = Some(Held::Server(e.to_string()));
                 return outcome;
@@ -822,7 +841,9 @@ pub(crate) fn step_with(state: &Path, pair: &Pair, login: &Login, device: &str, 
     outcome
 }
 
-/// The place there made, each of its folders (`MKCOL`): the first step with nothing there yet.
+/// The place there made, each of its folders (`MKCOL`): the first step with
+/// nothing there yet, for a place whose name the person typed alone
+/// (`Pair::typed`).
 fn make_place(server: &Server, pair: &Pair) -> Result<(), SyncError> {
     let mut at = pair.base.clone();
     for name in pair.place.split('/').filter(|n| !n.is_empty()) {

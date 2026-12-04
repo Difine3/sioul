@@ -270,6 +270,8 @@ Item {
             verify(button("Start sharing there") === null, "no new sharing offered")
             const typed = fields()
             compare(typed.length, 2, "its place, the passphrase once")
+            compare(typed[0].text, "", "no folder name chosen by Sioul")
+            typed[0].text = "Documents/Sioul"
             typed[1].text = "quiet harbour at dawn"
             press("Join")
             press("Look again")
@@ -281,7 +283,7 @@ Item {
             verify(shown("No folder shared by Sioul was found there.") !== null)
             const typed = fields()
             compare(typed.length, 3, "its place, the passphrase, once more")
-            compare(typed[0].text, "Documents/Sioul")
+            typed[0].text = "Documents/Sioul"
             typed[1].text = "quiet harbour at dawn"
             typed[2].text = "quiet harbour at dawn"
             press("Start sharing there")

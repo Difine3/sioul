@@ -131,10 +131,8 @@ fn when(start: i64, end: i64) -> String {
     }
 }
 
-/// The calendar a task's blocks go into, made when it is the calendar for
-/// blocks on a server and not there yet (`blocks::calendar_of`); never one
-/// made on this device by itself: the calendar new events go into, else
-/// none, said.
+/// The calendar a task's blocks go into (`blocks::calendar_of`): never one
+/// made by Sioul, on a server or here (3 December 2026); none, said.
 pub(crate) fn calendar_for(task: &Task) -> Result<Collection, String> {
     blocks::calendar_of(&load_config(), task, tr())
 }
@@ -223,9 +221,10 @@ pub(crate) fn pin(qt: &QtThread, shared: &Arc<Shared>, uid: &str, at: &str, minu
     }
     .max(blocks::SHORTEST);
     let end = start + i64::from(minutes) * 60;
-    // A task of a list kept on this device that no calendar of its own can take (review R3):
-    // its time kept on the task itself, never sent to a server's calendar, no calendar made.
-    if current.is_none() && blocks::kept_here(&task) && matches!(blocks::place_of(&load_config(), &task), blocks::Place::Nowhere) {
+    // A task that no calendar can take (review R3 for a list kept on this device; any list since
+    // the hard rule of 3 December 2026, no calendar made by Sioul): its time kept on the task
+    // itself, never sent to a calendar it was not given, no calendar made.
+    if current.is_none() && matches!(blocks::place_of(&load_config(), &task), blocks::Place::Nowhere) {
         return given_here(qt, shared, &task, start, end, &now);
     }
     let mut written = Vec::new();
@@ -290,7 +289,8 @@ fn given_here(qt: &QtThread, shared: &Arc<Shared>, task: &Task, start: i64, end:
         return e;
     }
     let written = vec![Written { path, before: Some(before), after: Some(text) }];
-    let line = say("task-time-kept-here", &[("what", task.title.clone()), ("time", when(start, end))]);
+    let said = if blocks::kept_here(task) { "task-time-kept-here" } else { "task-time-kept-on-task" };
+    let line = say(said, &[("what", task.title.clone()), ("time", when(start, end))]);
     mail::offer_back(qt, shared, line, move |qt, shared| {
         let problem = put_back(shared, &written);
         work::show_work(qt, shared);

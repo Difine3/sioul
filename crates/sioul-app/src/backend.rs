@@ -3227,15 +3227,15 @@ pub mod qobject {
         #[qinvokable]
         fn extension_accept(self: Pin<&mut Sioul>, id: &QString);
 
-        /// The calendar an extension's agenda goes into: `choice` "new:<account>" or "place:<account/id>".
+        /// The calendar an extension's agenda goes into: `choice` "new:<account>/<name typed>" or "place:<account/id>".
         #[qinvokable]
         fn extension_calendar(self: Pin<&mut Sioul>, id: &QString, agenda: &QString, choice: &QString);
 
-        /// The address book an extension's set of contacts goes into: `choice` "new:<account>" or "place:<account/id>".
+        /// The address book an extension's set of contacts goes into: `choice` "new:<account>/<name typed>" or "place:<account/id>".
         #[qinvokable]
         fn extension_book(self: Pin<&mut Sioul>, id: &QString, set: &QString, choice: &QString);
 
-        /// The task list an extension's set of tasks goes into: `choice` "" (not brought), "new:<account>" or "place:<account/id>".
+        /// The task list an extension's set of tasks goes into: `choice` "" (not brought), "new:<account>/<name typed>" or "place:<account/id>".
         #[qinvokable]
         fn extension_list(self: Pin<&mut Sioul>, id: &QString, set: &QString, choice: &QString);
 

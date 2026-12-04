@@ -274,12 +274,14 @@ Item {
             kids.activated(3)
             kids.activated(0)
             compare(mock.asked, [], "the one already chosen, and Choose…, ask nothing")
-            // A new calendar: Agenda ⚙'s form, its account and name proposed, whose it is asked there;
-            // once made, written as the agenda's line writes it, then chosen.
+            // A new calendar: Agenda ⚙'s form, its account proposed, its name typed (never one
+            // Sioul gives, 3 December 2026), whose it is asked there; once made, written as the
+            // agenda's line writes it, then chosen.
             none.activated(1)
             const form = find(tab, "extensionNewCalendar:p-1")
             verify(form !== null && form.visible, "the form that makes a calendar")
-            compare(find(form, "agendaNewName").text, "Timetable: <b>Alex</b>")
+            compare(find(form, "agendaNewName").text, "", "no name proposed")
+            find(form, "agendaNewName").text = "Timetable: <b>Alex</b>"
             const whose = find(form, "agendaWhose")
             whose.activated(3)
             compare(form.whose, "partner")
@@ -355,11 +357,20 @@ Item {
             compare(none.currentIndex, 0, "Choose…, while none is chosen")
             compare(chosen.currentIndex, 2, "the address book chosen")
             compare(none.model.length, 4, "Choose…, a new one on the account, the person's own, a new one here")
+            // A new one: its name typed under the box, never one Sioul gives (3 December 2026).
             none.activated(1)
+            compare(mock.asked, [], "nothing made before a name")
+            const name = find(tab, "extensionBookName:clients")
+            const makeIt = find(tab, "extensionBookMake:clients")
+            verify(name.visible && !makeIt.enabled, "a name asked first")
+            name.text = "Salon clients"
+            mouseClick(makeIt)
             chosen.activated(2)
             chosen.activated(0)
             none.activated(3)
-            compare(mock.asked, ["book timetable clients new:cloud", "book timetable clients new:local"], "the one already chosen, and Choose…, ask nothing")
+            find(tab, "extensionBookName:clients").text = "Clients here"
+            mouseClick(find(tab, "extensionBookMake:clients"))
+            compare(mock.asked, ["book timetable clients new:cloud/Salon clients", "book timetable clients new:local/Clients here"], "the one already chosen, and Choose…, ask nothing")
         }
 
         // Reported on 3 December 2026: a choice in a combo box sent the whole page back

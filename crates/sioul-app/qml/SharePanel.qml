@@ -534,7 +534,10 @@ ColumnLayout {
             visible: panel.byServer
             Layout.columnSpan: 2
             Layout.fillWidth: true
-            text: "Documents/Sioul"
+            // Typed by the person, never a name Sioul chooses: missing there, it is made under
+            // this name (the hard rule of 3 December 2026). The example is a placeholder only.
+            text: ""
+            placeholderText: "Documents/Sioul"
             Accessible.name: panel.sioul.text("share-server-place")
         }
         Label {

@@ -60,6 +60,21 @@ Item {
     // The account it is made on.
     property string makingOn: ""
     property var setup: ({ accounts: [], persons: {} })
+    // A new address book or task list asked for a set ("book:<extension>/<set>" or
+    // "list:<extension>/<set>"), and the account it goes on: made only under the name
+    // typed, never one Sioul chooses (the hard rule of 3 December 2026).
+    property string naming: ""
+    property string namingOn: ""
+
+    // The name typed for a new address book or list, sent as "new:<account>/<name>".
+    function named(kind, id, setId, name) {
+        const choice = "new:" + tab.namingOn + "/" + name.trim()
+        tab.naming = ""
+        if (kind === "book")
+            tab.sioul.extensionBook(id, setId, choice)
+        else
+            tab.sioul.extensionList(id, setId, choice)
+    }
 
     // A calendar chosen for an agenda: kept, unless it is "Choose…" or the one already chosen.
     // A new one is made first with the form of Agenda ⚙'s New agenda… (NewAgendaForm.qml),
@@ -78,12 +93,24 @@ Item {
 
     // An address book chosen for a set of contacts: the same.
     function chooseBook(id, contactSet, choice) {
+        if (choice.indexOf("new:") === 0) {
+            tab.namingOn = choice.slice(4)
+            tab.naming = "book:" + id + "/" + contactSet.id
+            return
+        }
+        tab.naming = ""
         if (choice !== "" && choice !== "place:" + contactSet.place)
             tab.sioul.extensionBook(id, contactSet.id, choice)
     }
 
     // A task list chosen for a set of tasks, or "" for not brought: kept, unless it is the one already chosen.
     function chooseList(id, taskSet, choice) {
+        if (choice.indexOf("new:") === 0) {
+            tab.namingOn = choice.slice(4)
+            tab.naming = "list:" + id + "/" + taskSet.id
+            return
+        }
+        tab.naming = ""
         const now = taskSet.place === "" ? "" : "place:" + taskSet.place
         if (choice !== now)
             tab.sioul.extensionList(id, taskSet.id, choice)
@@ -382,7 +409,8 @@ Item {
                                 accounts: tab.setup.accounts || []
                                 persons: tab.setup.persons || ({})
                                 eventsOnly: true
-                                Component.onCompleted: newCalendar.begin(tab.makingOn, agenda.modelData.name)
+                                // Its name typed by the person: none given (3 December 2026).
+                                Component.onCompleted: newCalendar.begin(tab.makingOn, "")
                                 onMade: place => {
                                     tab.making = ""
                                     tab.sioul.extensionCalendar(offer.modelData.id, agenda.modelData.id, "place:" + place)
@@ -440,6 +468,32 @@ Item {
                             Accessible.name: tab.sioul.textWith("extension-book-for", "name", contactSet.modelData.name)
                             onActivated: index => tab.chooseBook(offer.modelData.id, contactSet.modelData, contactSet.choices[index].choice)
                         }
+                        RowLayout {
+                            visible: tab.naming === "book:" + offer.modelData.id + "/" + contactSet.modelData.id
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: 460
+                            spacing: 6
+
+                            TextField {
+                                id: bookName
+
+                                objectName: "extensionBookName:" + contactSet.modelData.id
+                                Layout.fillWidth: true
+                                placeholderText: tab.sioul.text("books-new-name")
+                                Accessible.name: placeholderText
+                            }
+                            Button {
+                                objectName: "extensionBookMake:" + contactSet.modelData.id
+                                enabled: bookName.text.trim() !== ""
+                                text: tab.sioul.text("books-make")
+                                onClicked: tab.named("book", offer.modelData.id, contactSet.modelData.id, bookName.text)
+                            }
+                            Button {
+                                flat: true
+                                text: tab.sioul.text("ui-cancel")
+                                onClicked: tab.naming = ""
+                            }
+                        }
                     }
                 }
                 // Each set of tasks it brought: its name as the extension gave it (plain text, never
@@ -484,6 +538,32 @@ Item {
                             currentIndex: Math.max(0, taskSet.choices.findIndex(c => c.choice === (taskSet.modelData.place === "" ? "" : "place:" + taskSet.modelData.place)))
                             Accessible.name: tab.sioul.textWith("extension-list-for", "name", taskSet.modelData.name)
                             onActivated: index => tab.chooseList(offer.modelData.id, taskSet.modelData, taskSet.choices[index].choice)
+                        }
+                        RowLayout {
+                            visible: tab.naming === "list:" + offer.modelData.id + "/" + taskSet.modelData.id
+                            Layout.fillWidth: true
+                            Layout.maximumWidth: 460
+                            spacing: 6
+
+                            TextField {
+                                id: listName
+
+                                objectName: "extensionListName:" + taskSet.modelData.id
+                                Layout.fillWidth: true
+                                placeholderText: tab.sioul.text("books-new-name")
+                                Accessible.name: placeholderText
+                            }
+                            Button {
+                                objectName: "extensionListMake:" + taskSet.modelData.id
+                                enabled: listName.text.trim() !== ""
+                                text: tab.sioul.text("task-make-list")
+                                onClicked: tab.named("list", offer.modelData.id, taskSet.modelData.id, listName.text)
+                            }
+                            Button {
+                                flat: true
+                                text: tab.sioul.text("ui-cancel")
+                                onClicked: tab.naming = ""
+                            }
                         }
                     }
                 }

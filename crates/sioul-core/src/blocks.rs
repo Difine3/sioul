@@ -48,9 +48,10 @@ pub const TURN: &str = "X-SIOUL-TURN";
 pub const BLOCK_OF: &str = "tag:aurelienpierre.com,2026:sioul/rel/block-of";
 /// The link from a task to its block.
 pub const TIME_BLOCK: &str = "tag:aurelienpierre.com,2026:sioul/rel/time-block";
-/// The calendar made for blocks at first use, the same on every device: its
-/// folder here and its address on the server (made with `MKCALENDAR` at the
-/// next sync; one another device made already counts as made).
+/// The folder of the calendar for blocks Sioul made at first use until
+/// 4 December 2026, the same on every device. Sioul makes it no more (the
+/// hard rule of 3 December 2026: no server resource made by Sioul itself);
+/// one made before is still used.
 pub const CALENDAR: &str = "planned-tasks";
 /// A block's alarm, when Tasks ⚙ asks for one: five minutes before it starts.
 pub const ALARM_BEFORE: &str = "-PT5M";
@@ -374,39 +375,34 @@ pub fn default_minutes(task: &Task, laid: Option<u32>, default_estimate: u32) ->
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Place {
     Found(Collection),
-    /// The calendar for blocks, to make on this account's server (never on
-    /// this device: only the person adds a calendar there, 27 November 2026).
-    Make(String),
-    /// No calendar can take them: none chosen, none to make on a server, no
-    /// calendar for new events. Said; nothing made.
+    /// No calendar can take them: none chosen, none made for blocks before,
+    /// no calendar for new events. The time stays on the task itself, said;
+    /// nothing made, on a server or here (3 December 2026).
     Nowhere,
 }
 
 /// Where a task's blocks go: the calendar chosen in Tasks ⚙ (`chosen`,
-/// "account/id") while it can be written and takes events; else the one made
-/// for them on the account of the task's list (`list_account`). For a list
-/// kept on this device, or on an account that makes no calendar from Sioul
-/// (`makes`: Google's makes none): the calendar for blocks this device holds
-/// already (made before 28 November 2026, kept), else the calendar new
-/// events go into (`events`, "account/id", `agenda::default_calendar`), for
-/// a list kept on this device only when that calendar is on this device too:
-/// a task kept off servers never sends its time to one unless you chose that
-/// calendar for blocks yourself (review R3 of 28 November 2026). Sioul never
-/// makes a calendar on this device by itself (decided 27 November 2026:
-/// calendars are added by hand only); with none, `Nowhere`, and the window
-/// keeps the time on the task itself (`blocks::given_at`).
-pub fn place_for(chosen: &str, list_account: &str, calendars: &[Collection], makes: bool, events: Option<&str>) -> Place {
+/// "account/id") while it can be written and takes events; else the
+/// calendar for blocks made before on the account of the task's list
+/// (`list_account`), then the one this device holds (made before 28 November
+/// 2026, kept); else the calendar new events go into (`events`,
+/// "account/id", `agenda::default_calendar`), for a list kept on this device
+/// only when that calendar is on this device too: a task kept off servers
+/// never sends its time to one unless you chose that calendar for blocks
+/// yourself (review R3 of 28 November 2026). Sioul never makes a calendar
+/// by itself, on a server or here (the hard rule of 3 December 2026: a
+/// person may have no right to make one, only to use what was given); with
+/// none, `Nowhere`, and the window keeps the time on the task itself
+/// (`blocks::given_at`) and says where to choose or make one.
+pub fn place_for(chosen: &str, list_account: &str, calendars: &[Collection], events: Option<&str>) -> Place {
     let writable = |c: &&Collection| !c.read_only && c.holds("VEVENT");
     let at = |place: &str| calendars.iter().filter(writable).find(|c| format!("{}/{}", c.account, c.id) == place).cloned();
     if let Some(found) = Some(chosen).filter(|c| !c.is_empty()).and_then(at) {
         return Place::Found(found);
     }
     let local = list_account.is_empty() || list_account == vdir::LOCAL;
-    if !local && makes {
-        return match calendars.iter().find(|c| c.account == list_account && c.id == CALENDAR && !c.read_only) {
-            Some(found) => Place::Found(found.clone()),
-            None => Place::Make(list_account.to_string()),
-        };
+    if let Some(found) = calendars.iter().filter(writable).find(|c| !local && c.account == list_account && c.id == CALENDAR) {
+        return Place::Found(found.clone());
     }
     if let Some(found) = calendars.iter().find(|c| c.account == vdir::LOCAL && c.id == CALENDAR && !c.read_only) {
         return Place::Found(found.clone());
@@ -439,14 +435,12 @@ pub fn to_come_of(uid: &str, chosen: &str, now: i64, zone: &TimeZone) -> Vec<std
     found.into_iter().filter(|b| b.task == uid && !b.read_only && !b.recurring && !b.with_others && b.anchor.is_none() && b.start > now && seen.insert(b.key.clone())).map(|b| std::path::PathBuf::from(b.key)).collect()
 }
 
-/// The calendar a task's blocks go into, made when it is the calendar for
-/// blocks on a server and not there yet (`place_for`), named in `tr`'s
-/// language (the window's `blocks::calendar_for`, for agents); none, said,
-/// when no calendar can take them.
+/// The calendar a task's blocks go into (`place_for`; the window's
+/// `blocks::calendar_for`, for agents); none, said in `tr`'s language, when
+/// no calendar can take them: nothing is ever made for them.
 pub fn calendar_of(config: &crate::config::Config, task: &Task, tr: &crate::i18n::Translator) -> Result<Collection, String> {
     match place_of(config, task) {
         Place::Found(calendar) => Ok(calendar),
-        Place::Make(account) => make_calendar(&account, &tr.text("blocks-calendar", None)),
         Place::Nowhere => Err(tr.text("blocks-no-calendar", None)),
     }
 }
@@ -456,9 +450,8 @@ pub fn calendar_of(config: &crate::config::Config, task: &Task, tr: &crate::i18n
 pub fn place_of(config: &crate::config::Config, task: &Task) -> Place {
     let chosen = config.tasks.blocks.clone().unwrap_or_default();
     let account = task.list_id.split('/').next().unwrap_or("").to_string();
-    let makes = crate::capabilities::makes_collections(crate::capabilities::provider_of(config.account(&account)));
     let events = crate::agenda::default_calendar_of(config.agenda.calendar.as_deref()).map(|c| format!("{}/{}", c.account, c.id));
-    place_for(&chosen, &account, &vdir::collections(Kind::Calendars), makes, events.as_deref())
+    place_for(&chosen, &account, &vdir::collections(Kind::Calendars), events.as_deref())
 }
 
 /// Whether `task`'s list is kept on this device alone.
@@ -473,16 +466,6 @@ pub fn kept_here(task: &Task) -> bool {
 /// calendar for blocks (Tasks ⚙, `chosen`, "account/id").
 pub fn kept_back(block: &Collection, list_account: &str, chosen: &str) -> bool {
     block.account == vdir::LOCAL && !list_account.is_empty() && list_account != vdir::LOCAL && chosen != format!("{}/{}", block.account, block.id)
-}
-
-/// The calendar for blocks made on `account` ("local": this device only),
-/// named `name` in your language; the next sync makes it on the server.
-pub fn make_calendar(account: &str, name: &str) -> Result<Collection, String> {
-    // Its state first: a folder never shows without what it takes (`vdir::create`).
-    let state = vdir::State { pending: account != vdir::LOCAL, components: vec!["VEVENT".to_string()], ..vdir::State::default() };
-    state.save(&vdir::state_path(account, Kind::Calendars, CALENDAR))?;
-    let dir = vdir::prepare(Kind::Calendars, account, CALENDAR, name, None).map_err(|e| e.to_string())?;
-    Ok(Collection { kind: Kind::Calendars, account: account.to_string(), id: CALENDAR.to_string(), dir, name: name.to_string(), color: None, read_only: false, components: state.components })
 }
 
 /// Times given by a drag before blocks (`X-SIOUL-AT`) still to honour, each
@@ -764,29 +747,29 @@ mod tests {
     fn where_blocks_go() {
         let here = |account: &str, id: &str| Collection { kind: Kind::Calendars, account: account.into(), id: id.into(), dir: std::env::temp_dir(), name: id.into(), color: None, read_only: false, components: vec![] };
         let calendars = [here("cloud", "personal"), here("cloud", CALENDAR), here("other", "work")];
-        // As usual: the one made for blocks on the list's account.
-        assert_eq!(place_for("", "cloud", &calendars, true, None), Place::Found(here("cloud", CALENDAR)));
-        // Another account without one yet: made there, on its server.
-        assert_eq!(place_for("", "other", &calendars, true, None), Place::Make("other".into()));
-        // Google's list: never one made on this device by itself (27 November 2026): the
-        // calendar new events go into, else none, said.
-        assert_eq!(place_for("", "google", &calendars, false, Some("other/work")), Place::Found(here("other", "work")));
-        assert_eq!(place_for("", "google", &calendars, false, Some("gone/calendar")), Place::Nowhere);
+        // The one made for blocks before on the list's account: still used.
+        assert_eq!(place_for("", "cloud", &calendars, None), Place::Found(here("cloud", CALENDAR)));
+        // Another account without one: never made, on its server or here (the hard rule of
+        // 3 December 2026); the calendar new events go into, else none, said.
+        assert_eq!(place_for("", "other", &calendars, Some("other/work")), Place::Found(here("other", "work")));
+        assert_eq!(place_for("", "other", &calendars, None), Place::Nowhere);
+        assert_eq!(place_for("", "google", &calendars, Some("other/work")), Place::Found(here("other", "work")));
+        assert_eq!(place_for("", "google", &calendars, Some("gone/calendar")), Place::Nowhere);
         // A list kept on this device (review R3): never a server's calendar it was not given,
         // the one new events go into neither; one of this device's, yes; the calendar chosen
         // for blocks, wherever it is, since you chose it.
-        assert_eq!(place_for("", vdir::LOCAL, &calendars, true, Some("cloud/personal")), Place::Nowhere);
-        assert_eq!(place_for("", vdir::LOCAL, &calendars, true, None), Place::Nowhere);
+        assert_eq!(place_for("", vdir::LOCAL, &calendars, Some("cloud/personal")), Place::Nowhere);
+        assert_eq!(place_for("", vdir::LOCAL, &calendars, None), Place::Nowhere);
         let with_home = [here("cloud", "personal"), here(vdir::LOCAL, "home")];
-        assert_eq!(place_for("", vdir::LOCAL, &with_home, true, Some("local/home")), Place::Found(here(vdir::LOCAL, "home")));
-        assert_eq!(place_for("cloud/personal", vdir::LOCAL, &calendars, true, None), Place::Found(here("cloud", "personal")));
+        assert_eq!(place_for("", vdir::LOCAL, &with_home, Some("local/home")), Place::Found(here(vdir::LOCAL, "home")));
+        assert_eq!(place_for("cloud/personal", vdir::LOCAL, &calendars, None), Place::Found(here("cloud", "personal")));
         // The calendar for blocks this device holds already (made before): kept in use.
         let with_own = [here("cloud", "personal"), here(vdir::LOCAL, CALENDAR)];
-        assert_eq!(place_for("", vdir::LOCAL, &with_own, true, Some("cloud/personal")), Place::Found(here(vdir::LOCAL, CALENDAR)));
+        assert_eq!(place_for("", vdir::LOCAL, &with_own, Some("cloud/personal")), Place::Found(here(vdir::LOCAL, CALENDAR)));
         // Chosen in Tasks ⚙: there, while it can be written.
-        assert_eq!(place_for("other/work", "cloud", &calendars, true, None), Place::Found(here("other", "work")));
+        assert_eq!(place_for("other/work", "cloud", &calendars, None), Place::Found(here("other", "work")));
         let read_only = [Collection { read_only: true, ..here("other", "work") }, here("cloud", CALENDAR)];
-        assert_eq!(place_for("other/work", "cloud", &read_only, true, None), Place::Found(here("cloud", CALENDAR)));
+        assert_eq!(place_for("other/work", "cloud", &read_only, None), Place::Found(here("cloud", CALENDAR)));
         // Its length by default: what the plan lays, margins aside, by five minutes.
         let errand = Task { margins: crate::demands::Margins { before: 10, after: 10 }, ..task("e", "Errand") };
         assert_eq!((default_minutes(&errand, Some(53), 30), default_minutes(&errand, None, 30), default_minutes(&task("t", "T"), Some(8), 30)), (35, 30, 15));

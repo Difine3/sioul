@@ -273,22 +273,68 @@ fn synced_since(account: &str, at: i64) -> bool {
     vdir::collections(Kind::Calendars).iter().filter(|c| c.account == account).any(|c| State::load(&c.state_path()).pulled.is_some_and(|p| p >= at))
 }
 
-/// An availability's mirror made (again) in an account, written into the
-/// settings: its own folder (`availability::mirror_folder`, the same on
-/// every device, so that two devices making it make one calendar), adopted
-/// when that folder is here already (another device made it), its name the
-/// mirror's; each of its shares there waiting for its server again, a link's
-/// link with it, to be made on this calendar. A share made on a calendar
-/// another availability keeps is taken back there (`TakeBack`, by `marks`).
-/// Sent by the next sync. Returns the availability as written.
-fn make_mirror(config: &Config, availability: &Availability, account: &str) -> Result<Availability, String> {
+/// Where an availability's mirror goes in an account where it has no
+/// calendar of its own: Sioul never makes one by itself (the hard rule of
+/// 3 December 2026: a person may have no right to make a calendar, only to
+/// use those given), so the person chooses an empty calendar there, or types
+/// the name of a new one.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub(crate) enum MirrorPlace {
+    /// Nothing chosen: no mirror is made, and the share says so.
+    #[default]
+    Unsaid,
+    /// A calendar of the account, by its folder, among `mirror_candidates`.
+    Existing(String),
+    /// A new calendar, under the name the person typed.
+    Named(String),
+}
+
+impl MirrorPlace {
+    /// The window's answer: a calendar's folder chosen, else a name typed, else nothing.
+    pub(crate) fn of(calendar: &str, name: &str) -> MirrorPlace {
+        match (calendar.trim(), name.trim()) {
+            ("", "") => MirrorPlace::Unsaid,
+            ("", name) => MirrorPlace::Named(name.to_string()),
+            (calendar, _) => MirrorPlace::Existing(calendar.to_string()),
+        }
+    }
+}
+
+/// The calendars of `account` a mirror may go into: written here, holding
+/// events, empty (a mirror's blocks are its whole content, and would take
+/// the place of what it held), on its server already (never one waiting to
+/// be made), and none another availability names as its mirror.
+pub(crate) fn mirror_candidates(config: &Config, account: &str) -> Vec<Collection> {
+    let named: BTreeSet<(String, String)> = config.agenda.availabilities.iter().flat_map(|a| a.mirrors.iter().map(|m| (m.account.clone(), m.calendar.clone()))).collect();
+    vdir::collections(Kind::Calendars)
+        .into_iter()
+        .filter(|c| c.account == account && !c.read_only && c.holds("VEVENT") && on_server(c).is_some())
+        .filter(|c| !named.contains(&(c.account.clone(), c.id.clone())) && c.items().is_empty())
+        .collect()
+}
+
+/// Whether sharing `availability` from `account` in a mirrored way needs a
+/// calendar chosen or named first: it has none of its own there.
+pub(crate) fn needs_calendar(config: &Config, availability: &Availability, account: &str) -> bool {
+    own_mirror(config, availability, account).is_none()
+}
+
+/// An availability's mirror set in an account, written into the settings:
+/// the empty calendar the person chose there, or a new one under the name
+/// the person typed (`MirrorPlace`), made on its server by the next sync;
+/// nothing chosen, nothing made, and the sentence says how to choose. Each
+/// of its shares there waits for its server again, a link's link with it,
+/// to be made on this calendar. A share made on a calendar another
+/// availability keeps is taken back there (`TakeBack`, by `marks`). Returns
+/// the availability as written.
+fn make_mirror(config: &Config, availability: &Availability, account: &str, place: &MirrorPlace) -> Result<Availability, String> {
     let key = mirror_key(&availability.id, account);
     let was = availability.mirror(account).map(|m| m.calendar.clone());
     let borrowed = borrowed_in(config, availability).iter().any(|a| a == account);
-    let folder = av::mirror_folder(&availability.id, was.as_deref());
-    let made = match collection(account, &folder) {
-        Some(here) => Ok(here),
-        None => vdir::create_as(Kind::Calendars, account, &folder, &mirror_name(config, account), None, &["VEVENT"]),
+    let made = match place {
+        MirrorPlace::Existing(id) => mirror_candidates(config, account).into_iter().find(|c| &c.id == id).ok_or_else(|| tr().text("availability-mirror-not-empty", None)),
+        MirrorPlace::Named(name) if !name.trim().is_empty() => vdir::create(Kind::Calendars, account, name.trim(), None, &["VEVENT"]),
+        _ => Err(say("availability-mirror-choose", &[("server", server_name(config, account))])),
     };
     let made = match made {
         Ok(made) => made,
@@ -330,21 +376,24 @@ fn sharing_since(at: i64) -> bool {
 }
 
 /// Each mirror a share of `availability` needs that is not its own calendar
-/// here made (again) by `make_mirror`: at once when it has no entry, or when
-/// an earlier availability keeps its calendar (`borrowed_in`); when its
-/// calendar is gone, once seen gone for `MISSING_FOR`, its account synced
-/// since (`synced_since`) and the sharing caught up since (`sharing`, which
-/// `keep` gives as `sharing_since`): a removal on another device arrives by
-/// both, and the calendar's sync alone would bring back a share you just
-/// stopped. Its account gone from Sioul: said on its shares' lines, nothing
-/// made. Returns the availability as it now is.
+/// here, said on its shares' lines (`mirror_line`), never made again by
+/// Sioul (the hard rule of 3 December 2026): at once when it has no entry,
+/// or when an earlier availability keeps its calendar (`borrowed_in`); when
+/// its calendar is gone, once seen gone for `MISSING_FOR`, its account
+/// synced since (`synced_since`) and the sharing caught up since
+/// (`sharing`, which `keep` gives as `sharing_since`): a removal on another
+/// device arrives by both, and the calendar's sync alone would say so too
+/// early. The person then shares again, choosing a calendar or typing a
+/// name. Its account gone from Sioul: said too. Returns the availability as
+/// it now is.
 fn made_again(config: &Config, availability: &Availability, now: i64, sharing: &dyn Fn(i64) -> bool) -> Availability {
-    let mut current = availability.clone();
+    let current = availability.clone();
     let accounts: BTreeSet<String> = current.shares.iter().filter(|s| s.way().is_some_and(Way::mirrored)).map(|s| s.account.clone()).collect();
     for account in accounts {
         let key = mirror_key(&current.id, &account);
         if !config.accounts.iter().any(|a| a.id == account && a.is_dav()) {
-            with_memo(|m| m.problems.insert(key.clone(), tr().text("availability-mirror-no-account", None)));
+            let problem = say("availability-share-remake-failed", &[("why", tr().text("availability-mirror-no-account", None))]);
+            with_memo(|m| m.problems.insert(key.clone(), problem));
             continue;
         }
         let borrowed = borrowed_in(config, &current).contains(&account);
@@ -373,19 +422,18 @@ fn made_again(config: &Config, availability: &Availability, now: i64, sharing: &
         if !due {
             continue;
         }
-        match make_mirror(config, &current, &account) {
-            Ok(written) => current = written,
-            Err(problem) => eprintln!("availability: {key}: {problem}"),
-        }
+        let problem = say("availability-mirror-choose", &[("server", server_name(config, &account))]);
+        with_memo(|m| m.problems.insert(key.clone(), problem));
     }
     current
 }
 
 /// What a mirrored share's line says of its calendar while it is not there
-/// (`servers::share_line`): why it could not be made again; that it is
-/// being made again, while it is gone, borrowed from another availability,
-/// or made again here and not on its server yet. None while it is there,
-/// and for a share no mirror carries.
+/// (`servers::share_line`): what went wrong, or that a calendar must be
+/// chosen or named (gone, or borrowed from another availability: Sioul never
+/// makes one by itself); that it is being made on its server, once named
+/// and not there yet. None while it is there, and for a share no mirror
+/// carries.
 pub(crate) fn mirror_line(config: &Config, availability: &Availability, share: &Share) -> Option<String> {
     if !share.way().is_some_and(Way::mirrored) {
         return None;
@@ -393,13 +441,13 @@ pub(crate) fn mirror_line(config: &Config, availability: &Availability, share: &
     let key = mirror_key(&availability.id, &share.account);
     let memo = Memo::load();
     if let Some(problem) = memo.problems.get(&key) {
-        return Some(say("availability-share-remake-failed", &[("why", problem.clone())]));
+        return Some(problem.clone());
     }
     let remaking = || say("availability-share-remaking", &[("server", server_name(config, &share.account))]);
     match own_mirror(config, availability, &share.account) {
         Some(here) if on_server(&here).is_none() && memo.remade.contains(&key) => Some(remaking()),
         Some(_) => None,
-        None => Some(remaking()),
+        None => Some(say("availability-mirror-choose", &[("server", server_name(config, &share.account))])),
     }
 }
 
@@ -855,7 +903,7 @@ fn take_back(config: &Config, now: i64) {
 /// first audience's when it had no share yet (`availability::defaults`).
 /// The share waits for its server (`made` empty); `marks` asks it. Returns
 /// the availability as written.
-pub(crate) fn add_share(config: &Config, availability: &Availability, choice: &Choice, audience: Audience, link: &str) -> Result<Availability, String> {
+pub(crate) fn add_share(config: &Config, availability: &Availability, choice: &Choice, audience: Audience, link: &str, place: &MirrorPlace) -> Result<Availability, String> {
     let mut written = availability.clone();
     if written.shares.is_empty() {
         let d = av::defaults(audience);
@@ -868,7 +916,7 @@ pub(crate) fn add_share(config: &Config, availability: &Availability, choice: &C
     }
     if choice.way.mirrored() && own_mirror(config, &written, &choice.account).is_none() {
         // Made (again) with the share in it, so that the share waits for this calendar.
-        return make_mirror(config, &written, &choice.account);
+        return make_mirror(config, &written, &choice.account, place);
     }
     sioul_core::agendas::put_availability(&crate::backend::config_path(), &written)?;
     Ok(written)
@@ -1195,64 +1243,62 @@ mod tests {
         config.agenda.availabilities.iter().find(|a| a.id == id).cloned().unwrap()
     }
 
-    /// A mirror whose calendar went (removed on another device, or on its
-    /// server) and is shared again: its calendar made again at once, in a
-    /// folder of its own, never the one of before; its share of before
-    /// waiting again with its link, to be made on the new calendar; its line
-    /// says it is being made again until the calendar is on its server. One
-    /// gone with nothing shared again: made again by `keep` alone, once seen
-    /// gone for ten minutes and its account synced since.
+    /// A mirror is never made by Sioul (the hard rule of 3 December 2026):
+    /// shared with nothing chosen, nothing is made and the sentence says how
+    /// to choose; under a typed name, a new calendar of that name, made on
+    /// its server by the next sync; an empty calendar chosen, that one; one
+    /// that holds events, refused. Its calendar gone, nothing is made again,
+    /// even after ten minutes and a sync: its line asks for a choice.
     #[test]
-    fn a_mirror_removed_then_shared_again_is_made_again() {
-        let account = "mirror-remade";
-        let dir = settings("mirror-remade", account);
+    fn a_mirror_is_never_made_by_itself() {
+        let account = "mirror-asked";
+        let dir = settings("mirror-asked", account);
         let config = load_config();
         let first = Availability::new("By link", vec![format!("{account}/personal")], Audience::Link);
         let link = Choice { way: Way::MirrorLink, account: account.into(), who: String::new(), why: "" };
-        let written = add_share(&config, &first, &link, Audience::Link, "").unwrap();
-        let folder = av::mirror_folder(&first.id, None);
-        assert_eq!(written.mirror(account).map(|m| m.calendar.as_str()), Some(folder.as_str()), "made in its own folder");
+        let choose = say("availability-mirror-choose", &[("server", server_name(&config, account))]);
+        let before = vdir::collections(Kind::Calendars).into_iter().filter(|c| c.account == account).count();
+        assert_eq!(add_share(&config, &first, &link, Audience::Link, "", &MirrorPlace::Unsaid).unwrap_err(), choose);
+        assert_eq!(add_share(&config, &first, &link, Audience::Link, "", &MirrorPlace::Named("  ".into())).unwrap_err(), choose, "a blank name is no name");
+        assert_eq!(vdir::collections(Kind::Calendars).into_iter().filter(|c| c.account == account).count(), before, "nothing made");
+        // Under the name typed.
+        let written = add_share(&config, &first, &link, Audience::Link, "", &MirrorPlace::of("", "Busy, for the link")).unwrap();
+        let folder = written.mirror(account).map(|m| m.calendar.clone()).unwrap();
         let made = collection(account, &folder).unwrap();
-        assert_eq!(made.name, mirror_name(&config, account));
+        assert_eq!(made.name, "Busy, for the link");
+        assert!(State::load(&made.state_path()).pending, "made on its server by the next sync");
         on_its_server(&made);
         let day = Share { made: "2026-11-25".into(), link: "https://cloud.example.invalid/p/old".into(), ..written.shares[0].clone() };
         sioul_core::agendas::put_share(&crate::backend::config_path(), &first.id, &day).unwrap();
         let config = load_config();
         let shared = availability(&config, &first.id);
         assert!(ready(&config, &shared, &shared.shares[0]) && mirror_line(&config, &shared, &shared.shares[0]).is_none(), "there: nothing more said");
-        // Gone, then shared once more with a person.
+        // Gone: said at once, never made again, ten minutes and a sync later neither.
         gone(account, &folder);
-        let remaking = say("availability-share-remaking", &[("server", server_name(&config, account))]);
-        assert_eq!(mirror_line(&config, &shared, &shared.shares[0]).as_ref(), Some(&remaking), "said, never silent");
-        let sam = Choice { way: Way::MirrorShare, account: account.into(), who: "sam".into(), why: "" };
-        let again = add_share(&config, &shared, &sam, Audience::Person, "").unwrap();
-        let second = format!("{folder}-2");
-        assert_eq!(again.mirror(account).map(|m| m.calendar.as_str()), Some(second.as_str()), "made again, never in the folder of before");
-        assert!(collection(account, &second).is_some());
-        assert!(again.shares.iter().all(|s| s.made.is_empty()) && again.shares.iter().all(|s| s.link.is_empty()), "every share waits for the new calendar: {:?}", again.shares);
-        let config = load_config();
-        let kept = availability(&config, &first.id);
-        assert_eq!((kept.shares.len(), kept.mirrors.len()), (2, 1));
-        assert!(!ready(&config, &kept, &kept.shares[0]), "not on its server yet");
-        assert_eq!(mirror_line(&config, &kept, &kept.shares[0]), Some(remaking), "until it is there");
-        on_its_server(&collection(account, &second).unwrap());
-        assert!(ready(&config, &kept, &kept.shares[0]));
-        let now = now();
-        let _ = made_again(&config, &kept, now, &|_| true);
-        assert!(mirror_line(&config, &kept, &kept.shares[0]).is_none(), "there: said no more");
-        // Gone again, nothing shared again: `keep`'s step waits ten minutes, and a sync of its account since.
-        gone(account, &second);
+        assert_eq!(mirror_line(&config, &shared, &shared.shares[0]).as_ref(), Some(&choose), "said, never silent");
         let personal = vdir::create_as(Kind::Calendars, account, "personal", "Personal", None, &["VEVENT"]).unwrap();
         on_its_server(&personal);
-        assert_eq!(made_again(&config, &kept, now, &|_| true).mirror(account).map(|m| m.calendar.clone()), Some(second.clone()), "just seen gone: waits");
-        assert_eq!(made_again(&config, &kept, now + MISSING_FOR, &|_| true).mirror(account).map(|m| m.calendar.clone()), Some(second.clone()), "its account not synced since: waits");
         let mut state = State::load(&personal.state_path());
-        state.pulled = Some(now + 60);
+        state.pulled = Some(now() + 60);
         state.save(&personal.state_path()).unwrap();
-        assert_eq!(made_again(&config, &kept, now + MISSING_FOR, &|_| false).mirror(account).map(|m| m.calendar.clone()), Some(second.clone()), "the sharing not caught up since: waits (a removal on another device may still be on its way)");
-        let third = made_again(&config, &kept, now + MISSING_FOR, &|_| true);
-        assert_eq!(third.mirror(account).map(|m| m.calendar.clone()), Some(format!("{folder}-3")), "made again by keep");
-        assert_eq!(availability(&load_config(), &first.id).mirror(account).map(|m| m.calendar.clone()), Some(format!("{folder}-3")), "written");
+        let _ = made_again(&config, &shared, now(), &|_| true);
+        let after = made_again(&config, &shared, now() + MISSING_FOR, &|_| true);
+        assert_eq!(after.mirror(account).map(|m| m.calendar.clone()), Some(folder.clone()), "never made again");
+        assert!(collection(account, &folder).is_none());
+        assert_eq!(mirror_line(&config, &shared, &shared.shares[0]), Some(choose.clone()));
+        // An empty calendar of the server, chosen: that one. One with an event: refused.
+        let empty = vdir::create_as(Kind::Calendars, account, "given-empty", "Given by the admin", None, &["VEVENT"]).unwrap();
+        on_its_server(&empty);
+        let full = vdir::create_as(Kind::Calendars, account, "given-full", "Holds events", None, &["VEVENT"]).unwrap();
+        on_its_server(&full);
+        std::fs::write(full.dir.join("one.ics"), "BEGIN:VCALENDAR\r\nEND:VCALENDAR\r\n").unwrap();
+        let candidates: Vec<String> = mirror_candidates(&config, account).into_iter().map(|c| c.id).collect();
+        assert!(candidates.contains(&"given-empty".to_string()) && !candidates.contains(&"given-full".to_string()), "{candidates:?}");
+        let sam = Choice { way: Way::MirrorShare, account: account.into(), who: "sam".into(), why: "" };
+        assert_eq!(add_share(&config, &shared, &sam, Audience::Person, "", &MirrorPlace::of("given-full", "")).unwrap_err(), tr().text("availability-mirror-not-empty", None));
+        let again = add_share(&config, &shared, &sam, Audience::Person, "", &MirrorPlace::of("given-empty", "")).unwrap();
+        assert_eq!(again.mirror(account).map(|m| m.calendar.as_str()), Some("given-empty"));
+        assert!(again.shares.iter().all(|s| s.made.is_empty()) && again.shares.iter().all(|s| s.link.is_empty()), "every share waits for the new calendar: {:?}", again.shares);
         crate::backend::TEST_CONFIG.with(|own| *own.borrow_mut() = None);
         for c in vdir::collections(Kind::Calendars).into_iter().filter(|c| c.account == account) {
             let _ = std::fs::remove_dir_all(&c.dir);
@@ -1264,9 +1310,10 @@ mod tests {
     /// Two availabilities on one account, both naming one calendar (made by
     /// two devices before 26 November 2026): read without error, the first
     /// keeps it, nothing of the second written there nor shared from it; the
-    /// second given its own at its next turn, its share then made there; a
-    /// share of either stopped never removes the calendar the other names.
-    /// A new availability never reuses another's calendar.
+    /// second's turn makes nothing, its line asks for a calendar; given one
+    /// by a typed name, its share is made there. A share of either stopped
+    /// never removes the calendar the other names, and that calendar is no
+    /// candidate for another.
     #[test]
     fn two_availabilities_on_one_account_get_a_calendar_each() {
         let account = "mirror-two";
@@ -1284,28 +1331,27 @@ mod tests {
         assert!(own_mirror(&config, &one, account).is_some() && own_mirror(&config, &two, account).is_none(), "the first keeps it");
         assert!(ready(&config, &one, &one.shares[0]) && !ready(&config, &two, &two.shares[0]), "nothing of the second shared from it");
         assert!(mirror_line(&config, &two, &two.shares[0]).is_some());
+        assert!(mirror_candidates(&config, account).iter().all(|c| c.id != "old-busy-times"), "another's mirror is no candidate");
         // The second's share stopped: its availability goes, the calendar the first names stays.
         drop_share(&two, &two.shares[0]).unwrap();
         assert!(collection(account, "old-busy-times").is_some(), "the first still names it");
         sioul_core::agendas::put_availability(&path, &two).unwrap();
-        // The second's turn: its own calendar, the first's left as it was.
+        // The second's turn: nothing made, a choice asked.
         let config = load_config();
         let two = availability(&config, "e5f6a7b8-two");
-        let given = made_again(&config, &two, now(), &|_| false);
-        assert_eq!(given.mirror(account).map(|m| m.calendar.as_str()), Some("busy-e5f6a7b8"));
+        let kept = made_again(&config, &two, now(), &|_| false);
+        assert_eq!(kept.mirror(account).map(|m| m.calendar.as_str()), Some("old-busy-times"), "nothing made");
+        assert_eq!(mirror_line(&config, &two, &two.shares[0]), Some(say("availability-mirror-choose", &[("server", server_name(&config, account))])));
+        let team = Choice { way: Way::MirrorLink, account: account.into(), who: String::new(), why: "" };
+        let given = add_share(&config, &two, &team, Audience::Link, "", &MirrorPlace::Named("Team's busy times".into())).unwrap();
+        let folder = given.mirror(account).map(|m| m.calendar.clone()).unwrap();
+        assert_ne!(folder, "old-busy-times");
         let config = load_config();
         assert_eq!(availability(&config, "a1b2c3d4-one").mirror(account).map(|m| m.calendar.as_str()), Some("old-busy-times"));
-        assert_eq!(availability(&config, "e5f6a7b8-two").mirror(account).map(|m| m.calendar.as_str()), Some("busy-e5f6a7b8"));
         assert!(av::borrowed(&config.agenda.availabilities, &availability(&config, "e5f6a7b8-two")).is_empty());
-        on_its_server(&collection(account, "busy-e5f6a7b8").unwrap());
+        on_its_server(&collection(account, &folder).unwrap());
         let two = availability(&config, "e5f6a7b8-two");
         assert!(ready(&config, &two, &two.shares[0]), "its share made on its own calendar");
-        // A third, new: never one of theirs.
-        let third = Availability::new("For Sam", vec![format!("{account}/personal")], Audience::Person);
-        let sam = Choice { way: Way::MirrorShare, account: account.into(), who: "sam".into(), why: "" };
-        let made = add_share(&config, &third, &sam, Audience::Person, "").unwrap();
-        let folder = made.mirror(account).map(|m| m.calendar.clone()).unwrap();
-        assert!(folder != "old-busy-times" && folder != "busy-e5f6a7b8", "{folder}");
         crate::backend::TEST_CONFIG.with(|own| *own.borrow_mut() = None);
         for c in vdir::collections(Kind::Calendars).into_iter().filter(|c| c.account == account) {
             let _ = std::fs::remove_dir_all(&c.dir);

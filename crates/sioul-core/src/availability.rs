@@ -250,26 +250,6 @@ impl Availability {
     }
 }
 
-/// The folder a mirror of availability `id` is made in (`vdir::create_as`),
-/// the same on every device, so that two devices making it at once make one
-/// calendar on its server (an MKCALENDAR answered 405 counts as made):
-/// `busy-<the id's first eight letters>`; made again after `was` (its
-/// calendar gone), the next number (`busy-a1b2c3d4-2`, `-3`…), never the
-/// folder of before, which its server may still keep in a trash bin. The
-/// name a person reads is the mirror's own (`mirror_name`), in their language.
-pub fn mirror_folder(id: &str, was: Option<&str>) -> String {
-    let short: String = id.chars().filter(char::is_ascii_alphanumeric).take(8).collect::<String>().to_ascii_lowercase();
-    let base = format!("busy-{}", if short.is_empty() { "times" } else { &short });
-    match was.and_then(|w| w.strip_prefix(base.as_str())) {
-        Some("") => format!("{base}-2"),
-        Some(rest) => match rest.strip_prefix('-').and_then(|n| n.parse::<u32>().ok()) {
-            Some(n) => format!("{base}-{}", n + 1),
-            None => base,
-        },
-        None => base,
-    }
-}
-
 /// The accounts where `this` availability's mirror is a calendar an earlier
 /// one names too (`list`, the settings' list; two devices made one calendar
 /// for two availabilities, before 26 November 2026): one mirror calendar
@@ -1148,18 +1128,12 @@ mod tests {
         Availability { id: "a1".into(), agendas: agendas.iter().map(|a| a.to_string()).collect(), ..Availability::default() }
     }
 
-    /// A mirror's folder is the same on every device, and made again after
-    /// its calendar went, never the folder of before; two availabilities on
-    /// one calendar (settings of before 26 November 2026): the first keeps
-    /// it, the second is said to borrow it, in that account alone.
+    /// Two availabilities on one calendar (settings of before 26 November
+    /// 2026): the first keeps it, the second is said to borrow it, in that
+    /// account alone. (A mirror's folder is no longer Sioul's to choose: the
+    /// person chooses or names its calendar, 3 December 2026.)
     #[test]
     fn one_mirror_calendar_per_availability() {
-        assert_eq!(mirror_folder("a1b2c3d4-5e6f-4a7b", None), "busy-a1b2c3d4");
-        assert_eq!(mirror_folder("a1b2c3d4-5e6f-4a7b", Some("old-busy-times")), "busy-a1b2c3d4", "a calendar of before: the availability's own folder");
-        assert_eq!(mirror_folder("a1b2c3d4-5e6f-4a7b", Some("busy-a1b2c3d4")), "busy-a1b2c3d4-2");
-        assert_eq!(mirror_folder("a1b2c3d4-5e6f-4a7b", Some("busy-a1b2c3d4-2")), "busy-a1b2c3d4-3");
-        assert_eq!(mirror_folder("A1B2C3D4", Some("busy-a1b2c3d4-x")), "busy-a1b2c3d4");
-        assert_eq!(mirror_folder("", None), "busy-times");
         let on = |id: &str, calendars: &[(&str, &str)]| Availability { id: id.into(), mirrors: calendars.iter().map(|(a, c)| Mirror { account: (*a).into(), calendar: (*c).into(), transparent: false }).collect(), ..Availability::default() };
         let list = [on("first", &[("cloud", "old-busy-times"), ("other", "busy-first")]), on("second", &[("cloud", "old-busy-times"), ("other", "busy-second")]), on("third", &[("other", "busy-third")])];
         assert!(borrowed(&list, &list[0]).is_empty(), "the first keeps it");

@@ -32,6 +32,14 @@ ColumnLayout {
     // A way whose link you paste from your server's page.
     readonly property bool pasted: chooser.choice !== null && ["appointments", "google-schedule", "fastmail-link"].indexOf(chooser.choice.way) >= 0
     readonly property bool named: chooser.audience === "person" || chooser.audience === "group"
+    // A way that writes busy times into a calendar of their own, where the
+    // availability has none: an empty calendar of that server chosen, or a
+    // new one under the name typed; Sioul never makes one by itself (the hard
+    // rule of 3 December 2026).
+    readonly property bool needsCalendar: chooser.choice !== null && chooser.choice.needs_calendar === true
+    readonly property var calendars: chooser.choice !== null ? (chooser.choice.calendars || []) : []
+    readonly property bool newCalendar: calendarChoice.currentIndex < 0 || calendarChoice.currentIndex >= chooser.calendars.length
+    readonly property bool calendarSaid: !chooser.needsCalendar || !chooser.newCalendar || calendarName.text.trim() !== ""
 
     signal done(bool shared)
 
@@ -123,6 +131,33 @@ ColumnLayout {
         wrapMode: Text.Wrap
         color: chooser.theme.muted
     }
+    Label {
+        objectName: "availabilityCalendarAsk"
+        visible: chooser.needsCalendar
+        Layout.fillWidth: true
+        text: chooser.needsCalendar ? chooser.choice.asks : ""
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        color: chooser.theme.text
+    }
+    PlainComboBox {
+        id: calendarChoice
+
+        objectName: "availabilityCalendar"
+        visible: chooser.needsCalendar && chooser.calendars.length > 0
+        Layout.fillWidth: true
+        model: chooser.calendars.map(c => chooser.theme.plain(c.name)).concat([chooser.sioul.text("availability-mirror-new")])
+        Accessible.name: chooser.sioul.text("availability-mirror-which")
+    }
+    TextField {
+        id: calendarName
+
+        objectName: "availabilityCalendarName"
+        visible: chooser.needsCalendar && chooser.newCalendar
+        Layout.fillWidth: true
+        placeholderText: chooser.needsCalendar ? chooser.sioul.text("availability-mirror-name-placeholder") : ""
+        Accessible.name: chooser.sioul.text("availability-mirror-name-placeholder")
+    }
     Button {
         objectName: "availabilityAnotherWay"
         visible: chooser.choices.length > 1
@@ -167,11 +202,11 @@ ColumnLayout {
 
         Button {
             objectName: "availabilityShare"
-            enabled: chooser.choice !== null && (!chooser.pasted || pastedField.text.trim() !== "")
+            enabled: chooser.choice !== null && (!chooser.pasted || pastedField.text.trim() !== "") && chooser.calendarSaid
             text: chooser.sioul.text("availability-share")
             onClicked: {
                 const c = chooser.choice
-                chooser.problem = chooser.sioul.shareAvailability(JSON.stringify({ id: chooser.availability, audience: chooser.audience, who: c.who, way: c.way, account: c.account, link: chooser.pasted ? pastedField.text.trim() : "" }))
+                chooser.problem = chooser.sioul.shareAvailability(JSON.stringify({ id: chooser.availability, audience: chooser.audience, who: c.who, way: c.way, account: c.account, link: chooser.pasted ? pastedField.text.trim() : "", calendar: chooser.needsCalendar && !chooser.newCalendar ? chooser.calendars[calendarChoice.currentIndex].id : "", calendar_name: chooser.needsCalendar && chooser.newCalendar ? calendarName.text.trim() : "" }))
                 if (chooser.problem === "")
                     chooser.done(true)
             }

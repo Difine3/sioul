@@ -1023,6 +1023,18 @@ impl PlainSettings {
         self.carry.as_deref() != Some("sealed")
     }
 
+    /// Whether the folder there of `kind` was typed in Settings ▸ Sharing:
+    /// only then may Sioul make it there (the hard rule of 3 December 2026).
+    pub fn typed(&self, kind: &str) -> bool {
+        let said = match kind {
+            "notes" => &self.notes,
+            "papers" => &self.papers,
+            "letters" => &self.letters,
+            _ => return false,
+        };
+        said.as_deref().is_some_and(|p| !p.trim().trim_matches(['/', '\\']).is_empty())
+    }
+
     /// The folder there of "notes", "papers" or "letters", its path among
     /// the account's files; none for another kind, or a path that would
     /// leave them ("..").

@@ -1193,8 +1193,7 @@ pub(crate) fn create_fresh(kind: Kind, account: &str, name: &str, color: Option<
     create(kind, account, name, color, components)
 }
 
-/// `create` in the folder `id` (a mirror's, the same on every device:
-/// `availability::mirror_folder`), a number added when it is taken here.
+/// `create` in the folder `id`, a number added when it is taken here.
 pub fn create_as(kind: Kind, account: &str, id: &str, name: &str, color: Option<&str>, components: &[&str]) -> Result<Collection, String> {
     // The account comes from the window or an agent (the MCP): never a path.
     if !one_folder(account) {

@@ -44,7 +44,7 @@ Item {
             const asked = JSON.parse(text)
             mock.calls = mock.calls.concat([["ways", asked]])
             const ways = {
-                person: [{ way: "mirror-share", account: "cloud", who: asked.who, sentence: "availability-way-mirror-share:" + asked.who }, { way: "mirror-link", account: "cloud", who: "", sentence: "availability-way-mirror-link-person" }],
+                person: [{ way: "mirror-share", account: "cloud", who: asked.who, sentence: "availability-way-mirror-share:" + asked.who }, { way: "mirror-link", account: "cloud", who: "", sentence: "availability-way-mirror-link-person", needs_calendar: true, calendars: [{ id: "given-empty", name: "Given by the admin" }], asks: "availability-mirror-ask" }],
                 group: [{ way: "mirror-share", account: "cloud", who: "group:" + asked.who, sentence: "availability-way-mirror-group" }],
                 link: [{ way: "mirror-link", account: "cloud", who: "", sentence: "availability-way-mirror-link" }],
                 booking: [{ way: "appointments", account: "cloud", who: "", sentence: "availability-way-appointments" }, { way: "mirror-link", account: "cloud", who: "", sentence: "availability-way-mirror-link-booking" }]
@@ -161,8 +161,36 @@ Item {
             compare(root.named(chooser, "availabilityWay")[0].text, "availability-way-mirror-link-person")
             mouseClick(root.named(chooser, "availabilityAnotherWay")[0])
             mouseClick(root.named(chooser, "availabilityShare")[0])
-            compare(calls("share")[0][1], { id: "a1", audience: "person", who: "sam", way: "mirror-share", account: "cloud", link: "" })
+            compare(calls("share")[0][1], { id: "a1", audience: "person", who: "sam", way: "mirror-share", account: "cloud", link: "", calendar: "", calendar_name: "" })
             tryCompare(setup, "asking", "")
+        }
+
+        // A way that writes busy times into a calendar of their own, where
+        // the availability has none: Sioul never makes one by itself (the
+        // hard rule of 3 December 2026). An empty calendar of the server is
+        // chosen, or a new one under the name typed; Share waits for either.
+        function test_a_mirror_s_calendar_is_chosen_or_named_never_made_by_itself() {
+            const setup = make()
+            mouseClick(root.named(setup, "availabilityShareWith")[0])
+            const chooser = root.named(setup, "availabilityChooser")[0]
+            chooser.askWho("sam")
+            tryCompare(root.named(chooser, "availabilityWay")[0], "text", "availability-way-mirror-share:sam", 2000)
+            verify(!root.named(chooser, "availabilityCalendarAsk")[0].visible, "the server's own way: nothing to choose")
+            mouseClick(root.named(chooser, "availabilityAnotherWay")[0])
+            verify(root.named(chooser, "availabilityCalendarAsk")[0].visible, "asked, in words")
+            const box = root.named(chooser, "availabilityCalendar")[0]
+            const name = root.named(chooser, "availabilityCalendarName")[0]
+            const share = root.named(chooser, "availabilityShare")[0]
+            compare(box.model.length, 2, "the empty calendar there, and a new one under a name typed")
+            verify(share.enabled && !name.visible, "an empty calendar of the server, chosen")
+            box.currentIndex = 1
+            verify(name.visible && !share.enabled, "a new one: nothing before its name")
+            name.text = "   "
+            verify(!share.enabled, "a blank name is no name")
+            name.text = "Busy, for Sam"
+            verify(share.enabled)
+            mouseClick(share)
+            compare(calls("share")[0][1], { id: "a1", audience: "person", who: "", way: "mirror-link", account: "cloud", link: "", calendar: "", calendar_name: "Busy, for Sam" })
         }
 
         // A booking tool: your server's own page first; its link pasted
@@ -182,7 +210,7 @@ Item {
             root.named(chooser, "availabilityPasted")[0].text = "https://cloud.example.org/index.php/apps/calendar/appointment/abc"
             verify(share.enabled)
             mouseClick(share)
-            compare(calls("share")[0][1], { id: "a1", audience: "booking", who: "", way: "appointments", account: "cloud", link: "https://cloud.example.org/index.php/apps/calendar/appointment/abc" })
+            compare(calls("share")[0][1], { id: "a1", audience: "booking", who: "", way: "appointments", account: "cloud", link: "https://cloud.example.org/index.php/apps/calendar/appointment/abc", calendar: "", calendar_name: "" })
             compare(setup.pageOf("appointments", "cloud"), "https://cloud.example.org/index.php/apps/calendar/")
         }
 

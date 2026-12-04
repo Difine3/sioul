@@ -1,0 +1,38 @@
+# Every place of the programs, tests aside, that makes a calendar, an address
+# book, a task list or a folder on a server, or queues one for the next sync
+# (agenda.rs, no_server_resource_without_a_typed_name): file, function, the
+# words of its line, separated by tabs. A comment line says why: the name is
+# one the person typed, or what is made is no server resource of its own.
+# The hard rule of 3 December 2026: Sioul never makes a server resource by
+# itself; it asks to reuse one, or to make one under a name the person types.
+
+# Agenda ⚙'s New agenda (and Tasks ⚙'s new list, and an extension's new calendar or list through it): the name typed in its form, refused when empty ("agenda-new-needs-name").
+sioul-app/src/servers.rs	make	vdir::create(Kind::Calendars, &asked.account, name,
+# Contacts ⚙'s new address book (and an extension's new book): the name typed, refused when empty ("book-needs-name").
+sioul-core/src/addressbooks.rs	make	vdir::create(Kind::Contacts, account, name, None, &[])
+# A busy-time mirror: only under the name typed in the share's chooser (`MirrorPlace::Named`, never blank).
+sioul-app/src/mirrors.rs	make_mirror	vdir::create(Kind::Calendars, account, name.trim(), None, &["VEVENT"])
+# The command line: `sioul dav new-book ACCOUNT NAME` and `sioul tasks new-list ACCOUNT NAME`, the name typed by the person.
+sioul-cli/src/dav.rs	run	vdir::create(vdir::Kind::Contacts, &account, &name, None, &[])
+sioul-cli/src/tasks.rs	new_list	vdir::create(Kind::Calendars, account, name, color, components)
+
+# The sync's makers of what waits to be made (`State::pending`): only what the places above queued, under its typed name.
+sioul-sync/src/dav.rs	create_pending	"MKCALENDAR"
+sioul-sync/src/dav.rs	create_pending	"MKCOL"
+sioul-sync/src/calendars.rs	insert	"POST", "/calendars"
+sioul-sync/src/google_tasks.rs	send_list_changes	"/users/@me/lists"
+
+# Mail folders: one the person names in Mail's folder list (its name typed).
+sioul-sync/src/mailbox.rs	create_folder	session.create(
+# A choice made in the person's place until the person decides (4 December 2026): IMAP's role folders (Trash, Junk, Archive, Sent, Drafts, RFC 6154), made only when the mailbox has none and an action needs one; a mailbox's own standard folders, in a mailbox that is the person's.
+sioul-sync/src/mailbox.rs	role_folder	session.create(
+
+# The WebDAV request itself (`Server::mkcol`), used by the places below alone.
+sioul-sync/src/remote.rs	mkcol	"MKCOL"
+# The sharing's folder: the place the person typed (SharePanel, JoinPanel: no name proposed), its missing folders made; 403 said as "no-right".
+sioul-sync/src/remote.rs	create_with	.mkcol(
+# The plain files' folder: made only when the person typed its place (`Pair::typed`); the default names are used only when there.
+sioul-sync/src/plain.rs	make_place	.mkcol(
+# Inside a folder the person chose: the folders a file's own path goes through, its content, no resource of its own.
+sioul-sync/src/plain.rs	folders_for	.mkcol(
+sioul-sync/src/remote.rs	make_folders	.mkcol(

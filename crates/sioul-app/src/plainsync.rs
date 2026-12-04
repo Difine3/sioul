@@ -264,7 +264,9 @@ fn step() -> Said {
             lines.push(say("plain-held-limited", &[("folder", folder.display().to_string())]));
             continue;
         }
-        let pair = sioul_sync::plain::Pair { name: kind.to_string(), left_out: left_out(kind, &folder, &config, &here), local: folder, base: base.clone(), place, frugal };
+        // Made there only under the name you typed (3 December 2026); the default, used when there.
+        let typed = config.plain.typed(kind);
+        let pair = sioul_sync::plain::Pair { name: kind.to_string(), left_out: left_out(kind, &folder, &config, &here), local: folder, base: base.clone(), place, frugal, typed };
         let outcome = sioul_sync::plain::step(&state_dir(), &pair, &login, &device, jiff::Timestamp::now().as_millisecond());
         out.changed |= outcome.fetched + outcome.removed_here + outcome.conflicts.len() > 0;
         for problem in &outcome.problems {
@@ -278,6 +280,8 @@ fn step() -> Said {
             Some(sioul_sync::plain::Held::ManyGoneThere(n)) => lines.push(say("plain-held-many-there", &[("count", n.to_string()), ("place", pair.place.clone())])),
             Some(sioul_sync::plain::Held::ManyGoneHere(n)) => lines.push(say("plain-held-many-here", &[("count", n.to_string()), ("folder", shown)])),
             Some(sioul_sync::plain::Held::Server(why)) => lines.push(say("plain-held-server", &[("why", why.clone())])),
+            Some(sioul_sync::plain::Held::NoPlace) => lines.push(say("plain-held-no-place", &[("place", pair.place.clone())])),
+            Some(sioul_sync::plain::Held::NoRight) => lines.push(say("plain-held-no-right", &[("place", pair.place.clone())])),
         }
         for copy in &outcome.conflicts {
             lines.push(say("plain-conflict", &[("path", copy.clone())]));

@@ -571,8 +571,10 @@ pub(crate) fn move_github(qt: &QtThread) {
 }
 
 /// The move begun, on Enable (decision 12 of the plan): each set the
-/// connector's switches brought gets its list, `local/github` (made again
-/// when this device lacks it), unless a list is chosen for it already; the
+/// connector's switches brought gets its list, `local/github`, when this
+/// device holds it, unless a list is chosen for it already; never one made
+/// for it (the hard rule of 3 December 2026): without it, each set waits on
+/// the page for a list chosen, or a new one under the name typed. The
 /// token the connector kept, read from its keyring entry to be handed to the
 /// extension's sign-in (never shown, never logged: the engine hides every
 /// credential). The rest waits for the first refresh that writes the tasks
@@ -580,20 +582,8 @@ pub(crate) fn move_github(qt: &QtThread) {
 fn begin_move() -> Option<String> {
     let config = load_config();
     let list = sioul_core::vdir::collections(sioul_core::vdir::Kind::Calendars).into_iter().find(|c| c.account == sioul_core::vdir::LOCAL && c.id == sioul_core::github::LIST_ID);
-    let place = match list {
-        Some(list) => format!("{}/{}", list.account, list.id),
-        // Made again only while the shared switch says the connector's sets still wait for a
-        // list (this Enable, pressed by hand, is the move), under the connector's own id, so
-        // that every device that lacks it makes the same one.
-        None if !config.github.enabled => String::new(),
-        None => match sioul_core::vdir::create_as(sioul_core::vdir::Kind::Calendars, sioul_core::vdir::LOCAL, sioul_core::github::LIST_ID, sioul_core::github::LIST_NAME, None, &["VTODO"]) {
-            Ok(made) => format!("{}/{}", made.account, made.id),
-            Err(why) => {
-                eprintln!("sioul: extensions: github: its list could not be made: {why}");
-                String::new()
-            }
-        },
-    };
+    // The connector's own list when this device holds it; never made (3 December 2026).
+    let place = list.map(|list| format!("{}/{}", list.account, list.id)).unwrap_or_default();
     let chosen = chosen_lists(sioul_core::github::EXTENSION).unwrap_or_default();
     // The switches give lists while the shared switch is on: once another device moved, the
     // lists chosen there (or "Not brought" since) stand.
@@ -1755,6 +1745,16 @@ fn forget_leaving(now: i64) {
     }
 }
 
+/// A "new" choice of the page with the name the person typed:
+/// `new:<account>/<name>` (an account's id is one folder name, never a
+/// `/`). None for a choice without a name, or another choice: Sioul never
+/// names a new calendar, address book or list itself (the hard rule of
+/// 3 December 2026).
+fn typed_new(choice: &str) -> Option<(&str, &str)> {
+    let (account, name) = choice.strip_prefix("new:")?.split_once('/')?;
+    Some((account, name.trim())).filter(|(a, n)| !a.is_empty() && !n.is_empty())
+}
+
 /// The collection of `account` already named `name` (its display name,
 /// trimmed, in any case) among `found`: what a "new" choice takes rather
 /// than making a second one of the same name. A choice made again, because
@@ -1796,7 +1796,7 @@ fn made_for_a_set(collection: &sioul_core::vdir::Collection) -> bool {
 }
 
 /// The calendar an agenda's lessons go into, chosen on the page. `choice`
-/// is `new:<account>`, a new calendar there named after the pupil (made as
+/// is `new:<account>/<name>`, a new calendar there under the name typed (made as
 /// Agenda ⚙'s New agenda makes one, on its server by the next sync), or
 /// "place:<account/id>", one of the person's own that may be written
 /// (`door::writable`). Kept in the shared settings, so that every device
@@ -1805,10 +1805,13 @@ fn made_for_a_set(collection: &sioul_core::vdir::Collection) -> bool {
 pub(crate) fn choose_calendar(qt: &QtThread, shared: &std::sync::Arc<crate::backend::Shared>, id: &str, agenda: &str, choice: &str) {
     let Some(installed) = state::load(&state::path()).get(id).cloned() else { return };
     let Some(brought) = installed.agendas.iter().find(|a| a.id == agenda).cloned() else { return };
-    let place = if let Some(made) = choice.strip_prefix("new:").and_then(|account| same_named(sioul_core::vdir::collections(sioul_core::vdir::Kind::Calendars).into_iter().filter(|c| c.holds("VEVENT") && door::writable(c)), account, &brought.name)) {
+    let place = if choice.starts_with("new:") && typed_new(choice).is_none() {
+        crate::backend::set_status(qt, say("extension-new-needs-name", &[]));
+        return;
+    } else if let Some(made) = typed_new(choice).and_then(|(account, name)| same_named(sioul_core::vdir::collections(sioul_core::vdir::Kind::Calendars).into_iter().filter(|c| c.holds("VEVENT") && door::writable(c)), account, name)) {
         format!("{}/{}", made.account, made.id)
-    } else if let Some(account) = choice.strip_prefix("new:") {
-        match crate::servers::make(qt, shared, &json!({ "account": account, "name": brought.name }).to_string()) {
+    } else if let Some((account, name)) = typed_new(choice) {
+        match crate::servers::make(qt, shared, &json!({ "account": account, "name": name }).to_string()) {
             Ok(place) => place,
             Err(why) => {
                 crate::backend::set_status(qt, why);
@@ -1882,7 +1885,7 @@ pub(crate) fn choose_busy(qt: &QtThread, id: &str, agenda: &str, counts: bool) {
 }
 
 /// The address book a set's contacts go into, chosen on the page. `choice`
-/// is `new:<account>`, a new address book there named after the set (made
+/// is `new:<account>/<name>`, a new address book there under the name typed (made
 /// as Contacts ⚙ makes one, on its server by the next sync), or
 /// "place:<account/id>", one of the person's own that may be written
 /// (`cards::writable`). Kept in the shared settings, so that every device
@@ -1892,10 +1895,13 @@ pub(crate) fn choose_busy(qt: &QtThread, id: &str, agenda: &str, counts: bool) {
 pub(crate) fn choose_book(qt: &QtThread, shared: &std::sync::Arc<crate::backend::Shared>, id: &str, set: &str, choice: &str) {
     let Some(installed) = state::load(&state::path()).get(id).cloned() else { return };
     let Some(brought) = installed.contacts.iter().find(|s| s.id == set).cloned() else { return };
-    let place = if let Some(made) = choice.strip_prefix("new:").and_then(|account| same_named(sioul_core::vdir::collections(sioul_core::vdir::Kind::Contacts).into_iter().filter(cards::writable), account, &brought.name)) {
+    let place = if choice.starts_with("new:") && typed_new(choice).is_none() {
+        crate::backend::set_status(qt, say("extension-new-needs-name", &[]));
+        return;
+    } else if let Some(made) = typed_new(choice).and_then(|(account, name)| same_named(sioul_core::vdir::collections(sioul_core::vdir::Kind::Contacts).into_iter().filter(cards::writable), account, name)) {
         format!("{}/{}", made.account, made.id)
-    } else if let Some(account) = choice.strip_prefix("new:") {
-        match sioul_core::addressbooks::make(&load_config(), account, &brought.name, tr()) {
+    } else if let Some((account, name)) = typed_new(choice) {
+        match sioul_core::addressbooks::make(&load_config(), account, name, tr()) {
             Ok(made) => {
                 crate::pim::nudge(shared, &made.account);
                 crate::pim::show_pim(qt, shared);
@@ -1941,7 +1947,7 @@ pub(crate) fn choose_book(qt: &QtThread, shared: &std::sync::Arc<crate::backend:
 
 /// The task list a set's tasks go into, chosen on the page. `choice` is ""
 /// (not brought: nothing more is written for it, its tasks stay as they
-/// are), `new:<account>`, a new list there named after the set (made as
+/// are), `new:<account>/<name>`, a new list there under the name typed (made as
 /// Tasks ⚙ makes one, on its server by the next sync), or
 /// `"place:<account/id>"`, one of the person's own that may receive them
 /// (`listed_tasks::writable`). Kept in the shared settings, so that every
@@ -1952,13 +1958,16 @@ pub(crate) fn choose_list(qt: &QtThread, shared: &std::sync::Arc<crate::backend:
     let Some(brought) = installed.tasks.iter().find(|s| s.id == set).cloned() else { return };
     let place = if choice.is_empty() {
         String::new()
-    } else if let Some(made) = choice.strip_prefix("new:").and_then(|account| {
+    } else if choice.starts_with("new:") && typed_new(choice).is_none() {
+        crate::backend::set_status(qt, say("extension-new-needs-name", &[]));
+        return;
+    } else if let Some(made) = typed_new(choice).and_then(|(account, name)| {
         let config = load_config();
-        same_named(sioul_core::tasks::lists().into_iter().filter(|l| listed_tasks::writable(l, &config)), account, &brought.name)
+        same_named(sioul_core::tasks::lists().into_iter().filter(|l| listed_tasks::writable(l, &config)), account, name)
     }) {
         format!("{}/{}", made.account, made.id)
-    } else if let Some(account) = choice.strip_prefix("new:") {
-        match crate::servers::make(qt, shared, &json!({ "account": account, "name": brought.name, "events": false, "tasks": true }).to_string()) {
+    } else if let Some((account, name)) = typed_new(choice) {
+        match crate::servers::make(qt, shared, &json!({ "account": account, "name": name, "events": false, "tasks": true }).to_string()) {
             Ok(place) => place,
             Err(why) => {
                 crate::backend::set_status(qt, why);
@@ -2899,6 +2908,18 @@ mod tests {
     /// account rather than making a second one (two address books of one
     /// name, 3 December 2026): its display name, trimmed, in any case; never
     /// one of another account, nor a name only alike; nothing for no name.
+    /// A "new" choice carries the name the person typed, never one Sioul
+    /// gives (the hard rule of 3 December 2026): without it, none.
+    #[test]
+    fn a_new_choice_carries_the_name_typed() {
+        assert_eq!(typed_new("new:cloud/Lessons with Kim"), Some(("cloud", "Lessons with Kim")));
+        assert_eq!(typed_new("new:local/  Club  "), Some(("local", "Club")));
+        assert_eq!(typed_new("new:cloud/a/b"), Some(("cloud", "a/b")), "a name may hold a slash");
+        for bare in ["new:cloud", "new:cloud/", "new:cloud/   ", "new:/Name", "place:cloud/work", ""] {
+            assert_eq!(typed_new(bare), None, "{bare}");
+        }
+    }
+
     #[test]
     fn a_new_choice_made_again_takes_the_one_of_that_name() {
         use sioul_core::vdir::{Collection, Kind};

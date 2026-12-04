@@ -2682,7 +2682,9 @@ pub(crate) fn open_with(login: &Login, place: &str, limits: Limits) -> Result<Op
     Ok(Opened { url, root, place, seal })
 }
 
-/// A new sharing there: each missing folder of its place made (`MKCOL`),
+/// A new sharing there: each missing folder of its place, the one the person
+/// typed (never a name Sioul chose, 3 December 2026), made (`MKCOL`; 403 is
+/// "no-right", said calmly),
 /// then `folder`'s seal sent only if none is there yet (`If-None-Match: *`):
 /// two devices starting at once never seal it twice ("sealed-meanwhile").
 pub fn create(login: &Login, opened: &Opened, folder: &Path) -> Result<(), String> {
@@ -2696,8 +2698,11 @@ pub(crate) fn create_with(login: &Login, opened: &Opened, folder: &Path, limits:
     let mut at = opened.root.clone();
     for name in opened.place.split('/').filter(|n| !n.is_empty()) {
         at = format!("{at}{}/", encode_path(name));
-        if !matches!(server.mkcol(&at).map_err(failed)?, 201 | 405) {
-            return Err(format!("server:{host}"));
+        match server.mkcol(&at).map_err(failed)? {
+            201 | 405 => {}
+            // The account may not make folders there: said as such, never as a failure.
+            403 => return Err(format!("no-right:{host}")),
+            _ => return Err(format!("server:{host}")),
         }
     }
     let seal = seal_of(folder).ok_or_else(|| "no-seal".to_string())?;

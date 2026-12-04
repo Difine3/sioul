@@ -415,7 +415,8 @@ fn share_again(before: &Availability, share: &Share) -> Result<(), String> {
         Availability { mirrors: kept, shares: before.shares.iter().filter(|s| !s.same(share)).cloned().collect(), ..before.clone() }
     });
     let choice = sioul_core::availability::Choice { way: share.way().unwrap_or(Way::MirrorLink), account: share.account.clone(), who: share.who.clone(), why: "" };
-    crate::mirrors::add_share(&config, &again, &choice, share.audience().unwrap_or(Audience::Person), &share.link).map(|_| ())
+    // Its calendar gone meanwhile: never made again by Sioul (3 December 2026); said.
+    crate::mirrors::add_share(&config, &again, &choice, share.audience().unwrap_or(Audience::Person), &share.link, &crate::mirrors::MirrorPlace::Unsaid).map(|_| ())
 }
 
 // ---------------------------------------------------------------- sharing
@@ -701,6 +702,14 @@ struct Asked {
     account: String,
     #[serde(default)]
     link: String,
+    /// For a way that writes busy times into a calendar of their own, where
+    /// the availability has none: the folder of an empty calendar chosen
+    /// there (`mirrors::mirror_candidates`)…
+    #[serde(default)]
+    calendar: String,
+    /// …or the name typed for a new one (`mirrors::MirrorPlace`).
+    #[serde(default)]
+    calendar_name: String,
 }
 
 /// The availability asked: the one of its id, its agendas and words as
@@ -737,7 +746,12 @@ pub(crate) fn availability_ways(text: &str) -> String {
             .into_iter()
             .map(|c| {
                 let sentence = say(c.why, &[("who", c.who.trim_start_matches("group:").to_string()), ("server", crate::mirrors::server_name(&config, &c.account))]);
-                serde_json::json!({ "way": c.way.id(), "account": c.account, "who": c.who, "sentence": sentence })
+                // A way that needs a calendar of busy times the availability has not there: the
+                // person chooses an empty one, or types the name of a new one (3 December 2026).
+                let needs = c.way.mirrored() && crate::mirrors::needs_calendar(&config, &availability, &c.account);
+                let calendars: Vec<serde_json::Value> = if needs { crate::mirrors::mirror_candidates(&config, &c.account).iter().map(|k| serde_json::json!({ "id": k.id, "name": k.name })).collect() } else { Vec::new() };
+                let asks = if needs { say("availability-mirror-ask", &[("server", crate::mirrors::server_name(&config, &c.account))]) } else { String::new() };
+                serde_json::json!({ "way": c.way.id(), "account": c.account, "who": c.who, "sentence": sentence, "needs_calendar": needs, "calendars": calendars, "asks": asks, "suggested": crate::mirrors::mirror_name(&config, &c.account) })
             })
             .collect())
     })();
@@ -790,7 +804,7 @@ pub(crate) fn share_availability(qt: &QtThread, shared: &Arc<Shared>, text: &str
         };
         let who = if audience == Audience::Group && !asked.who.trim().starts_with("group:") { format!("group:{}", asked.who.trim()) } else { asked.who.trim().to_string() };
         let choice = sioul_core::availability::Choice { way, account: asked.account.clone(), who, why: "" };
-        crate::mirrors::add_share(&config, &availability, &choice, audience, &asked.link)
+        crate::mirrors::add_share(&config, &availability, &choice, audience, &asked.link, &crate::mirrors::MirrorPlace::of(&asked.calendar, &asked.calendar_name))
     })();
     match result {
         Ok(availability) => {
