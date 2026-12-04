@@ -317,6 +317,23 @@ Item {
             waitForRendering(tab)
         }
 
+        // Space on a table sorted by the switch: the row moves, the keyboard stays on its rule.
+        function test_the_keyboard_stays_on_its_rule() {
+            tab.sortBy("on")
+            const table = find(tab, "rulesTable")
+            find(tab, "rulesSearch").forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            compare(tab.shown[table.current].id, tab.shown[0].id)
+            const first = tab.shown[0].id
+            // The answer after the switch: that rule now off, last of the rows.
+            const view = JSON.parse(JSON.stringify(mock.view))
+            view.rows.find(r => r.id === first).on = false
+            mock.answered("rules-view ", JSON.stringify(view))
+            compare(tab.shown[tab.shown.length - 1].id, first)
+            compare(tab.shown[table.current].id, first, "still on the rule switched")
+            mock.answered("rules-view ", JSON.stringify(mock.view))
+        }
+
         // The words and the two filters narrow the rows; accents and case aside.
         function test_search_and_filters() {
             tab.query = "SHÔP"

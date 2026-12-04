@@ -10,7 +10,8 @@
 // is chosen in a list. The keyboard browses it without a letter (BÉPO): Tab
 // from the search to the filters, the heads and the table; in the table, Up
 // and Down, Home and End, Page Up and Page Down, Enter to open, Space to
-// turn on or off. The table takes the page's whole width, its When column
+// turn on or off; the keyboard stays on its rule when the rows move. The
+// table takes the page's whole width, its When column
 // as wide as its words (one line when every rule shares what happens).
 // Every row shows its switch; one kept elsewhere is
 // switched there, its switch greyed here. The table is made off the window's thread
@@ -276,6 +277,8 @@ ColumnLayout {
     Layout.fillWidth: true
     spacing: tab.theme.rowGap
     Component.onCompleted: tab.reload()
+    // The rows moved (sorted, narrowed, read again): the keyboard stays on its rule.
+    onShownChanged: table.follow()
 
     // The cells' words, measured for the When column, in the font a cell's Label has.
     Label {
@@ -551,8 +554,18 @@ ColumnLayout {
         Accessible.role: Accessible.Table
         Accessible.name: tab.sioul.text("settings-tab-rules")
 
-        // The row the keyboard is on, by its place among the rows shown.
+        // The row the keyboard is on, by its place among the rows shown, and its rule.
         property int current: 0
+        property string currentId: ""
+
+        onCurrentChanged: table.currentId = tab.shown[table.current] ? tab.shown[table.current].id : ""
+
+        // The rows moved: the keyboard on the same rule where it still shows, else within the rows.
+        function follow() {
+            const at = tab.shown.findIndex(r => r.id === table.currentId)
+            table.current = at >= 0 ? at : Math.max(0, Math.min(tab.shown.length - 1, table.current))
+            table.currentId = tab.shown[table.current] ? tab.shown[table.current].id : ""
+        }
 
         // From the search field: the first row.
         function enter() {
