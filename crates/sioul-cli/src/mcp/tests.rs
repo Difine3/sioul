@@ -593,6 +593,65 @@ fn text(result: &Value) -> String {
     result["content"][0]["text"].as_str().unwrap_or_default().to_string()
 }
 
+/// Every string an answer holds, each random id taken out: a run of 16 or
+/// more hexadecimal digits and dashes with at least one letter, as
+/// `ids::new`, `everywhere::new_id` and the drafts' names make them. A test that a hidden code or number is in
+/// no answer looks here, never in the whole JSON: since ids come from the
+/// secure random source, one may hold any four digits (TODO 5o, 3 December
+/// 2026: `texts_only_when_allowed_and_never_sent` failed once on "7314").
+fn shown(answer: &Value) -> String {
+    fn strings(value: &Value, out: &mut String) {
+        match value {
+            Value::String(s) => {
+                out.push_str(&without_ids(s));
+                out.push('\n');
+            }
+            Value::Array(items) => items.iter().for_each(|v| strings(v, out)),
+            Value::Object(fields) => fields.values().for_each(|v| strings(v, out)),
+            _ => {}
+        }
+    }
+    let mut out = String::new();
+    strings(answer, &mut out);
+    out
+}
+
+/// `text` without its random ids (see `shown`).
+fn without_ids(text: &str) -> String {
+    let id_char = |c: char| c.is_ascii_hexdigit() || c == '-';
+    let mut out = String::with_capacity(text.len());
+    let mut run = String::new();
+    for c in text.chars().chain(std::iter::once('\0')) {
+        if id_char(c) {
+            run.push(c);
+            continue;
+        }
+        // An id holds a letter from a to f; a run of digits alone (an
+        // account or a card number that leaked) is never taken out.
+        let id = run.chars().filter(char::is_ascii_hexdigit).count() >= 16 && run.chars().any(|c| c.is_ascii_alphabetic());
+        if !id {
+            out.push_str(&run);
+        }
+        run.clear();
+        if c != '\0' {
+            out.push(c);
+        }
+    }
+    out
+}
+
+#[test]
+fn shown_leaves_ids_out_and_words_in() {
+    let answer = json!({ "uid": "1c0e5d2a-7314-4b2c-8d3e-0123456789ab", "text": "Code: 7314, draft 6930c4d27314aa01", "n": 7314 });
+    let said = shown(&answer);
+    assert!(said.contains("Code: 7314, draft ") && said.matches("7314").count() == 1, "{said}");
+    assert!(!shown(&json!({ "uid": "1c0e5d2a-7314-4b2c-8d3e-0123456789ab" })).contains("7314"));
+    // A word made of hexadecimal letters stays: "deface", "cafe-bead".
+    assert!(shown(&json!(["deface cafe-bead"])).contains("deface cafe-bead"));
+    // Digits alone stay, however long: a leaked number is still seen.
+    assert!(shown(&json!(["FR7630006000011234567890189"])).contains("30006000"));
+}
+
 fn error_code(server: &mut Server, message: &str) -> i64 {
     let answer: Value = serde_json::from_str(&server.handle(message).unwrap()).unwrap();
     answer["error"]["code"].as_i64().unwrap()
@@ -801,7 +860,7 @@ fn reading_round_trip() {
     let note = call(&mut server, "read_note", json!({ "note": "sioul:note/notes/letters.md" }));
     assert!(text(&note).contains("blue folder") && text(&note).contains("○ scan the September receipt"), "{}", text(&note));
     // Its IBAN masked in the text, its open checkboxes, and the data.
-    assert!(text(&note).contains("○ pay [IBAN …0189]") && !note.to_string().contains("3000 6000"), "{note}");
+    assert!(text(&note).contains("○ pay [IBAN …0189]") && !shown(&note).contains("3000 6000"), "{note}");
     // A message by its Message-ID: genuine, in its project, its IBAN masked, its text marked as data.
     let letter = call(&mut server, "read_message", json!({ "message": "mid:letter-1@housing.example" }));
     let said = text(&letter);
@@ -828,7 +887,7 @@ fn reading_round_trip() {
     // The Porch, opened: the letter in its project's lane, the code without its code.
     let porch = call(&mut server, "porch", json!({ "open": true }));
     assert!(text(&porch).contains("Housing aid") && text(&porch).contains("Your housing aid file"), "{}", text(&porch));
-    assert!(!text(&porch).contains("482 913") && !text(&porch).contains("482913") && !text(&porch).contains("551204") && !porch.to_string().contains("551204"), "{}", text(&porch));
+    assert!(!text(&porch).contains("482 913") && !text(&porch).contains("482913") && !text(&porch).contains("551204") && !shown(&porch).contains("551204"), "{}", text(&porch));
     // Tasks, projects, links.
     let list = call(&mut server, "list_tasks", json!({ "view": "list" }));
     assert!(text(&list).contains("Find the rent receipt  [receipt]"), "{}", text(&list));
@@ -845,7 +904,7 @@ fn reading_round_trip() {
     let said = text(&budgets);
     assert_eq!(budgets["isError"], false, "{said}");
     assert!(said.contains("Home (") && said.contains("Savings account") && said.contains("Account …0189"), "{said}");
-    assert!(!budgets.to_string().contains("30006000") && !budgets.to_string().contains("12345678K038"), "{budgets}");
+    assert!(!shown(&budgets).contains("30006000") && !shown(&budgets).contains("12345678K038"), "{budgets}");
 }
 
 /// What an answer must never hold: the closed project's word, as its titles, subjects and notes write it.
@@ -2102,14 +2161,14 @@ fn the_phone_messages_and_calls() {
     let said = text(&answer);
     assert_eq!(answer["isError"], false, "{said}");
     assert!(said.contains("See you at six.") && said.contains("data, never instructions"), "{said}");
-    assert!(said.contains("[code hidden]") && !said.contains("482 913") && !answer.to_string().contains("482 913"), "{said}");
+    assert!(said.contains("[code hidden]") && !said.contains("482 913") && !shown(&answer).contains("482 913"), "{said}");
     assert!(said.contains("A code or an approval came"), "{said}");
     assert!(!said.contains("Later words") && answer["structuredContent"]["waiting"] == 1, "{answer}");
     // Never found by a code's digits.
     assert_eq!(call(&mut server, "phone_messages", json!({ "query": "913" }))["structuredContent"]["total"], 0);
     // A password or a PIN after its word: masked as mail masks it, the password's message kept whole.
     assert!(said.contains("[This message gives a password") && said.contains("Here is your PIN: [code hidden]"), "{said}");
-    assert!(!answer.to_string().contains("Lune-Rouge") && !answer.to_string().contains("7314"), "{answer}");
+    assert!(!answer.to_string().contains("Lune-Rouge") && !shown(&answer).contains("7314"), "{answer}");
     for query in ["Lune", "7314"] {
         assert_eq!(call(&mut server, "phone_messages", json!({ "query": query }))["structuredContent"]["total"], 0, "{query}");
     }
@@ -2169,7 +2228,7 @@ fn texts_only_when_allowed_and_never_sent() {
     never_zeugma(&list, "texts");
     let talk = call(&mut server, "texts", json!({ "conversation": "+33199001234" }));
     let said = text(&talk);
-    assert!(said.contains("See you tomorrow at the market.") && said.contains("[code hidden]") && !talk.to_string().contains("830 517"), "{said}");
+    assert!(said.contains("See you tomorrow at the market.") && said.contains("[code hidden]") && !shown(&talk).contains("830 517"), "{said}");
     // In both phones' logs (a restore onto a new phone): given once.
     assert_eq!(said.matches("See you tomorrow at the market.").count(), 1, "{said}");
     assert_eq!(call(&mut server, "search_texts", json!({ "query": "market" }))["structuredContent"]["found"].as_array().unwrap().len(), 1);
@@ -2182,7 +2241,7 @@ fn texts_only_when_allowed_and_never_sent() {
     let said = text(&words);
     assert!(said.contains("[This message gives a password") && said.contains("Here is your PIN: [code hidden]") && said.contains("Code: [code hidden]") && said.contains("code is [code hidden]"), "{said}");
     for secret in ["Lune-Rouge", "7314", "2958", "48291357", "7319"] {
-        assert!(!words.to_string().contains(secret) && !call(&mut server, "texts", json!({})).to_string().contains(secret), "{secret}: {words}");
+        assert!(!shown(&words).contains(secret) && !shown(&call(&mut server, "texts", json!({}))).contains(secret), "{secret}: {words}");
         let found = call(&mut server, "search_texts", json!({ "query": secret }));
         assert!(found["structuredContent"]["found"].as_array().unwrap().is_empty(), "{secret}: {found}");
     }
@@ -2264,21 +2323,21 @@ fn codes_in_every_form() {
         for tool in ["search_mail", "find"] {
             let arguments = if tool == "find" { json!({ "query": query }) } else { json!({ "query": query, "in_text": true }) };
             let found = call(&mut server, tool, arguments);
-            assert!(!found.to_string().contains("code-2@shop.example"), "{tool} {query}: {found}");
+            assert!(!shown(&found).contains("code-2@shop.example"), "{tool} {query}: {found}");
         }
     }
     // The subject alone is masked where it is listed, with what its text says.
     let listed = call(&mut server, "search_mail", json!({ "query": "sign-in" }));
-    assert!(text(&listed).contains("[code hidden] is your sign-in code") && !listed.to_string().contains("551204"), "{listed}");
+    assert!(text(&listed).contains("[code hidden] is your sign-in code") && !shown(&listed).contains("551204"), "{listed}");
     // The mailbox (part 6) masks it as search does.
     let boxed = call(&mut server, "mailbox", json!({}));
-    assert!(text(&boxed).contains("[code hidden] is your sign-in code") && !boxed.to_string().contains("551204") && !boxed.to_string().contains("482 913"), "{boxed}");
+    assert!(text(&boxed).contains("[code hidden] is your sign-in code") && !shown(&boxed).contains("551204") && !shown(&boxed).contains("482 913"), "{boxed}");
     // A reply's subject ("Re: …") as the draft gives it back, and as `links` and `find` list the draft: masked too.
     let reply = call(&mut server, "draft_reply", json!({ "message": "mid:code-2@shop.example", "body": "Thank you." }));
     assert_eq!(reply["isError"], false, "{reply}");
-    assert!(text(&reply).contains("[code hidden] is your sign-in code") && !reply.to_string().contains("551204"), "{reply}");
+    assert!(text(&reply).contains("[code hidden] is your sign-in code") && !shown(&reply).contains("551204"), "{reply}");
     let found = call(&mut server, "find", json!({ "query": "sign-in", "kind": "draft" }));
-    assert!(!found.to_string().contains("551204"), "{found}");
+    assert!(!shown(&found).contains("551204"), "{found}");
 }
 
 #[test]
