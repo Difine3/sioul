@@ -258,7 +258,7 @@ impl Matcher {
 
     /// The topic of yours that holds preset `p`'s rules: the one started from
     /// it, else one of yours started without a preset whose name holds one of
-    /// its `adopts` words (your "Login & Passwords" takes "Sign-in and
+    /// its `adopts` words (your "My logins" takes "Sign-in and
     /// security"), its name kept; none while another topic holds that preset.
     pub fn topic_for(&self, topics: &[super::Topic], p: usize) -> Option<usize> {
         let preset = self.presets.get(p)?;
