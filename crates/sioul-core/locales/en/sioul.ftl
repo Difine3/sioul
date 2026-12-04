@@ -11920,6 +11920,10 @@ store-export-clients-left = { $count ->
     [one] 1 file of a client's was left out: add --clients to write it too.
    *[other] { $count } files of clients were left out: add --clients to write them too.
 }
+store-export-passphrases-left = { $count ->
+    [one] 1 copy of an OpenPGP key's passphrase was left out: a passphrase is never written in clear beside its key. It stays sealed in what Sioul keeps, and in your keyring.
+   *[other] { $count } copies of OpenPGP keys' passphrases were left out: a passphrase is never written in clear beside its key. They stay sealed in what Sioul keeps, and in your keyring.
+}
 store-export-clients-databases = { $count ->
     [one] 1 client's records were also written as a database (records.sqlite) and as tables (records/, one CSV file per kind), beside the client's files.
    *[other] { $count } clients' records were also written as databases (records.sqlite) and as tables (records/, one CSV file per kind), beside each client's files.

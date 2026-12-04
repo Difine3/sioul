@@ -207,8 +207,17 @@ fn private(path: &LogicalPath) -> Option<Private> {
     if holds_client_bytes(path) {
         return Some(Private::Client);
     }
-    let personal = path.as_str().split('/').any(|part| part.starts_with("health")) || path.as_str().contains("/pgp/own");
+    let personal = path.as_str().split('/').any(|part| part.starts_with("health")) || path.as_str().contains("/pgp/own") || path.as_str().contains("/pgp/removed");
     personal.then_some(Private::Personal)
+}
+
+/// The copy of an OpenPGP key's passphrase that a sealed profile keeps beside
+/// the key (`sioul_core::pgp::keep_passphrase_copy`), in `pgp/own/` or set
+/// aside with its key in `pgp/removed/`: never written out by `export`, which
+/// writes the key itself, still encrypted (review of batch-12-04c, S1).
+fn passphrase_copy(path: &LogicalPath) -> bool {
+    let text = path.as_str();
+    (text.contains("/pgp/own/") || text.contains("/pgp/removed/")) && text.ends_with(".passphrase")
 }
 
 /// Whether a path holds a client's bytes, wherever they live: the clients'
@@ -441,7 +450,12 @@ fn export(s: &Session, to: &Path, clients: bool) -> Result<(), String> {
     }
     let store = open(s)?;
     let left = std::cell::Cell::new(0usize);
+    let passphrases = std::cell::Cell::new(0usize);
     let keep = |path: &LogicalPath| {
+        if passphrase_copy(path) {
+            passphrases.set(passphrases.get() + 1);
+            return false;
+        }
         let kept = clients || private(path) != Some(Private::Client);
         if !kept {
             left.set(left.get() + 1);
@@ -452,6 +466,9 @@ fn export(s: &Session, to: &Path, clients: bool) -> Result<(), String> {
     eprintln!("{}", s.say("store-exported", &[("count", written.to_string()), ("folder", to.display().to_string())]));
     if left.get() > 0 {
         eprintln!("{}", s.say("store-export-clients-left", &[("count", left.get().to_string())]));
+    }
+    if passphrases.get() > 0 {
+        eprintln!("{}", s.say("store-export-passphrases-left", &[("count", passphrases.get().to_string())]));
     }
     if clients {
         // Each client's records as a database (records.sqlite) and as tables (records/*.csv), beside its TOML rows.
@@ -715,5 +732,26 @@ pub(crate) fn settings(s: &Session, command: SettingsCommand) -> Result<(), Stri
             eprintln!("{}", s.say("settings-set", &[("key", key), ("value", value)]));
             Ok(())
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Review of batch-12-04c, S1: a key's passphrase copied beside it on a
+    /// sealed profile never goes out with `export`, and a key set aside with
+    /// its copy needs `--any`, as a key of yours does.
+    #[test]
+    fn a_key_s_passphrase_copy_is_never_exported_and_a_removed_key_is_yours() {
+        let path = |p: &str| LogicalPath::new(p).unwrap();
+        for copy in ["data/pgp/own/ABCD01.passphrase", "data/pgp/removed/ABCD01.passphrase", "data/set-aside/2026-12-04/data/pgp/own/ABCD01.passphrase"] {
+            assert!(passphrase_copy(&path(copy)), "{copy}");
+            assert!(!shown(&path(copy), false, false), "{copy}");
+        }
+        assert!(!passphrase_copy(&path("data/pgp/own/ABCD01.asc")));
+        assert!(!passphrase_copy(&path("data/notes/a.passphrase")));
+        assert!(!shown(&path("data/pgp/removed/ABCD01.asc"), false, false) && shown(&path("data/pgp/removed/ABCD01.asc"), true, false));
+        assert!(shown(&path("data/pgp/others/EF01.asc"), false, false));
     }
 }

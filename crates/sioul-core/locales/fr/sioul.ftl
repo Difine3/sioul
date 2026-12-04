@@ -12357,6 +12357,10 @@ store-export-clients-left = { $count ->
     [one] 1 fichier d’un client a été laissé de côté : ajoutez --clients pour l’écrire aussi.
    *[other] { $count } fichiers de clients ont été laissés de côté : ajoutez --clients pour les écrire aussi.
 }
+store-export-passphrases-left = { $count ->
+    [one] 1 copie de la phrase de passe d’une clé OpenPGP a été laissée de côté : une phrase de passe n’est jamais écrite en clair à côté de sa clé. Elle reste scellée dans ce que Sioul garde, et dans votre trousseau.
+   *[other] { $count } copies de phrases de passe de clés OpenPGP ont été laissées de côté : une phrase de passe n’est jamais écrite en clair à côté de sa clé. Elles restent scellées dans ce que Sioul garde, et dans votre trousseau.
+}
 store-export-clients-databases = { $count ->
     [one] Les fiches d’un client ont aussi été écrites en base de données (records.sqlite) et en tableaux (records/, un fichier CSV par type), à côté de son dossier.
    *[other] Les fiches de { $count } clients ont aussi été écrites en bases de données (records.sqlite) et en tableaux (records/, un fichier CSV par type), à côté de leurs dossiers.
