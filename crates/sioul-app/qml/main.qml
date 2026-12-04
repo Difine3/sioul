@@ -573,6 +573,11 @@ SioulWindow {
         target: sioul
 
         function onReminderOpened(kind, uri, key) {
+            // A phone's drafts cover the pages: closed first, saved, as Back closes
+            // them, so that what is opened shows (a computer raises the main window
+            // over its drafts' windows). A dose or a need asks over everything: kept.
+            if (window.oneWindow && (kind !== "" || uri !== "") && ["dose", "need", "stopped"].indexOf(kind) < 0)
+                window.setDraftsAside()
             if (kind === "" && uri !== "")
                 window.open(uri, key)
             else
@@ -1185,6 +1190,12 @@ SioulWindow {
             window.drafts = window.drafts.filter(w => w !== opened)
             Qt.callLater(() => opened.destroy())
         })
+    }
+
+    // A phone's drafts closed, each saved as Back saves it, the last opened first.
+    function setDraftsAside() {
+        for (const open of window.drafts.slice().reverse())
+            open.close()
     }
 
     // A draft brought forward: its window raised; on a phone, put on top of the others.
