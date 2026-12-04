@@ -31,7 +31,7 @@ sioul-sync/src/google_tasks.rs	send_list_changes	"/users/@me/lists"
 
 # Mail folders: one the person names in Mail's folder list (its name typed).
 sioul-sync/src/mailbox.rs	create_folder	session.create(
-# A choice made in the person's place until the person decides (4 December 2026): IMAP's role folders (Trash, Junk, Archive, Sent, Drafts, RFC 6154), made only when the mailbox has none and an action needs one; a mailbox's own standard folders, in a mailbox that is the person's.
+# The one kind made without asking (the owner's word B64 of 4 December 2026: "Junk might be called Spam, on some servers, so mind this. But the general logic holds: if these folders are not created, create them automatically without asking, they are required."): IMAP's standard folders (Trash, Junk, Archive, Sent, Drafts, RFC 6154), made at each sync when missing (`standard_folders`) or when an action needs one; an existing one is found first by its special-use flag, then by its usual names in each language (`words.folders`: "Spam", "Indésirables", "Courrier indésirable"…), an archive by all mail too (Gmail's).
 sioul-sync/src/mailbox.rs	role_folder	session.create(
 
 # The WebDAV request itself (`Server::mkcol`), used by the places below alone.

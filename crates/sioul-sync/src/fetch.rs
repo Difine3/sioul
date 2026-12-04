@@ -413,6 +413,7 @@ async fn drafts_round(server: &Server, password: &str, account: &Account, say: b
 async fn other_folders(session: &mut Imap, account: &Account) -> Result<(Vec<PathBuf>, bool), SyncError> {
     let list = mailbox::list(session).await?;
     mailbox::save(&account.id, &list)?;
+    let list = mailbox::standard_folders(session, account, list).await?;
     let (mut written, mut held_back) = (Vec::new(), false);
     for folder in list.iter().filter(|f| f.role != Role::Inbox && mailbox::fetched(f, &list, account)) {
         let report = fetch_folder(session, account, folder, true).await?;

@@ -1190,6 +1190,42 @@ async fn expunge(session: &mut Imap, uid: &str, uidplus: bool) -> Result<(), Syn
     Ok(())
 }
 
+/// A mailbox's standard folders (RFC 6154) and the name each is made under
+/// when the server has none: Sioul needs them (the owner's word B64 of
+/// 4 December 2026: "if these folders are not created, create them
+/// automatically without asking, they are required").
+pub(crate) const STANDARD: [(Role, &str); 5] = [(Role::Trash, "Trash"), (Role::Junk, "Junk"), (Role::Archive, "Archive"), (Role::Sent, "Sent"), (Role::Drafts, "Drafts")];
+
+/// The standard folders `listed` lacks: each found first by its special-use
+/// flag (`\Junk`, `\Trash`…), then by its usual names in each language
+/// (`words.folders`: Junk is often "Spam", "Indésirables" or "Courrier
+/// indésirable"); an archive is there when all mail is (Gmail's "All Mail").
+pub(crate) fn missing_standard(listed: &[Folder]) -> Vec<(Role, &'static str)> {
+    STANDARD
+        .into_iter()
+        .filter(|(role, _)| folders::preferred(listed, *role).is_none() && !(*role == Role::Archive && folders::preferred(listed, Role::All).is_some()))
+        .collect()
+}
+
+/// Makes the standard folders the mailbox lacks (`missing_standard`), without
+/// asking: the one kind of server resource Sioul makes by itself (B64). A
+/// server that refuses one is said in the log, and the rest of the sync goes
+/// on; the list kept here is the server's after them.
+pub(crate) async fn standard_folders(session: &mut Imap, account: &Account, listed: Vec<Folder>) -> Result<Vec<Folder>, SyncError> {
+    let missing = missing_standard(&listed);
+    if missing.is_empty() {
+        return Ok(listed);
+    }
+    for (role, name) in missing {
+        if let Err(e) = role_folder(session, account, role, name).await {
+            eprintln!("{}: the standard folder {name} could not be made: {e:?}", account.id);
+        }
+    }
+    let listed = list(session).await?;
+    save(&account.id, &listed)?;
+    Ok(listed)
+}
+
 /// The server name of the folder for `role`; made, with `name`, when the server has none.
 pub(crate) async fn role_folder(session: &mut Imap, account: &Account, role: Role, name: &str) -> Result<String, SyncError> {
     if let Some(folder) = folders::preferred(&folders(&account.id), role) {
@@ -1225,6 +1261,28 @@ mod tests {
     pub(super) static WITHOUT_UIDPLUS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
     /// `LOCK_WAIT` shortened, in milliseconds; 0: as it is.
     pub(super) static LOCK_WAIT_SHORT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+    /// The standard folders a mailbox lacks (B64): found by the server's
+    /// special-use flag first, then by their names in each language ("Spam",
+    /// "Indésirables", "Courrier indésirable"), an archive by all mail too;
+    /// only what is truly missing is made.
+    #[test]
+    fn only_the_missing_standard_folders_are_made() {
+        use sioul_core::folders::folder;
+        let all = |listed: &[Folder]| missing_standard(listed).into_iter().map(|(_, name)| name).collect::<Vec<_>>();
+        assert_eq!(all(&[folder("INBOX", Some("."), None)]), ["Trash", "Junk", "Archive", "Sent", "Drafts"]);
+        // By the server's flags, whatever their names.
+        let flagged = [folder("INBOX", Some("/"), None), folder("Corbeille", Some("/"), Some(Role::Trash)), folder("Pourriels", Some("/"), Some(Role::Junk)), folder("Classés", Some("/"), Some(Role::Archive)), folder("Envoyés", Some("/"), Some(Role::Sent)), folder("Brouillons", Some("/"), Some(Role::Drafts))];
+        assert!(all(&flagged).is_empty());
+        // By their names, no flag: Junk called Spam, Indésirables or Courrier indésirable.
+        for junk in ["INBOX.spam", "INBOX.Indésirables", "Courrier indésirable"] {
+            let named = [folder("INBOX", Some("."), None), folder(junk, Some("."), None), folder("INBOX.Trash", Some("."), None), folder("INBOX.Sent", Some("."), None)];
+            assert_eq!(all(&named), ["Archive", "Drafts"], "{junk}");
+        }
+        // Gmail: all mail stands for the archive.
+        let gmail = [folder("INBOX", Some("/"), None), folder("[Gmail]/All Mail", Some("/"), Some(Role::All)), folder("[Gmail]/Spam", Some("/"), Some(Role::Junk)), folder("[Gmail]/Trash", Some("/"), Some(Role::Trash)), folder("[Gmail]/Sent Mail", Some("/"), Some(Role::Sent)), folder("[Gmail]/Drafts", Some("/"), Some(Role::Drafts))];
+        assert!(all(&gmail).is_empty());
+    }
 
     #[test]
     fn what_an_act_leaves_here_and_says() {
