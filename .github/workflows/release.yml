@@ -54,13 +54,22 @@ jobs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
       # The tag's version without its "v"; else Cargo.toml's.
+      # The tag typed comes through the environment, never into the script's
+      # text (SonarQube S7630: a tag holding shell would have run), and must
+      # read as a version tag.
       - id: version
         shell: bash
+        env:
+          TAG_ASKED: ${{ inputs.tag }}
         run: |
-          tag="${{ inputs.tag }}"
+          tag="$TAG_ASKED"
           if [ -z "$tag" ] && [ "${GITHUB_REF_TYPE}" = "tag" ]; then tag="${GITHUB_REF_NAME}"; fi
+          if [ -n "$tag" ] && ! [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "Not a version tag: '$tag' (v0.0.1, v1.2.3-rc.1)." >&2
+            exit 1
+          fi
           version="${tag#v}"
           [ -n "$version" ] || version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -n 1)
           echo "version=$version" >> "$GITHUB_OUTPUT"
@@ -75,15 +84,17 @@ jobs:
     steps:
       - name: Keep line endings as committed
         run: git config --global core.autocrlf false
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.version.outputs.tag || github.ref }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
       # Unpacking Qt's archives side by side on Windows fails now and then, with
       # aqt's own unpacker ("Specified path is bad", two archives on one folder)
       # as with 7-Zip ("System ERROR", a file still in use): up to three tries,
       # what a failed one left taken away first.
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         id: qt1
         continue-on-error: true
         with:
@@ -95,7 +106,7 @@ jobs:
         if: steps.qt1.outcome == 'failure'
         shell: bash
         run: rm -rf "$RUNNER_WORKSPACE/Qt"
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         id: qt2
         if: steps.qt1.outcome == 'failure'
         continue-on-error: true
@@ -109,7 +120,7 @@ jobs:
         if: steps.qt1.outcome == 'failure' && steps.qt2.outcome == 'failure'
         shell: bash
         run: rm -rf "$RUNNER_WORKSPACE/Qt"
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         if: steps.qt1.outcome == 'failure' && steps.qt2.outcome == 'failure'
         with:
           version: ${{ env.QT_VERSION }}
@@ -119,7 +130,7 @@ jobs:
       - name: Tell CXX-Qt which Qt
         shell: bash
         run: echo "QMAKE=${QT_ROOT_DIR}/bin/qmake.exe" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: release-qt6
       - name: Build
@@ -152,7 +163,7 @@ jobs:
         run: |
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" /DVersion=${{ needs.version.outputs.version }} packaging\windows\sioul.iss
           Get-ChildItem packaging\windows\Output
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: package-windows
           path: packaging/windows/Output/*.exe
@@ -164,14 +175,15 @@ jobs:
     runs-on: macos-15
     timeout-minutes: 150
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.version.outputs.tag || github.ref }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
+          toolchain: stable
           targets: aarch64-apple-darwin, x86_64-apple-darwin
       # Qt's macOS frameworks hold both Apple silicon and Intel.
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           modules: ${{ env.QT_MODULES }}
@@ -179,7 +191,7 @@ jobs:
           aqtsource: ${{ env.AQT_SOURCE }}
       - name: Tell CXX-Qt which Qt
         run: echo "QMAKE=${QT_ROOT_DIR}/bin/qmake" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: release-qt6-universal
       - name: Build for Apple silicon and for Intel
@@ -229,7 +241,7 @@ jobs:
             sleep 10
           done
           test -f "bundle/Sioul-${version}-macos-universal.dmg"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: package-macos
           path: bundle/*.dmg
@@ -242,10 +254,12 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 120
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.version.outputs.tag || github.ref }}
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
       # meson, ninja and flex: pcsc-lite's client, below.
       - name: Linux packages
         run: |
@@ -267,7 +281,7 @@ jobs:
           ls -la pcsc-lite-2.5.2/build/libpcsclite.a
           echo "PCSC_LIB_DIR=$PWD/pcsc-lite-2.5.2/build" >> "$GITHUB_ENV"
           echo "PCSC_LIB_NAME=static=pcsclite" >> "$GITHUB_ENV"
-      - uses: jurplel/install-qt-action@v4
+      - uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: ${{ env.QT_VERSION }}
           modules: ${{ env.QT_MODULES }}
@@ -275,7 +289,7 @@ jobs:
           aqtsource: ${{ env.AQT_SOURCE }}
       - name: Tell CXX-Qt which Qt
         run: echo "QMAKE=${QT_ROOT_DIR}/bin/qmake" >> "$GITHUB_ENV"
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: release-qt6-appimage
       - name: Build
@@ -326,7 +340,7 @@ jobs:
             test -f "AppDir/usr/plugins/$plugin" || { echo "linuxdeploy left out $plugin" >&2; exit 1; }
           done
           ls -la "$LDAI_OUTPUT"
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: package-appimage
           path: Sioul-*.AppImage
@@ -341,10 +355,10 @@ jobs:
       image: ghcr.io/flathub-infra/flatpak-github-actions:kde-6.10
       options: --privileged
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.version.outputs.tag || github.ref }}
-      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@79327416609af08178ad73b352877e51450790b3 # v6
         # Passed into the build by the manifest's secret-env, kept out of the manifest.
         env:
           SIOUL_MICROSOFT_CLIENT_ID: ${{ secrets.SIOUL_MICROSOFT_CLIENT_ID }}
@@ -387,7 +401,7 @@ jobs:
             exit 1
           fi
           grep -q "style: Sioul's overrides in place" start.log || { echo "Sioul's overrides of the Basic style did not load." >&2; exit 1; }
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: package-flatpak
           path: Sioul-*.flatpak
@@ -409,16 +423,16 @@ jobs:
     if: needs.version.outputs.tag != ''
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ needs.version.outputs.tag }}
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           pattern: package-*
           path: dist
           merge-multiple: true
       # The APK, android.yml's artifact.
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7
         with:
           name: sioul-android-arm64
           path: dist

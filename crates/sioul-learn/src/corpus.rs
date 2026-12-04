@@ -1413,19 +1413,22 @@ async fn update_account(
         None => None,
     };
     let mut reconnects = 0;
-    while download {
-        let mut session = imap::open(&server, password).await?;
-        let gmail = is_gmail(&mut session).await;
-        let result = update_folders(&mut session, account, own, gmail, &dir, room, progress, cancel, checker, update).await;
-        let _ = session.logout().await;
-        match result {
-            Err(Stop::Batch { folder, validity, uids, .. }) if reconnects < MOST_RECONNECTS => {
-                reconnects += 1;
-                reconnects += isolate(&server, password, account, own, gmail, &dir, &folder, validity, &uids, update).await?;
+    // Fetched until a pass ends whole, a batch that failed taken apart at most `MOST_RECONNECTS` times.
+    if download {
+        loop {
+            let mut session = imap::open(&server, password).await?;
+            let gmail = is_gmail(&mut session).await;
+            let result = update_folders(&mut session, account, own, gmail, &dir, room, progress, cancel, checker, update).await;
+            let _ = session.logout().await;
+            match result {
+                Err(Stop::Batch { folder, validity, uids, .. }) if reconnects < MOST_RECONNECTS => {
+                    reconnects += 1;
+                    reconnects += isolate(&server, password, account, own, gmail, &dir, &folder, validity, &uids, update).await?;
+                }
+                Err(Stop::Batch { error, .. }) => return Err(Stop::Sync(error)),
+                Err(other) => return Err(other),
+                Ok(()) => break,
             }
-            Err(Stop::Batch { error, .. }) => return Err(Stop::Sync(error)),
-            Err(other) => return Err(other),
-            Ok(()) => break,
         }
     }
     if update.held.is_some() || update.cancelled {

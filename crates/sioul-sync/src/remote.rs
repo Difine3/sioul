@@ -4543,7 +4543,7 @@ pub(crate) mod fake {
     use std::time::Duration;
 
     pub(crate) const USER: &str = "jane";
-    pub(crate) const PASSWORD: &str = "correct horse battery staple";
+    pub(crate) const PASSWORD: &str = "test-password-not-a-secret";
     const FILES: &str = "/remote.php/dav/files/jane";
     /// The app passwords the sign-in makes: this, and a number.
     pub(crate) const APP_PASSWORD: &str = "stand-in-app-password-";

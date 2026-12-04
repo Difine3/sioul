@@ -259,7 +259,7 @@ class Parser:
     yes, no), ("bin", op, left, right), ("unary", op, operand), ("arrow",
     body or None), ("array", [items]), ("object", [(key, value)])."""
 
-    BINARY = [("??",), ("||",), ("&&",), ("|",), ("^",), ("&",), ("==", "!=", "===", "!=="),
+    BINARY_LEVELS = [("??",), ("||",), ("&&",), ("|",), ("^",), ("&",), ("==", "!=", "===", "!=="),
               ("<", ">", "<=", ">=", "instanceof", "in"), ("<<", ">>"), ("+", "-"), ("*", "/", "%"), ("**",)]
 
     def __init__(self, text):
@@ -343,10 +343,10 @@ class Parser:
         return test
 
     def binary(self, level):
-        if level == len(self.BINARY):
+        if level == len(self.BINARY_LEVELS):
             return self.unary()
         node = self.binary(level + 1)
-        while self.peek()[1] in self.BINARY[level]:
+        while self.peek()[1] in self.BINARY_LEVELS[level]:
             op = self.take()[1]
             node = ("bin", op, node, self.binary(level + 1))
         return node

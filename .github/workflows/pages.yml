@@ -84,11 +84,11 @@ jobs:
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
 
       # main's versions.py and page template freeze the tag's own pages.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.event.repository.default_branch }}
           path: main
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: refs/tags/${{ env.TAG }}
           path: tag
@@ -113,7 +113,7 @@ jobs:
             echo "done=yes" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/setup-python@v7
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         if: steps.kept.outputs.done != 'yes'
         with:
           python-version: "3.x"
@@ -156,11 +156,11 @@ jobs:
     timeout-minutes: 90
     steps:
       # main, the rolling version, also when a tag started the run.
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           ref: ${{ github.ref_type == 'tag' && github.event.repository.default_branch || github.sha }}
-      - uses: actions/configure-pages@v6
-      - uses: actions/setup-python@v7
+      - uses: actions/configure-pages@45bfe0192ca1faeb007ade9deae92b16b8254a0d # v6
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
         with:
           python-version: "3.x"
       - name: Zensical
@@ -179,7 +179,9 @@ jobs:
       # above, and the last of these steps says so on the run's page.
 
       # Rust, for rustdoc (cargo doc).
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
         continue-on-error: true
 
       # What the crates need to be documented, as to be built (build.yml):
@@ -199,7 +201,7 @@ jobs:
       - name: Qt
         continue-on-error: true
         timeout-minutes: 20
-        uses: jurplel/install-qt-action@v4
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
         with:
           version: "6.11.*"
           modules: qtwebengine qtwebchannel qtpositioning qtmultimedia qtlocation qtpdf qtimageformats
@@ -212,14 +214,14 @@ jobs:
         run: echo "QMAKE=${QT_ROOT_DIR}/bin/qmake" >> "$GITHUB_ENV"
 
       # The crates' dependencies, checked once and kept between runs.
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         continue-on-error: true
         with:
           key: api
           cache-on-failure: true
 
       # javadoc, for the Android code (as android.yml installs Java).
-      - uses: actions/setup-java@v6
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
         continue-on-error: true
         with:
           distribution: temurin
@@ -258,7 +260,7 @@ jobs:
           fi
           python3 website/versions.py assemble website/site "$RUNNER_TEMP/versions"
 
-      - uses: actions/upload-pages-artifact@v5
+      - uses: actions/upload-pages-artifact@fc324d3547104276b827a68afc52ff2a11cc49c9 # v5
         with:
           path: website/site
 
@@ -273,4 +275,4 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - id: deployment
-        uses: actions/deploy-pages@v5
+        uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5

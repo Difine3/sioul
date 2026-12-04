@@ -85,7 +85,7 @@ def frozen_config(text: str, version: str, day: str, language: str) -> str:
     text = re.sub(r'(?m)^link\s*=\s*"/fr/"', f'link = "{prefix}fr/"', text)
     text = re.sub(r'(?m)^link\s*=\s*"/"', f'link = "{prefix}"', text)
     # A table the tag may already have is replaced: the version said is this one.
-    text = re.sub(r"(?ms)^\[project\.extra\.release\]\n.*?(?=^\[|\Z)", "", text)
+    text = re.sub(r"(?ms)^\[project\.extra\.release\]\n.*?(?=(?:^\[)|\Z)", "", text)
     return text.rstrip("\n") + "\n" + release_table(version, day, language)
 
 

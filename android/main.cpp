@@ -120,6 +120,8 @@ void *forwardLines(void *)
     char line[2048];
     while (fgets(line, sizeof line, lines))
         __android_log_write(ANDROID_LOG_INFO, "sioul", line);
+    // The pipe closed (the process ending): the stream goes with it.
+    fclose(lines);
     return nullptr;
 }
 

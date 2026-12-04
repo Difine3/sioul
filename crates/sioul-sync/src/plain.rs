@@ -1044,10 +1044,12 @@ impl Work<'_> {
                     let _ = crate::files::set_permissions(&path, permissions);
                 }
                 None => {
+                    // A new file: readable by you alone, as every file Sioul makes
+                    // (0600; until 4 December 2026, 0644: SonarQube S2612).
                     #[cfg(unix)]
                     {
                         use std::os::unix::fs::PermissionsExt;
-                        let _ = crate::files::set_permissions(&path, crate::files::Permissions::from_mode(0o644));
+                        let _ = crate::files::set_permissions(&path, crate::files::Permissions::from_mode(0o600));
                     }
                 }
             }

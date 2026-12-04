@@ -326,6 +326,12 @@ fn profile_sealed(profile: &Folders) -> bool {
     sealed
 }
 
+/// The guards of the profile's stores `open_profile` mounted: kept for the
+/// process's life, so that the profile stays reached through its paths
+/// (until 4 December 2026 the guard was forgotten, `mem::forget`, to the
+/// same end: SonarQube S9168).
+static PROFILE_MOUNTS: std::sync::Mutex<Vec<Mounted>> = std::sync::Mutex::new(Vec::new());
+
 /// The profile's store, opened by the program's opener and mounted; none while it cannot be.
 fn open_profile(profile: &Folders) -> Option<Arc<Store>> {
     if let Some(store) = mounted().into_iter().find(|s| s.profile() == profile) {
@@ -344,7 +350,9 @@ fn open_profile(profile: &Folders) -> Option<Arc<Store>> {
         Ok(store) => {
             *failed = None;
             let store = Arc::new(store);
-            std::mem::forget(mount(store.clone()));
+            // Mounted for the process's whole life, on purpose: its guard kept, never dropped.
+            let guard = mount(store.clone());
+            PROFILE_MOUNTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(guard);
             Some(store)
         }
         Err(e) => {
@@ -552,14 +560,14 @@ fn again2<T>(from: &Path, to: &Path, mut call: impl FnMut(Route, Route) -> io::R
 /// for the caller to write it through the door (`filelock`'s own writes,
 /// which keep the system's calls).
 pub fn while_plain<T>(path: &Path, write: impl FnOnce(&Path) -> io::Result<T>) -> io::Result<Option<T>> {
-    for _ in 0..4 {
-        let Route::Plain(place) = route(path) else { return Ok(None) };
-        match plain_write(&[&place], || write(&place)) {
-            Err(e) if is_rerouted(&e) => return Ok(None),
-            done => return done.map(Some),
-        }
+    // One try: `write` runs once at most, and a file the move took meanwhile
+    // is the caller's to write through the door (until 4 December 2026 a loop
+    // of four said otherwise, each of its turns returning: SonarQube S1751).
+    let Route::Plain(place) = route(path) else { return Ok(None) };
+    match plain_write(&[&place], || write(&place)) {
+        Err(e) if is_rerouted(&e) => Ok(None),
+        done => done.map(Some),
     }
-    Ok(None)
 }
 
 /// `store`, the file `path` held open here sealed first (`settle_under`).
