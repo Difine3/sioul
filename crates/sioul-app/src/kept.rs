@@ -18,7 +18,7 @@
 
 use std::time::SystemTime;
 
-/// The call screening's names (Calls.java's folder): "calls/<name>".
+/// The call screening's names (Calls.java's folder): `calls/<name>`.
 pub(crate) fn calls(name: &str) -> String {
     format!("calls/{name}")
 }
