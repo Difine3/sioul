@@ -30,7 +30,6 @@ import android.database.Cursor;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
-import android.os.FileObserver;
 import android.os.Handler;
 import android.os.HandlerThread;
 import android.os.Looper;
@@ -159,6 +158,8 @@ public final class AppNotes extends NotificationListenerService
     private static volatile AppNotes running;
     /** The quiet window's alarm, heard by {@link Asked} in the listener's process. */
     static final String RELEASE = "com.aurelienpierre.sioul.action.QUIET_RELEASE";
+    /** A file of Sioul's that moves what is held was written by Rust ({@link #written}): its logical path as the extra "name". */
+    static final String FILES = "com.aurelienpierre.sioul.action.FILES_WRITTEN";
     /** The link to one of your devices just made ({@link Companion}): the channels worked out at once. */
     static final String LINKED = "com.aurelienpierre.sioul.action.LINKED";
     /** The quiet window's end, by an alarm that counts sleep: the hint never outlives it. */
@@ -183,8 +184,6 @@ public final class AppNotes extends NotificationListenerService
     private HandlerThread thread;
     /** That thread's queue: each notification, each review and the files' watch go through it, one at a time. */
     private Handler worker;
-    /** The watches of Sioul's folders (`watch`), stopped when the listener is unbound or ends. */
-    private final List<FileObserver> watches = new ArrayList<>();
     /** Each app's name as the phone shows it, by package, found once a process (`label`). */
     private final Map<String, String> labels = new HashMap<>();
     /**
@@ -273,9 +272,7 @@ public final class AppNotes extends NotificationListenerService
      */
     static native String nativeChannels(String verb, String json);
 
-    /** Sioul's private folder for replies, in its state (Rust's `replies::private_folder`). */
-    private static final String REPLIES = "state/sioul/replies";
-    /** The file of what is due there, written whole by the background step. */
+    /** The file of what is due in Sioul's private folder for replies (state/replies), written whole by the background step. */
     private static final String DUE = "due.jsonl";
     /** The conversations answered from a computer lately, there (Rust's `replies::ANSWERED`): what is held of them comes now. */
     private static final String ANSWERED = "answered.json";
@@ -1126,6 +1123,9 @@ public final class AppNotes extends NotificationListenerService
                 listener.worker.post(listener::show);
             } else if (LINKED.equals(action)) {
                 listener.worker.post(listener::channels);
+            } else if (FILES.equals(action)) {
+                String name = intent.getStringExtra("name");
+                listener.worker.post(() -> listener.hear(name));
             }
         }
     }
@@ -1539,77 +1539,85 @@ public final class AppNotes extends NotificationListenerService
         }
     }
 
-    // ---------------------------------------------------------------- Sioul's files watched
+    // ---------------------------------------------------------------- Sioul's files, heard from Rust
 
-    /** The folders of Sioul's state, configuration and data, watched for the files that move what is held. */
+    /**
+     * What a file Rust wrote moves (docs/android.md, "Java's files"), by its
+     * logical path ("state/quiet.toml", "state/replies/due.jsonl"): "review"
+     * for one of {@link #WATCHED} in the state, configuration, data or time
+     * folders, "answer", "withdraw" or "review" for the replies' files; null
+     * for any other. Rust asks the same of its own list before it tells
+     * (appnotes.rs, `moves_what_is_held`; android/jvm-checks/KeptCheck.java
+     * reads both). Names are opaque on a sealed profile's disk, so the files
+     * are never watched there: Rust says each write.
+     */
+    static String heard(String name)
+    {
+        if (name == null)
+            return null;
+        int slash = name.lastIndexOf('/');
+        String folder = slash < 0 ? "" : name.substring(0, slash);
+        String file = name.substring(slash + 1);
+        if (folder.equals("state/replies")) {
+            if (DUE.equals(file))
+                return "answer";
+            if (WITHDRAW.equals(file))
+                return "withdraw";
+            if (ANSWERED.equals(file))
+                return "review";
+            return null;
+        }
+        if (!folder.equals("state") && !folder.equals("config") && !folder.equals("data") && !folder.equals("data/time"))
+            return null;
+        for (String watched : WATCHED)
+            if (watched.equals(file))
+                return "review";
+        return null;
+    }
+
+    /**
+     * Rust wrote a file that moves what is held (StepService.call "written",
+     * in whichever of Sioul's processes wrote it): the listener told, in its
+     * own process, by a broadcast to its receiver, never exported.
+     */
+    static void written(Context context, String name)
+    {
+        if (heard(name) == null)
+            return;
+        Intent intent = new Intent(FILES).setClass(context, Asked.class).putExtra("name", name);
+        context.sendBroadcast(intent);
+    }
+
+    /** A file heard ({@link Asked}, {@link #heard}): what it moves worked out again once the writes settled, on the worker. */
+    private void hear(String name)
+    {
+        String what = heard(name);
+        if ("answer".equals(what)) {
+            worker.removeCallbacks(answer);
+            worker.postDelayed(answer, DUE_SETTLE_MS);
+        } else if ("withdraw".equals(what)) {
+            worker.removeCallbacks(withdraw);
+            worker.postDelayed(withdraw, DUE_SETTLE_MS);
+        } else if ("review".equals(what)) {
+            worker.removeCallbacks(review);
+            worker.postDelayed(review, SETTLE_MS);
+        }
+    }
+
+    /**
+     * The phone's texts watched (`watchTexts`); Sioul's own files are not
+     * watched: Rust says each write of one that moves what is held
+     * ({@link #written}).
+     */
     private void watch()
     {
         unwatch();
         watchTexts();
-        File files = getFilesDir();
-        for (String folder : new String[] { "state/sioul", "config/sioul", "data/sioul", "data/sioul/time" }) {
-            String path = new File(files, folder).getAbsolutePath();
-            @SuppressWarnings("deprecation")
-            FileObserver observer = new FileObserver(path, FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO) {
-                @Override
-                public void onEvent(int event, String name)
-                {
-                    if (name == null)
-                        return;
-                    for (String watched : WATCHED) {
-                        if (watched.equals(name)) {
-                            worker.removeCallbacks(review);
-                            worker.postDelayed(review, SETTLE_MS);
-                            return;
-                        }
-                    }
-                }
-            };
-            observer.startWatching();
-            watches.add(observer);
-        }
-        watchReplies();
     }
 
-    /**
-     * The private folder of replies watched for what is due (made first, so
-     * that it can be watched before the step writes there): the background
-     * step writes it whole beside, then puts it in place. And for the
-     * conversations answered lately: what Sioul holds of one is worked out
-     * again, to come now.
-     */
-    private void watchReplies()
-    {
-        File folder = new File(getFilesDir(), REPLIES);
-        if (!folder.isDirectory() && !folder.mkdirs())
-            return;
-        @SuppressWarnings("deprecation")
-        FileObserver observer = new FileObserver(folder.getAbsolutePath(), FileObserver.CLOSE_WRITE | FileObserver.MOVED_TO) {
-            @Override
-            public void onEvent(int event, String name)
-            {
-                if (DUE.equals(name)) {
-                    worker.removeCallbacks(answer);
-                    worker.postDelayed(answer, DUE_SETTLE_MS);
-                } else if (WITHDRAW.equals(name)) {
-                    worker.removeCallbacks(withdraw);
-                    worker.postDelayed(withdraw, DUE_SETTLE_MS);
-                } else if (ANSWERED.equals(name)) {
-                    worker.removeCallbacks(review);
-                    worker.postDelayed(review, SETTLE_MS);
-                }
-            }
-        };
-        observer.startWatching();
-        watches.add(observer);
-    }
-
-    /** The watches of Sioul's folders stopped. */
+    /** The watches stopped. */
     private void unwatch()
     {
-        for (FileObserver observer : watches)
-            observer.stopWatching();
-        watches.clear();
         try {
             if (textsArriving != null)
                 getContentResolver().unregisterContentObserver(textsArriving);

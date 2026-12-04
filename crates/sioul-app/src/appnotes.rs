@@ -2618,3 +2618,63 @@ mod tests {
         assert_eq!(times_in_words(&["18:00".into(), "9:00".into(), "13:00".into()]), format!("09:00, 13:00 {} 18:00", tr().text("word-and", None)));
     }
 }
+
+// ---------------------------------------------------------------- Sioul's files, said to the listener
+
+/// The files whose change may move what the listener holds, by their names
+/// in the state, configuration, data or time folders (AppNotes.java's
+/// `WATCHED`, which android/jvm-checks/KeptCheck.java holds equal to this).
+pub(crate) const WATCHED: &[&str] = &[
+    "quiet.toml",
+    "do-not-disturb.toml",
+    "dnd-people.toml",
+    "running.toml",
+    "config.toml",
+    "app-notes.toml",
+    "health.toml",
+    "health-days.toml",
+    "safe-senders.txt",
+    "neutral-senders.txt",
+    "restricted-senders.txt",
+    "blocked-senders.txt",
+    "slots.toml",
+    "app-notes-talks.toml",
+];
+
+/// Whether a file written, by its logical path (`state/quiet.toml`), moves
+/// what the listener holds (AppNotes.heard, the same rule): one of `WATCHED`
+/// in the state, configuration, data or time folders, or the replies' due,
+/// withdrawn and answered files.
+pub(crate) fn moves_what_is_held(logical: &str) -> bool {
+    let (folder, file) = logical.rsplit_once('/').unwrap_or(("", logical));
+    match folder {
+        "state/replies" => [sioul_core::replies::DUE, sioul_core::replies::WITHDRAW, sioul_core::replies::ANSWERED].contains(&file),
+        "state" | "config" | "data" | "data/time" => WATCHED.contains(&file),
+        _ => false,
+    }
+}
+
+/// Each write of a file of Sioul's (`sealed::set_on_written`), on a phone:
+/// the listener told of one that moves what it holds, in its own process
+/// (AppNotes.written, a broadcast to its receiver). A sealed profile's names
+/// are opaque on the disk, so a file watcher would see nothing.
+pub(crate) fn on_written(logical: &str) {
+    if moves_what_is_held(logical) {
+        let _ = crate::steps::java("written", &json!({ "name": logical }).to_string());
+    }
+}
+
+#[cfg(test)]
+mod written_tests {
+    use super::moves_what_is_held;
+
+    #[test]
+    fn the_listener_hears_the_files_that_move_what_it_holds() {
+        for heard in ["state/quiet.toml", "config/config.toml", "data/health.toml", "data/time/running.toml", "state/replies/due.jsonl", "state/replies/answered.json", "state/replies/withdraw.json", "config/safe-senders.txt"] {
+            assert!(moves_what_is_held(heard), "{heard}");
+        }
+        for not in ["state/home-card.json", "data/mail/acc/INBOX/cur/quiet.toml", "state/replies/other.json", "cache/quiet.toml", "quiet.toml", "data/notes/config.toml"] {
+            assert!(!moves_what_is_held(not), "{not}");
+        }
+    }
+}

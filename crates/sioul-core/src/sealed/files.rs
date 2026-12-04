@@ -521,12 +521,30 @@ fn plain_write<T>(paths: &[&Path], write: impl FnOnce() -> io::Result<T>) -> io:
             super::disk::private_dir(parent)?;
         }
     }
-    let Some(profile) = paths.iter().find_map(|path| movable_profile(path)).filter(|profile| profile.config.exists()) else { return write() };
+    let Some(profile) = paths.iter().find_map(|path| movable_profile(path)).filter(|profile| profile.config.exists()) else { return heard(paths.last().copied(), write()) };
     let _lock = super::ProfileLock::shared(&profile).map_err(io_error)?;
     if paths.iter().any(|path| !matches!(route(path), Route::Plain(_))) {
         return Err(io::Error::new(io::ErrorKind::Interrupted, Rerouted));
     }
-    write()
+    heard(paths.last().copied(), write())
+}
+
+/// A plain write's target under the profile's folders, heard once it is made
+/// (`sealed::set_on_written`), by its logical path, as a sealed one is.
+fn heard<T>(target: Option<&Path>, done: io::Result<T>) -> io::Result<T> {
+    if done.is_ok()
+        && super::hearing()
+        && let Some(target) = target
+    {
+        let profile = Folders::of_profile();
+        let target = normal(target);
+        if let Some((root, rest)) = Root::ALL.iter().find_map(|root| target.strip_prefix(normal(profile.of(*root))).ok().map(|rest| (*root, rest)))
+            && let Some(Ok(Some(path))) = logical(root, rest)
+        {
+            super::written(path.as_str());
+        }
+    }
+    done
 }
 
 /// A call through the door, its route asked again when the move took its

@@ -838,6 +838,9 @@ pub extern "C" fn sioul_app_run() -> i32 {
 pub unsafe extern "C" fn sioul_android_init(vm: *mut std::ffi::c_void, context: *mut std::ffi::c_void) -> bool {
     // Your security key held against the phone (NFC), through Java.
     nfc::start();
+    // Each write of a file that moves what the notifications' listener holds, said to it
+    // (AppNotes.java): on a sealed profile the names on the disk say nothing to a watcher.
+    sioul_core::sealed::set_on_written(appnotes::on_written);
     // SAFETY: as the caller promises.
     match unsafe { sioul_sync::android::init(vm, context) } {
         Ok(()) => true,

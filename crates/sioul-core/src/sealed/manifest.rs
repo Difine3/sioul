@@ -506,7 +506,15 @@ impl Store {
         state.valid = lines::append(&place, state.valid, &self.keys.lines, &bind, state.generation, state.count, &line).map_err(io)?;
         state.count += 1;
         state.changes += 1;
+        // The file written, heard (`sealed::set_on_written`): never the store's own files.
+        let heard = match &op {
+            Op::P(name, _) | Op::R(_, name, _) if folder.root_name() != super::INTERNAL => Some(format!("{folder}/{name}")),
+            _ => None,
+        };
         op.apply(&mut state.entries, &mut state.top);
+        if let Some(heard) = heard {
+            super::written(&heard);
+        }
         if state.changes >= FOLD_LINES || state.valid >= FOLD_BYTES {
             // The change is made (its line is written): a fold that fails is tried again at the next change.
             let _ = self.fold(folder, state);

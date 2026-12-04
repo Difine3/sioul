@@ -211,6 +211,11 @@ public final class StepService extends Service
             case "kept":
                 // Java's own sealed files (Kept.java; crates/sioul-app/src/kept.rs).
                 return Kept.call(Kept.folder(context), asked);
+            case "written":
+                // A file AppNotes watches was written by Rust (docs/android.md, "Java's files"): the
+                // listener told, in its own process, by a broadcast to its receiver.
+                AppNotes.written(context, asked.optString("name", ""));
+                return "true";
             case "contacts-allowed":
                 return DndContacts.allowed(context) ? "true" : "false";
             case "stars-look":

@@ -457,6 +457,34 @@ pub enum Notice {
 
 static OPENED: RwLock<Option<Arc<Store>>> = RwLock::new(None);
 
+/// What a program hears after each write of a file of Sioul's (docs/store.md,
+/// "Writes heard"): the file's logical path (`state/quiet.toml`). On a phone,
+/// the notifications' listener is told of the few files that move what it
+/// holds (AppNotes.java), which a file watcher no longer sees on a sealed
+/// profile, whose names are opaque on the disk.
+pub type OnWritten = fn(&str);
+
+static ON_WRITTEN: std::sync::OnceLock<OnWritten> = std::sync::OnceLock::new();
+
+/// `hook` called after each write of a file under the profile's folders,
+/// sealed or in clear: set once per process; quick, and never reaching a
+/// store (it is called with the written folder's lock held).
+pub fn set_on_written(hook: OnWritten) {
+    let _ = ON_WRITTEN.set(hook);
+}
+
+/// Whether a hook was set (`set_on_written`): nothing is worked out for it otherwise.
+pub(crate) fn hearing() -> bool {
+    ON_WRITTEN.get().is_some()
+}
+
+/// A file of Sioul's written: the hook told, if one was set.
+pub(crate) fn written(logical: &str) {
+    if let Some(hook) = ON_WRITTEN.get() {
+        hook(logical);
+    }
+}
+
 /// The process's store, once its key is had: every module reaches it by `opened`.
 pub fn install(store: Store) -> Arc<Store> {
     let store = Arc::new(store);

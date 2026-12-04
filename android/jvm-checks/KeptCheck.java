@@ -8,6 +8,9 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.security.GeneralSecurityException;
 import java.util.List;
+import java.util.TreeSet;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import javax.crypto.Cipher;
 import javax.crypto.KeyGenerator;
@@ -214,6 +217,30 @@ public final class KeptCheck
         expect("the key never asks for an unlocked device (read before the first unlock)", kept.contains("setUnlockedDeviceRequired") || kept.contains("setUserAuthenticationRequired"), false);
         expect("device-protected storage", kept.contains("createDeviceProtectedStorageContext()"), true);
         expect("nothing of a file's content logged", kept.matches("(?s).*Log\\.[a-z]\\([^;]*(text|bytes|line)\\b.*"), false);
+
+        // The listener hears from Rust the files that move what it holds (AppNotes.heard), as appnotes.rs's own list says.
+        expect("a pause", AppNotes.heard("state/quiet.toml"), "review");
+        expect("the configuration", AppNotes.heard("config/config.toml"), "review");
+        expect("a focus session", AppNotes.heard("data/time/running.toml"), "review");
+        expect("what is due", AppNotes.heard("state/replies/due.jsonl"), "answer");
+        expect("withdrawn", AppNotes.heard("state/replies/withdraw.json"), "withdraw");
+        expect("answered", AppNotes.heard("state/replies/answered.json"), "review");
+        expect("a mail named so: nothing", AppNotes.heard("data/mail/a/INBOX/cur/quiet.toml"), null);
+        expect("the card: nothing", AppNotes.heard("state/home-card.json"), null);
+        String notes = new String(Files.readAllBytes(new File(java + "AppNotes.java").toPath()), StandardCharsets.UTF_8);
+        String rust = new String(Files.readAllBytes(new File(root + "/crates/sioul-app/src/appnotes.rs").toPath()), StandardCharsets.UTF_8);
+        TreeSet<String> javaNames = new TreeSet<>();
+        Matcher javaList = Pattern.compile("WATCHED = \\{(.*?)\\};", Pattern.DOTALL).matcher(notes);
+        if (javaList.find())
+            for (Matcher m = Pattern.compile("\"([^\"]+)\"").matcher(javaList.group(1).replaceAll("//[^\n]*", "")); m.find();)
+                javaNames.add(m.group(1));
+        TreeSet<String> rustNames = new TreeSet<>();
+        Matcher rustList = Pattern.compile("const WATCHED: &\\[&str\\] = &\\[(.*?)\\];", Pattern.DOTALL).matcher(rust);
+        if (rustList.find())
+            for (Matcher m = Pattern.compile("\"([^\"]+)\"").matcher(rustList.group(1)); m.find();)
+                rustNames.add(m.group(1));
+        expect("Java's list of files that move what is held is Rust's (" + javaNames.size() + ")", javaNames, rustNames);
+        expect("no file watched by Java any more", notes.contains("FileObserver"), false);
 
         System.out.println("KeptCheck: " + (checked - failed) + " of " + checked + " held");
         if (failed > 0)
