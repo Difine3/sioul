@@ -26,7 +26,7 @@ seeds = { folders = ["Chorale"], categories = ["Chorale"] }
 
 ## Topic presets
 
-Sioul ships topics to start with, in `presets/topics.json`: Bank, Taxes, Health, Insurance, Housing, Phone and internet, School and childcare, Administration, Sign-in and security, Orders and deliveries, Travel and transport, Online services, Social networks and Newsletters. Each has its name in English, French, German, Spanish and Italian, its area, whether agents start closed (Health does), and its rules:
+Sioul ships topics to start with, in `presets/topics.json`: Bank, Taxes, Health, Insurance, Housing, Phone and internet, School and childcare, Administration, Sign-in and security, Orders and deliveries, Travel and transport, Online services, Social networks and Newsletters. Health insurers (mutual health insurance) are Health's, not Insurance's: their mail lists the care they repay, and Health starts closed to agents. Each has its name in English, French, German, Spanish and Italian, its area, whether agents start closed (Health does), and its rules:
 
 - **the site presets' categories and types it takes** (`presets/sites.json`: a bank's site is Bank's, a social network's is Social networks'); a site of several categories goes to the earliest topic in the file that takes one of them, so that the tax office, an administration of taxes, is Taxes';
 - **sender domains** beyond the site presets, each with a public source; a domain of the site presets is never listed again;

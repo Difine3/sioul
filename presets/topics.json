@@ -94,6 +94,22 @@
           {
             "domain": "doctolib.fr",
             "source": "https://www.doctolib.fr/"
+          },
+          {
+            "domain": "harmonie-mutuelle.fr",
+            "source": "https://www.harmonie-mutuelle.fr/"
+          },
+          {
+            "domain": "mgen.fr",
+            "source": "https://www.mgen.fr/"
+          },
+          {
+            "domain": "alan.com",
+            "source": "https://www.alan.com/"
+          },
+          {
+            "domain": "lamutuellegenerale.fr",
+            "source": "https://www.lamutuellegenerale.fr/"
           }
         ]
       }
@@ -152,14 +168,6 @@
             "source": "https://www.mma.fr/"
           },
           {
-            "domain": "harmonie-mutuelle.fr",
-            "source": "https://www.harmonie-mutuelle.fr/"
-          },
-          {
-            "domain": "mgen.fr",
-            "source": "https://www.mgen.fr/"
-          },
-          {
             "domain": "malakoffhumanis.com",
             "source": "https://www.malakoffhumanis.com/"
           },
@@ -174,14 +182,6 @@
           {
             "domain": "swisslife.fr",
             "source": "https://www.swisslife.fr/"
-          },
-          {
-            "domain": "alan.com",
-            "source": "https://www.alan.com/"
-          },
-          {
-            "domain": "lamutuellegenerale.fr",
-            "source": "https://www.lamutuellegenerale.fr/"
           }
         ]
       }

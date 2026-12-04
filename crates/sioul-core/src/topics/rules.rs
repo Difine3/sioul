@@ -397,6 +397,11 @@ mod tests {
         // Adopted, the preset is held there: neither offered under "Add a topic" nor started on day one,
         // since a topic started from it would take the codes away from yours.
         assert!(shipped.held(&topics, sign_in) && !shipped.held(&others, sign_in));
+        // A health insurer's mail lists the care it repays: Health's, which starts closed to agents.
+        for insurer in ["alan.com", "mgen.fr", "harmonie-mutuelle.fr", "lamutuellegenerale.fr"] {
+            let (p, _) = shipped.find(Some(insurer), None, false).unwrap();
+            assert!(shipped.presets[p].id == "health" && !shipped.presets[p].agents, "{insurer}");
+        }
         assert_eq!(shipped.find_subject(Some("x.example"), "Réinitialisation de votre mot de passe"), Some(sign_in));
         assert_eq!(shipped.presets[shipped.find_subject(Some("x.example"), "Votre colis est en route").unwrap()].id, "orders");
     }
