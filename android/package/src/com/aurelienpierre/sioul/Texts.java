@@ -23,10 +23,7 @@ import android.telephony.SubscriptionInfo;
 import android.telephony.SubscriptionManager;
 import android.util.Log;
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
 import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
@@ -321,7 +318,7 @@ public final class Texts
         case "texts-part":
             if (!allowed(context, Manifest.permission.READ_SMS))
                 return new JSONObject().put("allowed", false).toString();
-            return part(resolver, asked.optLong("id", 0), asked.optString("target", "")).put("allowed", true).toString();
+            return part(context, resolver, asked.optLong("id", 0), asked.optString("target", "")).put("allowed", true).toString();
         case "texts-find":
             if (!allowed(context, Manifest.permission.READ_SMS))
                 return new JSONObject().put("allowed", false).toString();
@@ -405,7 +402,7 @@ public final class Texts
      * question to have been shown: a person reads one longer (ms).
      */
     static final long AT_ONCE_MS = 700;
-    /** Java's own file, in the private texts folder: how Android answered the last question (TextsAsk). */
+    /** In the private texts folder, read and written through Rust's door: how Android answered the last question (TextsAsk). */
     static final String ASKED = "asked.json";
 
     /*
@@ -429,24 +426,41 @@ public final class Texts
         return given == 0 && took >= 0 && took < AT_ONCE_MS;
     }
 
-    /** How Android answered the question (TextsAsk), kept in Java's own file for `state`: how many of how many, how fast. */
+    /** How Android answered the question (TextsAsk), kept for `state`: how many of how many, how fast. */
     static void remember(Context context, int given, int of, long took)
     {
-        File folder = new File(context.getFilesDir(), FOLDER);
-        folder.mkdirs();
-        try (FileOutputStream out = new FileOutputStream(new File(folder, ASKED))) {
-            out.write(new JSONObject().put("at", System.currentTimeMillis()).put("given", given).put("of", of).put("took", took).toString().getBytes(StandardCharsets.UTF_8));
-        } catch (IOException | JSONException e) {
-            Log.w(TAG, "Texts: the answer could not be kept: " + e.getClass().getSimpleName());
+        if (!rememberIn(context, context.getFilesDir(), given, of, took, System.currentTimeMillis()))
+            Log.w(TAG, "Texts: the answer could not be kept.");
+    }
+
+    /**
+     * The answer kept in Sioul's state folder under `files` (the app's files
+     * folder), through Rust's door: sealed when the profile is. Whether it
+     * was. Pure but for the door: android/jvm-checks/DoorCheck.java.
+     */
+    static boolean rememberIn(Context context, File files, int given, int of, long took, long at)
+    {
+        try {
+            byte[] bytes = new JSONObject().put("at", at).put("given", given).put("of", of).put("took", took).toString().getBytes(StandardCharsets.UTF_8);
+            return Door.write(context, new File(new File(files, FOLDER), ASKED), bytes);
+        } catch (JSONException e) {
+            return false;
         }
     }
 
     /** How Android answered the texts' last question (`remember`); null when none was asked here. */
     static JSONObject asked(Context context)
     {
+        return askedIn(context, context.getFilesDir());
+    }
+
+    /** The answer `rememberIn` kept under `files`, read through Rust's door; null when none, or it does not read. */
+    static JSONObject askedIn(Context context, File files)
+    {
+        byte[] bytes = Door.read(context, new File(new File(files, FOLDER), ASKED));
         try {
-            return new JSONObject(new String(Files.readAllBytes(new File(new File(context.getFilesDir(), FOLDER), ASKED).toPath()), StandardCharsets.UTF_8));
-        } catch (IOException | JSONException | RuntimeException e) {
+            return bytes == null ? null : new JSONObject(new String(bytes, StandardCharsets.UTF_8));
+        } catch (JSONException | RuntimeException e) {
             return null;
         }
     }
@@ -728,31 +742,30 @@ public final class Texts
         out.put(name, ids).put(name + "_at", dates);
     }
 
-    /** A part's content copied to `target` (Sioul's own folder), for Rust to seal and share: {copied: bytes}, or -1. */
-    static JSONObject part(ContentResolver resolver, long part, String target) throws JSONException
+    /**
+     * A part's content copied to `target` (Sioul's own folder), for Rust to
+     * seal and share: {copied: bytes}, or -1. Written through Rust's door
+     * (Door.java), whole, so that it is sealed on a sealed profile and never
+     * lies there in clear.
+     */
+    static JSONObject part(Context context, ContentResolver resolver, long part, String target) throws JSONException
     {
         long copied = -1;
-        java.io.File file = new java.io.File(target);
-        java.io.File parent = file.getParentFile();
-        if (parent != null)
-            parent.mkdirs();
-        try (java.io.InputStream in = resolver.openInputStream(Uri.parse("content://mms/part/" + part));
-             java.io.OutputStream out = new java.io.FileOutputStream(file)) {
+        try (java.io.InputStream in = resolver.openInputStream(Uri.parse("content://mms/part/" + part))) {
             if (in != null) {
+                java.io.ByteArrayOutputStream bytes = new java.io.ByteArrayOutputStream();
                 byte[] buffer = new byte[64 * 1024];
-                long total = 0;
                 int read;
-                while ((read = in.read(buffer)) > 0) {
-                    out.write(buffer, 0, read);
-                    total += read;
-                }
-                copied = total;
+                while ((read = in.read(buffer)) > 0)
+                    bytes.write(buffer, 0, read);
+                byte[] content = bytes.toByteArray();
+                if (Door.write(context, new java.io.File(target), content))
+                    copied = content.length;
+                java.util.Arrays.fill(content, (byte) 0);
             }
         } catch (java.io.IOException | RuntimeException e) {
             copied = -1;
         }
-        if (copied < 0)
-            file.delete();
         return new JSONObject().put("copied", copied);
     }
 

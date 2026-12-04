@@ -43,6 +43,7 @@
 #include <string.h>
 #include <unistd.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -105,6 +106,12 @@ extern "C" char *sioul_appnotes_shade(const char *verb, const char *json);
 extern "C" char *sioul_replies_listener(const char *verb, const char *json);
 // Your security key held against the phone (crates/sioul-app/src/nfc.rs): a key came.
 extern "C" void sioul_key_came();
+// Java's door to Sioul's own files (crates/sioul-app/src/door.rs; Door.java):
+// read whole (0, the bytes given back to sioul_android_bytes_free; 1 none;
+// 2 not read), written whole.
+extern "C" int sioul_android_read(const char *path, uint8_t **bytes, size_t *length);
+extern "C" void sioul_android_bytes_free(uint8_t *bytes, size_t length);
+extern "C" bool sioul_android_write(const char *path, const uint8_t *bytes, size_t length);
 
 namespace {
 
@@ -1290,4 +1297,41 @@ int main(int, char *[])
     const QJniObject context = applicationContext();
     initialize(jni(), context.isValid() ? context.object() : nullptr);
     return sioul_app_run();
+}
+
+// Java's door to Sioul's own files (Door.java, crates/sioul-app/src/door.rs),
+// in a process where DoseAlarms loaded Sioul's library: a file of Sioul's
+// folders read or written through Rust, sealed when the profile is. A file
+// there is none of: null. Any thread.
+extern "C" JNIEXPORT jbyteArray JNICALL Java_com_aurelienpierre_sioul_Door_nativeRead(JNIEnv *env, jclass, jstring path)
+{
+    if (!path)
+        return nullptr;
+    uint8_t *bytes = nullptr;
+    size_t length = 0;
+    if (sioul_android_read(utf8(env, path).constData(), &bytes, &length) != 0)
+        return nullptr;
+    const jbyteArray out = length <= static_cast<size_t>(INT32_MAX) ? env->NewByteArray(static_cast<jsize>(length)) : nullptr;
+    if (out && length > 0)
+        env->SetByteArrayRegion(out, 0, static_cast<jsize>(length), reinterpret_cast<const jbyte *>(bytes));
+    sioul_android_bytes_free(bytes, length);
+    if (threw(env))
+        return nullptr;
+    return out;
+}
+
+extern "C" JNIEXPORT jboolean JNICALL Java_com_aurelienpierre_sioul_Door_nativeWrite(JNIEnv *env, jclass, jstring path, jbyteArray bytes)
+{
+    if (!path || !bytes)
+        return JNI_FALSE;
+    const jsize length = env->GetArrayLength(bytes);
+    std::vector<uint8_t> copy(static_cast<size_t>(length));
+    if (length > 0)
+        env->GetByteArrayRegion(bytes, 0, length, reinterpret_cast<jbyte *>(copy.data()));
+    if (threw(env))
+        return JNI_FALSE;
+    const bool written = sioul_android_write(utf8(env, path).constData(), copy.data(), copy.size());
+    // What Java handed is wiped here once Rust wrote it.
+    std::fill(copy.begin(), copy.end(), 0);
+    return written ? JNI_TRUE : JNI_FALSE;
 }

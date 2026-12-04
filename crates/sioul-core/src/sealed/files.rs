@@ -182,7 +182,10 @@ pub fn stays_plain(root: Root, rest: &Path) -> bool {
     }
     match root {
         Root::Config => matches!(first, "store.toml"),
-        Root::Data => matches!(first, "clamav" | "QtWebEngine" | "qtwebengine" | "memos-recording"),
+        // `handed` on a phone: what another app shares to Sioul, which Java writes there by its
+        // path (ShareActivity.java, its files streamed, up to 32 MB) and Rust takes in; the
+        // shared files stay there with their draft until it goes, as `cache/attachments` does.
+        Root::Data => matches!(first, "clamav" | "QtWebEngine" | "qtwebengine" | "memos-recording") || (first == "handed" && cfg!(target_os = "android")),
         Root::State => false,
         Root::Cache => matches!(first, "sounds" | "favicons" | "downloads" | "captures" | "attachments" | "photos" | "texts" | "texts-attached" | "calls" | "chosen" | "ocr" | "spam" | "qmlcache" | "QtWebEngine" | "qtwebengine") || first.starts_with("qtpipelinecache"),
     }

@@ -1,0 +1,99 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright © 2026 Aurélien Pierre
+
+package com.aurelienpierre.sioul;
+
+import android.content.Context;
+import android.util.Log;
+
+import java.io.File;
+
+/**
+ * The door to Sioul's own files (docs/android.md, "Java's files"): what Java
+ * reads and writes of Sioul's four folders (configuration, data, state,
+ * cache), it reads and writes through Rust (crates/sioul-app/src/door.rs),
+ * never by the file's place on the disk, so that a profile sealed on this
+ * phone is read and written sealed. Only in a process where Sioul's library
+ * can be loaded (the window's, the background step's, the listener's): it is
+ * loaded here first (DoseAlarms.load).
+ *
+ * <p>Anything that fails (the library, the store not open yet, a damaged
+ * file) is "none" or "not written": the caller keeps what it had. Java's own
+ * files (its preferences, the doses' alarms, its sealed copies) are
+ * {@link Kept}'s, never the door's.</p>
+ *
+ * <p>Checked on a computer's JVM with a stand-in for Rust
+ * (android/jvm-checks/DoorCheck.java): {@link #use} replaces the natives.</p>
+ */
+final class Door
+{
+    private Door() {}
+
+    /** What reads and writes Sioul's files: Rust, or a stand-in in the JVM checks. */
+    interface Way
+    {
+        /** The whole file; null when there is none or it could not be read. */
+        byte[] read(String path);
+
+        /** The file written whole; whether it was. */
+        boolean write(String path, byte[] bytes);
+    }
+
+    private static native byte[] nativeRead(String path);
+
+    private static native boolean nativeWrite(String path, byte[] bytes);
+
+    /** Rust's own way, once its library is loaded in this process. */
+    private static final Way RUST = new Way() {
+        @Override
+        public byte[] read(String path)
+        {
+            return nativeRead(path);
+        }
+
+        @Override
+        public boolean write(String path, byte[] bytes)
+        {
+            return nativeWrite(path, bytes);
+        }
+    };
+
+    private static volatile Way way;
+
+    /** The JVM checks' stand-in in place of Rust (null: Rust again). */
+    static void use(Way standIn)
+    {
+        way = standIn;
+    }
+
+    private static Way way(Context context)
+    {
+        Way given = way;
+        if (given != null)
+            return given;
+        DoseAlarms.load(context);
+        return RUST;
+    }
+
+    /** A file of Sioul's, whole; null when there is none or it could not be read. */
+    static byte[] read(Context context, File file)
+    {
+        try {
+            return way(context).read(file.getAbsolutePath());
+        } catch (Throwable e) {
+            Log.w(DoseAlarms.TAG, "Door: " + file.getName() + " not read: " + e.getClass().getSimpleName());
+            return null;
+        }
+    }
+
+    /** A file of Sioul's written whole (beside, then in place; sealed when the profile is); whether it was. */
+    static boolean write(Context context, File file, byte[] bytes)
+    {
+        try {
+            return way(context).write(file.getAbsolutePath(), bytes);
+        } catch (Throwable e) {
+            Log.w(DoseAlarms.TAG, "Door: " + file.getName() + " not written: " + e.getClass().getSimpleName());
+            return false;
+        }
+    }
+}
