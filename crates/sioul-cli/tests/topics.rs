@@ -104,7 +104,11 @@ fn seeds_and_eval_on_stand_in_mail() {
     // The measures, small and quick: every way, the decision, the fold, churn.
     let args = ["topics", "eval", "--json", "--threads", "2", "--dim", "16", "--epochs", "20", "--buckets", "2000,4000", "--none-weights", "0.2,0.5"];
     let eval: Value = serde_json::from_str(&run(&root, "en", &args)).unwrap();
-    assert_eq!(eval["ways"].as_array().unwrap().len(), 4, "{eval:#}");
+    // Whole words by default (no character n-grams since 4 December 2026): no other bucket count to compare.
+    assert_eq!(eval["ways"].as_array().unwrap().len(), 3, "{eval:#}");
+    // With n-grams asked, the other bucket count is measured too.
+    let grams: Value = serde_json::from_str(&run(&root, "en", &[&args[..], &["--maxn", "6"]].concat())).unwrap();
+    assert_eq!(grams["ways"].as_array().unwrap().len(), 4, "{grams:#}");
     assert!(eval["decided"]["sure"].as_object().unwrap().len() == 3);
     assert_eq!(eval["fold"]["broken"], false);
     assert!(eval["fold"]["bytes_f16"].as_u64().unwrap() < eval["fold"]["bytes_f32"].as_u64().unwrap());
