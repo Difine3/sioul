@@ -156,6 +156,34 @@ impl Store {
         let total = self.plain_files_left();
         let done = std::cell::Cell::new(0usize);
         progress(0, total);
+        let mut out = Moved::default();
+        self.move_pass(person, progress, total, &done, None, &mut out)?;
+        Ok(out)
+    }
+
+    /// The move in turns, for a window that stays open meanwhile (a phone's
+    /// sealing, chosen in its window): the profile's lock held exclusive for
+    /// `turn` at most, then let go a moment, so that Sioul's own writers (the
+    /// window's thread among them) wait one turn at most, never the whole
+    /// move. Each turn looks at the plain files again: a file written in clear
+    /// between two turns is taken at the next, a file the move took is
+    /// written through the store (`files`' routing), and a folder is marked
+    /// moved only by a turn that found nothing left in it, under the lock.
+    pub fn move_plain_files_in_turns(&self, person: &[PathBuf], progress: &dyn Fn(usize, usize), turn: std::time::Duration) -> Result<Moved, Error> {
+        let total = self.plain_files_left();
+        let done = std::cell::Cell::new(0usize);
+        progress(0, total);
+        let mut out = Moved::default();
+        while !self.move_pass(person, progress, total, &done, Some(std::time::Instant::now() + turn), &mut out)? {
+            // The lock let go: a writer waiting for it takes it now.
+            std::thread::sleep(std::time::Duration::from_millis(30));
+        }
+        Ok(out)
+    }
+
+    /// One pass of the move under the profile's lock held exclusive, until
+    /// `until` when given: whether it reached the end (every folder marked moved).
+    fn move_pass(&self, person: &[PathBuf], progress: &dyn Fn(usize, usize), total: usize, done: &std::cell::Cell<usize>, until: Option<std::time::Instant>, out: &mut Moved) -> Result<bool, Error> {
         let _profile = ProfileLock::exclusive(self.profile())?;
         let moved_before = match self.moved() {
             Ok(moved) => moved,
@@ -164,14 +192,13 @@ impl Store {
             Err(e) => return Err(e),
         };
         let day = jiff::Zoned::now().date().to_string();
-        let mut out = Moved::default();
         // The files noted as left before (tried again in place, the profile's own), then this move's.
         let noted = self.left();
         let mut left: BTreeMap<String, Stamp> = noted.clone();
         for root in Root::ALL {
             let top = self.profile().of(root).to_path_buf();
             let done_before = moved_before.contains(root.name());
-            self.recover_aside(root, &top, &day, &mut out);
+            self.recover_aside(root, &top, &day, out);
             // The person's folders inside this one: kept in clear when it moves now; taken in when it moved before.
             let mut taken_in: Vec<LogicalPath> = Vec::new();
             for folder in person {
@@ -192,7 +219,16 @@ impl Store {
             left.retain(|logical, _| !LogicalPath::new(logical).is_ok_and(|l| l.root_name() == root.name()));
             let mut plain = Vec::new();
             walk(&top, &top, root, &mut plain);
+            let mut cut = false;
+            let mut taken = 0usize;
             for (place, rest) in plain {
+                // This turn's time is up (and it took a file, so that each turn goes forward): the
+                // lock let go, what is noted kept, the folder not marked moved.
+                if taken > 0 && until.is_some_and(|until| std::time::Instant::now() >= until) {
+                    cut = true;
+                    break;
+                }
+                taken += 1;
                 let Some(logical) = logical_of(root, &rest) else {
                     out.left.push(place);
                     continue;
@@ -239,6 +275,10 @@ impl Store {
                     }
                 }
             }
+            if cut {
+                self.set_left(&left)?;
+                return Ok(false);
+            }
             remove_empty_folders(&top, &top, root, &self.clear_folders());
             remove_empty_folders_all(&top.join(ASIDE));
             self.remove_old_locks(root, &top);
@@ -248,7 +288,7 @@ impl Store {
                 self.mark_moved(root.name())?;
             }
         }
-        Ok(out)
+        Ok(true)
     }
 
     /// The empty lock files an older Sioul made beside the files it locked

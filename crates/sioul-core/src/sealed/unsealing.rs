@@ -354,4 +354,41 @@ mod tests {
         assert!(plain(&folders, "config/config.toml").is_none(), "nothing in clear");
         let _ = std::fs::remove_dir_all(base);
     }
+
+    #[test]
+    fn a_move_in_turns_takes_every_file_and_one_written_between_two_turns() {
+        let base = std::env::temp_dir().join(format!("sioul-turns-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let folders = Folders::under(&base);
+        for (path, text) in FILES {
+            let root = Root::ALL.into_iter().find(|r| path.starts_with(r.name())).unwrap();
+            let place = folders.of(root).join(path.strip_prefix(root.name()).unwrap().trim_start_matches('/'));
+            std::fs::create_dir_all(place.parent().unwrap()).unwrap();
+            std::fs::write(place, text).unwrap();
+        }
+        let store = Store::create(&folders, &RootKey::test(), Options::default()).unwrap();
+        let late = folders.data.join("records/late.toml");
+        let turns = std::cell::Cell::new(0);
+        // A turn of no time: each takes one file, then lets the lock go; a file written in clear meanwhile is taken too.
+        let moved = store
+            .move_plain_files_in_turns(&[], &|done, _| {
+                turns.set(turns.get() + 1);
+                if done == 2 {
+                    std::fs::create_dir_all(late.parent().unwrap()).unwrap();
+                    std::fs::write(&late, "late = true\n").unwrap();
+                }
+            }, std::time::Duration::ZERO)
+            .unwrap();
+        assert_eq!(moved.set_aside, 0, "nothing set aside");
+        assert!(moved.left.is_empty(), "{:?}", moved.left);
+        let store = Store::open(&folders, &RootKey::test(), Options::default()).unwrap();
+        for (path, text) in FILES {
+            assert_eq!(store.read(&LogicalPath::new(path).unwrap()).unwrap().map(|o| o.bytes).as_deref(), Some(text.as_bytes()), "{path}");
+            assert!(plain(&folders, path).is_none(), "{path}: nothing left in clear");
+        }
+        assert_eq!(store.read(&LogicalPath::new("data/records/late.toml").unwrap()).unwrap().map(|o| o.bytes).as_deref(), Some(&b"late = true\n"[..]), "the file written between two turns taken");
+        assert_eq!(store.plain_files_left(), 0);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
 }

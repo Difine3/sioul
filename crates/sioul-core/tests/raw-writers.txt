@@ -113,7 +113,6 @@ sioul-app/src/health.rs	save_peers	1	sioul_sync::share::write_atomically(&peers_
 
 # sioul-app/src/homecard.rs: the phone's home card text, and its mark of being opened: no item.
 sioul-app/src/homecard.rs	write	1	crate::files::write(&beside, text)
-sioul-app/src/homecard.rs	opened	1	crate::files::remove_file(&path)
 
 # sioul-app/src/join.rs: the calendars waiting to be chosen and the phones asked about (state): no item.
 sioul-app/src/join.rs	write_pending	1	sioul_sync::share::write_atomically(&pending_path(), format!("# Sioul: the contacts and calendars of the server signed in to, decided once your other devices' settings came (docs/database.md). Never shared.\n{text}").as_bytes())
@@ -349,7 +348,7 @@ sioul-core/src/calls.rs	write_whole	1	crate::files::write(&fresh, text)
 sioul-core/src/calls.rs	write_whole	1	crate::files::rename(&fresh, path)
 sioul-core/src/calls.rs	write_whole	1	crate::files::remove_file(&fresh)
 sioul-core/src/calls.rs	prune_called	1	crate::files::remove_file(path)
-sioul-core/src/calls.rs	prune_called	1	crate::files::write(&fresh, serde_json::Value::Object(kept).to_string())
+sioul-core/src/calls.rs	prune_called	1	crate::files::write(&fresh, kept)
 sioul-core/src/calls.rs	prune_called	1	crate::files::rename(&fresh, path)
 sioul-core/src/calls.rs	append_private	2	crate::files::OpenOptions::new()
 sioul-core/src/calls.rs	rewrite_lines	2	crate::files::remove_file(&fresh)
@@ -1191,6 +1190,17 @@ sioul-core/src/sealed/files.rs	open	1	OpenOptions::new()
 sioul-core/src/sealed/files.rs	create	1	OpenOptions::new()
 sioul-core/src/sealed/files.rs	create_new	1	OpenOptions::new()
 sioul-core/src/sealed/files.rs	options	1	OpenOptions::new()
+
+# sioul-core/src/sealed/unsealing.rs: back in clear where it lies, the store's own files staged beside, set aside and put in place: no item.
+sioul-core/src/sealed/unsealing.rs	roll_back	1	std::fs::remove_dir_all(&stage)
+sioul-core/src/sealed/unsealing.rs	finish	1	std::fs::rename(&store_file, &store_aside)
+sioul-core/src/sealed/unsealing.rs	finish	2	std::fs::remove_dir_all(&aside)
+sioul-core/src/sealed/unsealing.rs	finish	1	std::fs::rename(&sealed, &aside)
+sioul-core/src/sealed/unsealing.rs	finish	1	std::fs::remove_dir_all(&stage)
+sioul-core/src/sealed/unsealing.rs	finish	1	std::fs::remove_file(&store_aside)
+sioul-core/src/sealed/unsealing.rs	finish	1	std::fs::remove_file(ready(folders))
+sioul-core/src/sealed/unsealing.rs	place_all	1	std::fs::rename(entry.path(), &target)
+sioul-core/src/sealed/unsealing.rs	finish_unsealing	1	std::fs::remove_dir_all(&aside)
 
 # sioul-core/src/sealed/moving.rs: the move, each plain file sealed where it lies, renamed aside, checked, then removed, or put back as it was; a copy a cut left aside found again: as it came.
 sioul-core/src/sealed/moving.rs	seal_plain	1	std::fs::remove_file(place)

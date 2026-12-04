@@ -126,7 +126,7 @@ pub(crate) fn resume() {
     }
     std::thread::spawn(|| {
         let said = match sioul_core::sealed::opened() {
-            Ok(store) => match sioul_sync::storekey::move_now(&store, &progress) {
+            Ok(store) => match sioul_sync::storekey::move_in_turns(&store, &progress) {
                 Ok(_) => crate::backend::tr().text("store-phone-sealed", None),
                 Err(e) => e.to_string(),
             },

@@ -293,7 +293,7 @@ pub fn seal_here(origin: &'static str, progress: &dyn Fn(usize, usize)) -> Resul
         Ok(store) => store,
         Err(_) => mount(create_remembered(&folders, Options::for_profile(origin))?),
     };
-    move_now(&store, progress)
+    move_in_turns(&store, progress)
 }
 
 /// A new store (`create` remembers its key for the ways back).
@@ -332,6 +332,20 @@ pub fn root_key_asking_now(folders: &Folders) -> Result<RootKey, KeyError> {
 pub fn move_now(store: &Store, progress: &dyn Fn(usize, usize)) -> Result<sioul_core::sealed::Moved, KeyError> {
     let person = person_folders()?;
     store.move_plain_files_said(&person, progress).map_err(|e| KeyError::Other(e.to_string()))
+}
+
+/// How long the move holds the profile's lock at a time while the window
+/// stays open (a phone's sealing): what the window's thread may wait at most
+/// to write a file meanwhile.
+const TURN: Duration = Duration::from_millis(150);
+
+/// `move_now` in turns, while the window stays open (a phone's sealing, and
+/// its going on at a start): the profile's lock let go every `TURN`, so that
+/// the window's writes never wait for the whole move (Android would say
+/// Sioul is not responding).
+pub fn move_in_turns(store: &Store, progress: &dyn Fn(usize, usize)) -> Result<sioul_core::sealed::Moved, KeyError> {
+    let person = person_folders()?;
+    store.move_plain_files_in_turns(&person, progress, TURN).map_err(|e| KeyError::Other(e.to_string()))
 }
 
 /// The person's own folders, which the move never seals where it finds them:
