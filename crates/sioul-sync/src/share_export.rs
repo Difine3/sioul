@@ -59,12 +59,14 @@ A key is a file of Sioul's (config/…, data/…, state/…) and, after #, a set
 or a line of it. Its value is that setting or line as Sioul writes it (TOML, text).\n";
 
 /// The key of a sharing folder from its passphrase, without ever making a
-/// seal: a folder with none is refused (`key_for` would write one).
+/// seal: a folder with none is refused (`key_for` would write one), and so
+/// is one whose seal goes between the look and the read (a sync app
+/// replacing it), never sealed anew (review of batch-12-04c, S4).
 pub fn key_of(folder: &Path, passphrase: &str) -> Result<[u8; 32], super::Refused> {
     if crate::files::metadata(folder.join("seal.toml")).is_err() {
         return Err(super::Refused::Other(format!("{}: no seal.toml, not a sharing folder of Sioul's", folder.display())));
     }
-    super::key_for(folder, passphrase)
+    super::key_of_seal(&folder.join("seal.toml"), passphrase)
 }
 
 /// Every device's records in `folder`, opened with `key`, written plain under
@@ -165,6 +167,9 @@ mod tests {
         assert_eq!(key_of(&folder, "another"), Err(super::super::Refused::WrongPassphrase));
         assert!(matches!(key_of(&base.join("nothing"), "a passphrase of words"), Err(super::super::Refused::Other(_))), "no seal made");
         assert!(!base.join("nothing").exists());
+        // A seal gone between the look and the read: refused, never sealed anew.
+        assert!(matches!(super::super::key_of_seal(&base.join("gone").join("seal.toml"), "a passphrase of words"), Err(super::super::Refused::Other(_))));
+        assert!(!base.join("gone").exists());
         let (desk, phone) = ("11111111-1111-4111-8111-111111111111", "22222222-2222-4222-8222-222222222222");
         let change = |k: &str, v: Option<&str>| Change { k: k.into(), v: v.map(str::to_string), b: String::new(), build: String::new(), f: 0 };
         // A note sealed apart: its content in blobs/, its record naming it.

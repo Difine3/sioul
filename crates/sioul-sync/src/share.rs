@@ -3306,20 +3306,7 @@ pub fn key_for(folder: &Path, passphrase: &str) -> Result<[u8; 32], Refused> {
 fn key_with(folder: &Path, passphrase: &str, memory_kib: u32, passes: u32) -> Result<[u8; 32], Refused> {
     let path = folder.join("seal.toml");
     if path.present() {
-        // Written by Sioul in a few lines: one larger is no seal of its.
-        let text = read_small(&path).ok_or_else(|| Refused::Other(format!("{}: not a seal", path.display())))?;
-        let seal: SealFile = toml::from_str(&text).map_err(|e| Refused::Other(format!("{}: {e}", path.display())))?;
-        // The folder passes through others' servers: a seal asking far more than
-        // Sioul writes (64 MiB, 3 passes) would only exhaust this computer.
-        if seal.memory_kib > 1 << 20 || seal.passes > 16 {
-            return Err(Refused::Other(format!("{}: {} KiB, {} passes", path.display(), seal.memory_kib, seal.passes)));
-        }
-        let salt = B64.decode(&seal.salt).map_err(|e| Refused::Other(e.to_string()))?;
-        let key = derive(passphrase, &salt, seal.memory_kib, seal.passes).map_err(Refused::Other)?;
-        return match open(&key, "check", &seal.check) {
-            Some(plain) if plain == CHECK => Ok(key),
-            _ => Err(Refused::WrongPassphrase),
-        };
+        return key_of_seal(&path, passphrase);
     }
     let mut salt = [0u8; 16];
     OsRng.fill_bytes(&mut salt);
@@ -3329,6 +3316,26 @@ fn key_with(folder: &Path, passphrase: &str, memory_kib: u32, passes: u32) -> Re
     private_dirs(folder).map_err(|e| Refused::Other(format!("{}: {e}", folder.display())))?;
     write_atomically(&path, text.as_bytes()).map_err(Refused::Other)?;
     Ok(key)
+}
+
+/// The key a sharing folder's seal (`path`, its `seal.toml`) opens with
+/// `passphrase`; never a seal made: one gone meanwhile (a sync app
+/// replacing it) is refused, as one that does not read (`export::key_of`).
+pub(crate) fn key_of_seal(path: &Path, passphrase: &str) -> Result<[u8; 32], Refused> {
+    // Written by Sioul in a few lines: one larger is no seal of its.
+    let text = read_small(path).ok_or_else(|| Refused::Other(format!("{}: not a seal", path.display())))?;
+    let seal: SealFile = toml::from_str(&text).map_err(|e| Refused::Other(format!("{}: {e}", path.display())))?;
+    // The folder passes through others' servers: a seal asking far more than
+    // Sioul writes (64 MiB, 3 passes) would only exhaust this computer.
+    if seal.memory_kib > 1 << 20 || seal.passes > 16 {
+        return Err(Refused::Other(format!("{}: {} KiB, {} passes", path.display(), seal.memory_kib, seal.passes)));
+    }
+    let salt = B64.decode(&seal.salt).map_err(|e| Refused::Other(e.to_string()))?;
+    let key = derive(passphrase, &salt, seal.memory_kib, seal.passes).map_err(Refused::Other)?;
+    match open(&key, "check", &seal.check) {
+        Some(plain) if plain == CHECK => Ok(key),
+        _ => Err(Refused::WrongPassphrase),
+    }
 }
 
 /// The sharing folder as each exchange finds it first (review of 5 October
