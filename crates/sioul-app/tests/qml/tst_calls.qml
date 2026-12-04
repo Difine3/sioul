@@ -126,7 +126,7 @@ Item {
             mock.changes = []
         }
 
-        // A phone with its own calls line (her word of 4 December 2026): numbers not in your
+        // A phone with its own calls line (the owner's word of 4 December 2026): numbers not in your
         // contacts and hidden numbers are that line's rows, four moments each, said in one line
         // naming the phone; the screening's own row is gone; a choice sends "cell".
         function test_a_line_s_rows_are_the_one_setting() {

@@ -99,7 +99,7 @@ Item {
             compare(places.repeater.itemAt(4).keys, "Ctrl+5", "and their keys with them")
         }
 
-        // The menu's order (her word of 4 December 2026): Projects third, the
+        // The menu's order (the owner's word of 4 December 2026): Projects third, the
         // umbrella of what follows; Ctrl+1 to Ctrl+0 are the first ten places
         // as drawn, the others have no key.
         function test_the_places_in_the_menus_order() {

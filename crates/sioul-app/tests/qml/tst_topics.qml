@@ -297,7 +297,7 @@ Item {
         }
 
         // One menu kept (as the Reader and the mailbox keep theirs): a topic given to
-        // one message never shows ticked on the next, which has none or another (her
+        // one message never shows ticked on the next, which has none or another (a
         // bug of 4 December 2026: a click on a `checkable` button broke the bound tick).
         function test_the_last_message_ticks_never_stay() {
             const menu = createTemporaryObject(menuComponent, root)
@@ -318,7 +318,7 @@ Item {
             verify(!named(menu.contentItem, "topicChoice:tax").checked, "two topics ticked on a message that has one")
         }
 
-        // A click on the ticked topic takes it off (her answer B81): it never gives it again.
+        // A click on the ticked topic takes it off (the owner's answer B81): it never gives it again.
         function test_the_ticked_topic_is_taken_off() {
             const menu = createTemporaryObject(menuComponent, root)
             mock.asked = []

@@ -1225,7 +1225,7 @@ pub(crate) fn card(address: &str) -> String {
 
 /// Why a call from a number nobody knows, or a hidden one, rang, when the
 /// phone `phone` has a calls line of its own, and the door to change it
-/// (her word of 4 December 2026): the line's cell for its moment
+/// (the owner's word of 4 December 2026): the line's cell for its moment
 /// (`settings:devices.calls/<phone>/cell.<row>.<when>`), or the switch "a
 /// second call within 15 minutes rings" (`…/switch.twice`). Words only when
 /// the line's cell decided (the others keep `rang_words`); no door for
@@ -1481,7 +1481,7 @@ fn screening_rows(config: &Config, now: &Zoned, here: &str) -> serde_json::Value
     // makes this phone's screening from it; Java reads no `[screening]` key then): numbers nobody
     // knows and hidden numbers moment by moment, and its five switches in place of the screening's
     // own rows (on, its hours, automated callers, impossible numbers, failed verifications,
-    // numbers called), so that each is one setting (her word of 4 December 2026; review of
+    // numbers called), so that each is one setting (the owner's word of 4 December 2026; review of
     // rules-crud, S1). `[screening]` stays as it is for the phones without a line.
     let line = line_rows(config, here, &unknown_help);
     let lined = config.devices.get(here).and_then(|s| s.calls.as_ref()).filter(|said| said.says()).map(sioul_core::calls_line::Said::grid);
@@ -1672,7 +1672,7 @@ pub(crate) fn setup_change(verb: &str, json: &str) -> String {
 mod tests {
     use super::*;
 
-    /// Her word of 4 December 2026 (calls, one place): once a phone has its
+    /// The owner's word of 4 December 2026 (calls, one place): once a phone has its
     /// own calls line, the call screening's card shows numbers not in your
     /// contacts and hidden numbers as that line's four moments and writes the
     /// line; without one, `[screening]`'s two rows as before, and nothing is

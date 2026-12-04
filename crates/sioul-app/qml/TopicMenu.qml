@@ -113,7 +113,7 @@ SafePopup {
                     elide: Text.ElideRight
                     color: menu.theme.text
                 }
-                // A click on the ticked topic takes it off, as a tick reads (her answer B81, 4
+                // A click on the ticked topic takes it off, as a tick reads (the owner's answer B81, 4
                 // December 2026); on another, gives it.
                 onClicked: menu.give(choice.modelData.id === menu.current ? "" : choice.modelData.id)
             }

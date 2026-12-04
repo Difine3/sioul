@@ -60,7 +60,7 @@ Item {
     // What a phone sets up (its calls, what Android must allow, other apps'
     // notifications, its texts) is in its own card in Devices (design of 18
     // November 2026: the tab "This phone" merged into it).
-    // Calls (her word of 4 December 2026: easy to find): one step from the first page, it opens
+    // Calls (the owner's word of 4 December 2026: easy to find): one step from the first page, it opens
     // the Calls of this phone's card, else of the first phone's, unfolded with its call screening
     // (`settings:devices.calls`); a place to reach them, no setting of its own.
     readonly property var sections: ["look", "hours", "attention", "rules", "words", "reminders", "pauses", "files", "calls", "devices", "invoices", "extensions", "ai"]
