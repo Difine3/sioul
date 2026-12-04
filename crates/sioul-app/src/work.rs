@@ -2209,10 +2209,7 @@ pub(crate) fn not_now(qt: &QtThread, shared: &Arc<Shared>, uid: &str) {
     let mut today = Today::load(&Today::default_path(), sioul_core::zone::now().date());
     today.aside.insert(uid.to_string());
     // Not saved (its lock refused, the file there not read), its sentence says where it went.
-    let line = match today.save(&Today::default_path()) {
-        Ok(()) => tr().text("task-set-aside", None),
-        Err(e) => e,
-    };
+    let line = crate::backend::state_saved(&Today::default_path(), today.save(&Today::default_path()), tr().text("task-set-aside", None));
     tell(qt, shared, line);
     show_work(qt, shared);
 }
@@ -2222,8 +2219,9 @@ pub(crate) fn set_weather(qt: &QtThread, shared: &Arc<Shared>, weather: &str) {
     let mut today = Today::load(&Today::default_path(), sioul_core::zone::now().date());
     today.weather = Weather::parse(weather);
     // Not saved, its sentence is said: the weather shown would go back at the next look.
-    if let Err(e) = today.save(&Today::default_path()) {
-        tell(qt, shared, e);
+    let said = crate::backend::state_saved(&Today::default_path(), today.save(&Today::default_path()), String::new());
+    if !said.is_empty() {
+        tell(qt, shared, said);
     }
     show_work(qt, shared);
 }

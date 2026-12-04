@@ -2187,7 +2187,7 @@ pub(crate) fn undo(qt: &QtThread, shared: &Arc<Shared>) -> Option<String> {
             let _ = qt.queue(|mut sioul| sioul.as_mut().set_mode(QString::from(&crate::backend::mode_json())));
             show(qt, shared);
             crate::work::show_work(qt, shared);
-            (saved.err().unwrap_or_else(|| tr().text("undo-done", None)), None)
+            (crate::backend::state_saved(&path, saved, tr().text("undo-done", None)), None)
         }
         Work::Back { back } => {
             let problem = back(qt, shared);

@@ -85,9 +85,11 @@ impl Today {
     }
 
     /// Written under the file's lock, which the sharing takes too: only what
-    /// changed since it was read, over what the file holds now.
-    pub fn save(&self, path: &Path) -> Result<(), String> {
-        crate::filelock::save_merged(path, &self.read, self)
+    /// changed since it was read, over what the file holds now. Sioul's own
+    /// state: a file that will never parse is moved aside, and `Ok(Some(copy))`
+    /// says where (`filelock::save_state_merged`).
+    pub fn save(&self, path: &Path) -> Result<Option<PathBuf>, String> {
+        crate::filelock::save_state_merged(path, &self.read, self)
     }
 }
 

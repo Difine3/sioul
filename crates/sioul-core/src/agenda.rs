@@ -4977,6 +4977,7 @@ mod tests {
             "OpenOptions::new(",
             "filelock::replace",
             "filelock::save_merged",
+            "filelock::save_state_merged",
             "filelock::place_new",
             "filelock::Pending::prepare",
             "write_atomically(",

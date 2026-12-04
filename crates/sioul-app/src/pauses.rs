@@ -30,7 +30,11 @@ fn load() -> Overrides {
 
 fn save(sioul: &mut Pin<&mut Sioul>, overrides: &Overrides) -> bool {
     match overrides.save(&Overrides::default_path()) {
-        Ok(()) => true,
+        Ok(None) => true,
+        Ok(Some(copy)) => {
+            sioul.as_mut().set_status(QString::from(&sioul_core::filelock::broken_set_aside(crate::backend::tr(), &Overrides::default_path(), &copy)));
+            true
+        }
         Err(e) => {
             sioul.as_mut().set_status(QString::from(&e));
             false

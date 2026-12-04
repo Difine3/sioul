@@ -257,6 +257,15 @@ sioul-cli/src/spam/jobs.rs	finish	1	crate::files::remove_file(file(&self.job.id,
 sioul-cli/src/store.rs	edit	1	crate::files::OpenOptions::new()
 sioul-cli/src/store.rs	edit	1	crate::files::remove_dir_all(&dir)
 sioul-cli/src/store.rs	unseal	1	crate::files::OpenOptions::new()
+
+# sioul-cli/src/waysout.rs: `sioul texts export`'s XML and media, in an empty folder the person names, outside Sioul's folders: no item.
+sioul-cli/src/waysout.rs	write_xml	1	crate::files::write(dir.join(&file), &bytes)
+sioul-cli/src/waysout.rs	write_xml	1	crate::files::write(to.join("texts.xml"), xml)
+
+# sioul-sync/src/share_export.rs: `sioul share export`'s plain records, latest values and README, in an empty folder the person names: no item.
+sioul-sync/src/share_export.rs	export_plain	1	crate::files::write(&path, lines)
+sioul-sync/src/share_export.rs	export_plain	1	crate::files::write(&path, text)
+sioul-sync/src/share_export.rs	export_plain	1	crate::files::write(&readme, README)
 # sioul-cli/src/clientsdb.rs: `sioul store export --clients`'s tables of a client's records (CSV), in the empty folder the person gives, outside Sioul's: no item.
 sioul-cli/src/clientsdb.rs	write	1	crate::files::write(&path, csv)
 # sioul-sync/src/history.rs: the sharing's earlier versions of an erased client's files, purged (`share::forget_erased_client`): no item.
@@ -445,9 +454,11 @@ sioul-core/src/filelock.rs	drop	1	std::fs::remove_file(&self.temporary)
 sioul-core/src/filelock.rs	copy_whole	1	std::fs::OpenOptions::new()
 sioul-core/src/filelock.rs	take	1	std::fs::OpenOptions::new()
 # `set_aside`: what a save would have written, beside a file that does not read (never an event: the lists and settings `save_merged` writes).
-sioul-core/src/filelock.rs	set_aside	1	files::write(&copy, text)
-sioul-core/src/filelock.rs	save_merged_by	1	std::fs::rename(&temporary, path)
-sioul-core/src/filelock.rs	save_merged_by	1	std::fs::write(&temporary, &text)
+sioul-core/src/filelock.rs	set_aside	1	files::write(&copy, &text)
+sioul-core/src/filelock.rs	saved	1	std::fs::rename(&temporary, path)
+sioul-core/src/filelock.rs	saved	1	std::fs::write(&temporary, &text)
+# `move_broken`: a state file of Sioul's own that will never parse, moved aside whole (`save_state_merged`: the Porch's mark, today's choices, the pauses; never an event).
+sioul-core/src/filelock.rs	move_broken	1	files::rename(path, &copy)
 sioul-core/src/filelock.rs	remove_wiping_plain	4	std::fs::remove_file(path)
 sioul-core/src/filelock.rs	remove_wiping_plain	1	std::fs::OpenOptions::new()
 sioul-core/src/filelock.rs	remove_dir_wiping	1	std::fs::remove_file(dir)
@@ -606,6 +617,8 @@ sioul-core/src/persons.rs	save	1	crate::files::remove_file(&fresh)
 # sioul-core/src/pgp.rs: OpenPGP keys and their copies: no item.
 sioul-core/src/pgp.rs	keep_others_for_their_addresses_at	1	crate::filelock::replace(mark, text.as_bytes())
 sioul-core/src/pgp.rs	write_key	1	crate::files::remove_file(&temporary)
+sioul-core/src/pgp.rs	keep_passphrase_copy_in	1	crate::files::write(&path, passphrase)
+sioul-core/src/pgp.rs	remove_in	1	crate::files::rename(&passphrase, aside.join(format!("{fingerprint}.passphrase")))
 sioul-core/src/pgp.rs	write_key	1	crate::files::OpenOptions::new()
 sioul-core/src/pgp.rs	write_key	1	crate::files::rename(&temporary, path)
 sioul-core/src/pgp.rs	generate_at	1	crate::files::remove_file(&kept)
@@ -633,7 +646,7 @@ sioul-core/src/projects.rs	rename_file	1	crate::files::rename(new.with_extension
 sioul-core/src/projects.rs	rename_file	1	crate::files::rename(&old, &kept)
 
 # sioul-core/src/quiet.rs: the hours' overrides (quiet.toml): no item.
-sioul-core/src/quiet.rs	save	1	crate::filelock::save_merged(path, &self.read, self)
+sioul-core/src/quiet.rs	save	1	crate::filelock::save_state_merged(path, &self.read, self)
 
 # sioul-core/src/reminders.rs: the reminders told (one mark each, and the mark of the first run): no item.
 sioul-core/src/reminders.rs	claim	1	crate::files::OpenOptions::new()
@@ -692,7 +705,7 @@ sioul-core/src/spam/table.rs	keep_previous	1	crate::files::copy(path, &temporary
 sioul-core/src/spam/table.rs	keep_previous	1	crate::files::remove_file(&temporary)
 
 # sioul-core/src/state.rs: the window's state: no item.
-sioul-core/src/state.rs	save	1	crate::filelock::save_merged_by(path, &self.read, self, |merged, before| {
+sioul-core/src/state.rs	save	1	crate::filelock::save_state_merged_by(path, &self.read, self, |merged, before| {
 sioul-core/src/state.rs	save	1	crate::filelock::save_merged(path, &self.read, self)
 
 # sioul-core/src/stopped.rs: what was stopped (state): no item.
@@ -720,7 +733,7 @@ sioul-core/src/topics/judging.rs	keep	1	crate::files::OpenOptions::new()
 sioul-core/src/topics/labels.rs	append	1	crate::files::OpenOptions::new()
 
 # sioul-core/src/today.rs: today's plan (state): no item.
-sioul-core/src/today.rs	save	1	crate::filelock::save_merged(path, &self.read, self)
+sioul-core/src/today.rs	save	1	crate::filelock::save_state_merged(path, &self.read, self)
 
 # sioul-core/src/unsubscribe.rs: unsubscriptions asked: no item.
 sioul-core/src/unsubscribe.rs	add	1	crate::files::write(&temporary, text)
@@ -1147,7 +1160,7 @@ sioul-core/src/filelock.rs	place	2	files::write(&self.path, &bytes)
 sioul-core/src/filelock.rs	remove_wiping	2	files::purge(path)
 sioul-core/src/filelock.rs	remove_dir_wiping	1	files::purge_dir(dir)
 sioul-core/src/filelock.rs	copy_whole	1	files::copy(from, to)
-sioul-core/src/filelock.rs	save_merged_by	2	files::write(path, text)
+sioul-core/src/filelock.rs	saved	2	files::write(path, text)
 
 # sioul-core/src/sealed/files.rs: the door through paths, the system's own call for a path that is not sealed (as std::fs), the store's for one that is; a calendar's item reaches it only through vdir's doors.
 sioul-core/src/sealed/files.rs	write	1	std::fs::write(&p, contents.as_ref())

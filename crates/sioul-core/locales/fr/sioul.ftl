@@ -1233,6 +1233,7 @@ undo-moved-across = { $n ->
 undo-sending = Envoi dans dix secondes.
 undo-discarded = Brouillon supprimé.
 undo-done = Annulé.
+state-file-set-aside = La mémoire que Sioul garde pour lui-même dans { $file } ne se lisait plus. Elle a été mise de côté, entière, sous le nom { $copy }, et une nouvelle a été écrite à sa place. Rien de ce que vous avez écrit n’y était.
 undo-send-undone = Pas envoyé : le brouillon est de nouveau ouvert.
 undo-too-late = Trop tard pour annuler : c’est fait.
 mail-message-gone = Ce courriel n’est plus là ; relevez les courriels.

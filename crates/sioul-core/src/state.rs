@@ -43,10 +43,12 @@ impl PorchState {
     /// Written beside, then moved (a crash halfway would leave a file that
     /// cannot be read, and the Porch would forget where it was closed), under
     /// the file's lock, which the sharing takes too: only what changed since it
-    /// was read, over what the file holds now.
-    pub fn save(&self, path: &Path) -> Result<(), String> {
+    /// was read, over what the file holds now. Sioul's own state: a file that
+    /// will never parse is moved aside, and `Ok(Some(copy))` says where
+    /// (`filelock::save_state_merged`).
+    pub fn save(&self, path: &Path) -> Result<Option<PathBuf>, String> {
         // A mark never goes backwards: of one account at one validity, the newer message stays.
-        crate::filelock::save_merged_by(path, &self.read, self, |merged, before| {
+        crate::filelock::save_state_merged_by(path, &self.read, self, |merged, before| {
             let Some(before) = before.and_then(|b| b.get("done")).and_then(toml::Value::as_table) else { return };
             let Some(done) = merged.get_mut("done").and_then(toml::Value::as_table_mut) else { return };
             for (account, mark) in done.iter_mut() {

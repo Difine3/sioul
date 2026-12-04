@@ -730,13 +730,21 @@ fn not_now(s: &Session, wanted: &str) -> Result<(), String> {
     let uid = desk.find(s, wanted)?.uid.clone();
     let mut today = desk.today;
     today.aside.insert(uid);
-    today.save(&Today::default_path())
+    said_moved(s, today.save(&Today::default_path())?);
+    Ok(())
+}
+
+/// A file of Sioul's own that no longer read, moved aside by a save: said once.
+fn said_moved(s: &Session, moved: Option<std::path::PathBuf>) {
+    if let Some(copy) = moved {
+        println!("{}", sioul_core::filelock::broken_set_aside(&s.tr, &Today::default_path(), &copy));
+    }
 }
 
 fn set_weather(s: &Session, weather: &str) -> Result<(), String> {
     let mut today = Today::load(&Today::default_path(), sioul_core::zone::now().date());
     today.weather = Weather::parse(weather);
-    today.save(&Today::default_path())?;
+    said_moved(s, today.save(&Today::default_path())?);
     // The morning's weather, kept with the day's reviews (docs/reviews.md).
     let said = sioul_core::zone::now();
     let _ = sioul_core::reviews::note_weather(&sioul_core::reviews::Reviews::default_path(), said.date(), today.weather, said.timestamp().as_second(), said.time_zone());

@@ -621,7 +621,9 @@ fn done_command(s: &Session) -> Result<(), String> {
         return Ok(());
     }
     state.close(&newest);
-    state.save(&path)?;
+    if let Some(copy) = state.save(&path)? {
+        println!("{}", sioul_core::filelock::broken_set_aside(&s.tr, &path, &copy));
+    }
     println!("{}", s.tr.text("done-closed", None));
     Ok(())
 }

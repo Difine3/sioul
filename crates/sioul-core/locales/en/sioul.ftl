@@ -1203,6 +1203,8 @@ undo-moved-across = { $n ->
 undo-sending = Sending in ten seconds.
 undo-discarded = Draft deleted.
 undo-done = Undone.
+# A file Sioul keeps for itself (where the Porch was closed, today's choices, a pause) no longer read: moved aside, a new one written.
+state-file-set-aside = Sioul's own memory in { $file } could no longer be read. It was moved aside, whole, as { $copy }, and a new one was written in its place. Nothing you wrote was in it.
 undo-send-undone = Not sent: the draft is open again.
 undo-too-late = Too late to undo: it is done.
 mail-message-gone = This message is no longer there; fetch the mail again.

@@ -4158,6 +4158,20 @@ fn config_parsed() -> (Config, bool) {
     (config, reads)
 }
 
+/// A save of Sioul's own state (`filelock::save_state_merged`) said: its
+/// refusal; else, once, that a file of it which no longer read was moved
+/// aside, then `done` (nothing when empty).
+pub(crate) fn state_saved(path: &std::path::Path, saved: Result<Option<std::path::PathBuf>, String>, done: String) -> String {
+    match saved {
+        Err(e) => e,
+        Ok(None) => done,
+        Ok(Some(copy)) => {
+            let moved = sioul_core::filelock::broken_set_aside(tr(), path, &copy);
+            if done.is_empty() { moved } else { format!("{moved} {done}") }
+        }
+    }
+}
+
 /// One translator for the session: the configuration's language, else the session's.
 pub(crate) fn tr() -> &'static Translator {
     static TRANSLATOR: OnceLock<Translator> = OnceLock::new();
@@ -5803,10 +5817,7 @@ impl qobject::Sioul {
         let path = PorchState::default_path();
         let mut state = PorchState::load(&path);
         state.close(&newest);
-        let line = match state.save(&path) {
-            Ok(()) => tr().text(if newest.is_empty() { "done-nothing" } else { "done-closed" }, None),
-            Err(e) => e,
-        };
+        let line = state_saved(&path, state.save(&path), tr().text(if newest.is_empty() { "done-nothing" } else { "done-closed" }, None));
         shared.opened_anyway.store(false, Ordering::Relaxed);
         self.as_mut().set_status(QString::from(&line));
         show(&self.qt_thread(), &shared);
@@ -9449,7 +9460,7 @@ impl qobject::Sioul {
         let mut overrides = sioul_core::quiet::Overrides::load(&path);
         change(&mut overrides);
         // What the status line said of the time before is old news now.
-        let said = overrides.save(&path).err().unwrap_or_default();
+        let said = state_saved(&path, overrides.save(&path), String::new());
         self.as_mut().set_status(QString::from(&said));
         self.as_mut().set_mode(QString::from(&mode_json()));
         let (qt, shared) = (self.qt_thread(), self.shared());

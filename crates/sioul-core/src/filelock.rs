@@ -1086,6 +1086,47 @@ pub fn save_merged<T: serde::Serialize + serde::de::DeserializeOwned>(path: &Pat
 /// just before (none when missing): for what a field-by-field merge cannot
 /// say (a mark that must never go backwards).
 pub fn save_merged_by<T: serde::Serialize + serde::de::DeserializeOwned>(path: &Path, read: &Read, state: &T, settle: impl FnOnce(&mut toml::Table, Option<&toml::Table>)) -> Result<(), String> {
+    saved(path, read, state, settle, Whose::Yours).map(|_| ())
+}
+
+/// `save_merged` for a state file of Sioul's own (its memory of where the
+/// Porch was closed, of today's choices, of a pause: `state::PorchState`,
+/// `today::Today`, `quiet::Overrides`), never for what you wrote or said
+/// (tasks, notes, money, configuration). A file there that will never parse
+/// (its text is not TOML, not text at all, or a sealed copy that is damaged)
+/// would refuse every later save: it is moved aside once, whole, as
+/// `<name>.broken-<time>`, and the new state written in its place.
+/// `Ok(Some(copy))` names where it went, to be said once
+/// (`broken_set_aside`); a file that could not be read for another reason
+/// (its rights, a disk that failed one read) is refused as `save_merged`
+/// refuses it, since it may read again.
+pub fn save_state_merged<T: serde::Serialize + serde::de::DeserializeOwned>(path: &Path, read: &Read, state: &T) -> Result<Option<PathBuf>, String> {
+    save_state_merged_by(path, read, state, |_, _| {})
+}
+
+/// `save_state_merged` with a `settle`, as `save_merged_by`.
+pub fn save_state_merged_by<T: serde::Serialize + serde::de::DeserializeOwned>(path: &Path, read: &Read, state: &T, settle: impl FnOnce(&mut toml::Table, Option<&toml::Table>)) -> Result<Option<PathBuf>, String> {
+    saved(path, read, state, settle, Whose::Sioul)
+}
+
+/// The sentence that says a state file of Sioul's own was moved aside
+/// (`save_state_merged` gave `copy`), in the words of `tr`.
+pub fn broken_set_aside(tr: &crate::i18n::Translator, path: &Path, copy: &Path) -> String {
+    let mut args = crate::i18n::args();
+    args.set("file", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default());
+    args.set("copy", copy.display().to_string());
+    tr.text("state-file-set-aside", Some(&args))
+}
+
+/// Whose a file `saved` writes is: Sioul's own state, moved aside when it
+/// never parses, or yours, never written over.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Whose {
+    Sioul,
+    Yours,
+}
+
+fn saved<T: serde::Serialize + serde::de::DeserializeOwned>(path: &Path, read: &Read, state: &T, settle: impl FnOnce(&mut toml::Table, Option<&toml::Table>), whose: Whose) -> Result<Option<PathBuf>, String> {
     let fail = |e: std::io::Error| format!("{}: {e}", path.display());
     let new = match toml::Value::try_from(state).map_err(|e| e.to_string())? {
         toml::Value::Table(table) => table,
@@ -1100,14 +1141,25 @@ pub fn save_merged_by<T: serde::Serialize + serde::de::DeserializeOwned>(path: &
     with_lock(path, || {
         // Missing, it is written whole. There but unreadable or unparseable
         // (a disk that failed a read, a hand edit cut short, a newer format),
-        // it is never written over: what this one would have written is set
-        // aside beside it, and said.
+        // yours is never written over: what this one would have written is
+        // set aside beside it, and said. Sioul's own that will never parse
+        // is moved aside whole, and the state written new.
+        let mut broken = None;
         let current = match files::read_to_string(path) {
             Ok(text) => match text.parse::<toml::Table>() {
                 Ok(table) => Some(table),
+                Err(e) if whose == Whose::Sioul => {
+                    broken = Some(move_broken(path).map_err(|moved| set_aside(path, &new, &format!("it does not read as Sioul writes it ({}), and it could not be moved aside ({moved})", e.message().trim())))?);
+                    None
+                }
                 Err(e) => return Err(set_aside(path, &new, &format!("it does not read as Sioul writes it ({})", e.message().trim()))),
             },
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+            // Not text, or a sealed copy whose seal does not open: it will never read.
+            Err(e) if whose == Whose::Sioul && e.kind() == std::io::ErrorKind::InvalidData => {
+                broken = Some(move_broken(path).map_err(|moved| set_aside(path, &new, &format!("it could not be read ({e}), and it could not be moved aside ({moved})")))?);
+                None
+            }
             Err(e) => return Err(set_aside(path, &new, &format!("it could not be read ({e})"))),
         };
         let mut table = match (&read.0, &current) {
@@ -1124,7 +1176,11 @@ pub fn save_merged_by<T: serde::Serialize + serde::de::DeserializeOwned>(path: &
         }
         let text = toml::to_string(&table).map_err(|e| e.to_string())?;
         if files::is_sealed(path) {
-            return files::write(path, text).map_err(fail);
+            let done = files::write(path, text).map(|()| broken).map_err(fail);
+            if let Ok(Some(copy)) = &done {
+                eprintln!("{} did not read and was moved aside as {}; a new one was written.", path.display(), copy.display());
+            }
+            return done;
         }
         let written = files::while_plain(path, |path| {
             let temporary = path.with_file_name(format!(".{}.sioul.tmp", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
@@ -1132,26 +1188,76 @@ pub fn save_merged_by<T: serde::Serialize + serde::de::DeserializeOwned>(path: &
             std::fs::rename(&temporary, path)
         })
         .map_err(fail)?;
-        match written {
-            Some(()) => Ok(()),
-            None => files::write(path, text).map_err(fail),
+        let done = match written {
+            Some(()) => Ok(broken),
+            None => files::write(path, text).map(|()| broken).map_err(fail),
+        };
+        // In the log too, whatever the caller says: a caller in the background says nothing.
+        if let Ok(Some(copy)) = &done {
+            eprintln!("{} did not read and was moved aside as {}; a new one was written.", path.display(), copy.display());
         }
+        done
     })
+}
+
+/// A state file of Sioul's own that will never parse, moved aside whole as
+/// `<name>.broken-<time>` (`-<n>` added when that name is taken): where it went.
+fn move_broken(path: &Path) -> std::io::Result<PathBuf> {
+    let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
+    let mut copy = path.with_file_name(format!("{name}.broken-{stamp}"));
+    let mut n = 1;
+    while files::exists(&copy) {
+        copy = path.with_file_name(format!("{name}.broken-{stamp}-{n}"));
+        n += 1;
+    }
+    files::rename(path, &copy)?;
+    Ok(copy)
 }
 
 /// What a save would have written to `path` (`new`) set aside beside it,
 /// in a file of its own that nothing reads as a list (`<name>.not-saved-<time>`),
 /// since `path` could not be read (`why`): the sentence that says so. The
-/// file stays as it is, for the person or the next read to settle.
+/// file stays as it is, for the person or the next read to settle. When the
+/// newest copy set aside already holds the same text, no other is made:
+/// saves refused one after the other leave one copy each time it changes,
+/// not one per save.
 fn set_aside(path: &Path, new: &toml::Table, why: &str) -> String {
     let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
     let stamp = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs());
-    let copy = path.with_file_name(format!("{name}.not-saved-{stamp}"));
-    let kept = toml::to_string(new).map_err(|e| e.to_string()).and_then(|text| files::write(&copy, text).map_err(|e| e.to_string()));
+    let text = match toml::to_string(new) {
+        Ok(text) => text,
+        Err(e) => return format!("{} was left as it is, since {why}: nothing was written over it. What was to be saved could not be kept beside it either ({e}).", path.display()),
+    };
+    let same = newest_set_aside(path, &name).filter(|copy| files::read_to_string(copy).is_ok_and(|kept| kept == text));
+    let (copy, kept) = match same {
+        Some(copy) => (copy, Ok(())),
+        None => {
+            let copy = path.with_file_name(format!("{name}.not-saved-{stamp}"));
+            let kept = files::write(&copy, &text).map_err(|e| e.to_string());
+            (copy, kept)
+        }
+    };
     match kept {
         Ok(()) => format!("{} was left as it is, since {why}: nothing was written over it. What was to be saved is kept beside it, in {}.", path.display(), copy.display()),
         Err(e) => format!("{} was left as it is, since {why}: nothing was written over it. What was to be saved could not be kept beside it either ({e}).", path.display()),
     }
+}
+
+/// The newest `<name>.not-saved-<time>` beside `path`, if any.
+fn newest_set_aside(path: &Path, name: &str) -> Option<PathBuf> {
+    let folder = path.parent()?;
+    let prefix = format!("{name}.not-saved-");
+    files::read_dir(folder)
+        .ok()?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let file = entry.file_name().to_string_lossy().to_string();
+            let stamp: u64 = file.strip_prefix(&prefix)?.parse().ok()?;
+            Some((stamp, entry.path()))
+        })
+        .max_by_key(|(stamp, _)| *stamp)
+        .map(|(_, copy)| copy)
 }
 
 static EMPTY: std::sync::LazyLock<toml::Table> = std::sync::LazyLock::new(toml::Table::new);
@@ -1390,6 +1496,100 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&path).unwrap(), "work_until = 10\nother = 1\n", "kept as it is");
         assert!(said.contains("could not be read"), "{said}");
         assert_eq!(set_aside_beside(&path).len(), 1);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The `.broken-` copies beside `path`.
+    fn broken_beside(path: &Path) -> Vec<PathBuf> {
+        let name = path.file_name().unwrap().to_string_lossy().to_string();
+        let mut found: Vec<PathBuf> = std::fs::read_dir(path.parent().unwrap()).unwrap().filter_map(Result::ok).map(|e| e.path()).filter(|p| p.file_name().unwrap().to_string_lossy().starts_with(&format!("{name}.broken-"))).collect();
+        found.sort();
+        found
+    }
+
+    /// B63, decided on 3 December 2026: a state file of Sioul's own that
+    /// never parses is moved aside once, whole, and the new state written;
+    /// the next save is an ordinary one, said nothing. Yours (`save_merged`)
+    /// keeps the strict refusal.
+    #[test]
+    fn a_state_file_of_sioul_s_own_that_never_parses_is_moved_aside_once() {
+        let dir = std::env::temp_dir().join(format!("sioul-merge-state-broken-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("quiet.toml");
+        std::fs::write(&path, "work_until = 10\n").unwrap();
+        let read = Read::of(&std::fs::read_to_string(&path).unwrap());
+        std::fs::write(&path, "work_until = 10\nrest = [\n").unwrap();
+        let copy = save_state_merged(&path, &read, &Quiet { work_until: Some(11) }).unwrap().expect("moved aside");
+        assert_eq!(broken_beside(&path), vec![copy.clone()]);
+        assert_eq!(std::fs::read_to_string(&copy).unwrap(), "work_until = 10\nrest = [\n", "kept whole, byte for byte");
+        assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), "work_until = 11", "the new state written");
+        assert!(set_aside_beside(&path).is_empty(), "no not-saved copy");
+        // Said once: the next save finds a file that reads.
+        let read = Read::of(&std::fs::read_to_string(&path).unwrap());
+        assert_eq!(save_state_merged(&path, &read, &Quiet { work_until: Some(12) }), Ok(None));
+        assert_eq!(broken_beside(&path).len(), 1);
+        assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), "work_until = 12");
+        // Not text at all (a cut write in the middle of a character).
+        std::fs::write(&path, [0x77, 0xff, 0xfe, 0x0a]).unwrap();
+        let read = Read::default();
+        let copy = save_state_merged(&path, &read, &Quiet { work_until: Some(13) }).unwrap().expect("moved aside");
+        assert_eq!(std::fs::read(&copy).unwrap(), vec![0x77, 0xff, 0xfe, 0x0a]);
+        assert_eq!(std::fs::read_to_string(&path).unwrap().trim(), "work_until = 13");
+        assert_eq!(broken_beside(&path).len(), 2, "a second breakage, a second copy");
+        // The sentence names the file and where it went, in the session's words.
+        let said = broken_set_aside(&crate::i18n::Translator::new("en"), &path, &copy);
+        assert!(said.contains("quiet.toml") && said.contains(&copy.display().to_string()), "{said}");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A state file of Sioul's own that cannot be read for a reason that may
+    /// pass (its rights) is refused as yours is: it may read again.
+    #[cfg(unix)]
+    #[test]
+    fn a_state_file_that_may_read_again_is_never_moved() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("sioul-merge-state-unreadable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("today.toml");
+        std::fs::write(&path, "work_until = 10\n").unwrap();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o000)).unwrap();
+        if std::fs::read(&path).is_ok() {
+            let _ = std::fs::remove_dir_all(&dir);
+            return;
+        }
+        let said = save_state_merged(&path, &Read::default(), &Quiet { work_until: Some(11) }).unwrap_err();
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+        assert!(said.contains("could not be read"), "{said}");
+        assert!(broken_beside(&path).is_empty());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "work_until = 10\n");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Yours that does not parse is refused at every save, but the copies
+    /// set aside do not pile up: one more only when what was to be saved changed.
+    #[test]
+    fn refused_saves_of_the_same_state_keep_one_copy() {
+        let dir = std::env::temp_dir().join(format!("sioul-merge-one-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("money.toml");
+        std::fs::write(&path, "work_until = [\n").unwrap();
+        assert!(save_merged(&path, &Read::default(), &Quiet { work_until: Some(11) }).is_err());
+        // Made a while ago (its time in its name), so that a new one would get a name of its own.
+        let first = set_aside_beside(&path).pop().unwrap();
+        let older = dir.join("money.toml.not-saved-1");
+        std::fs::rename(&first, &older).unwrap();
+        for _ in 0..3 {
+            let said = save_merged(&path, &Read::default(), &Quiet { work_until: Some(11) }).unwrap_err();
+            assert!(said.contains(&older.display().to_string()), "{said}");
+        }
+        assert_eq!(set_aside_beside(&path), vec![older]);
+        assert!(save_merged(&path, &Read::default(), &Quiet { work_until: Some(12) }).is_err());
+        assert_eq!(set_aside_beside(&path).len(), 2, "what changed is kept too");
+        assert!(broken_beside(&path).is_empty(), "yours is never moved");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "work_until = [\n");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
