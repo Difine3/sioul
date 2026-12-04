@@ -11354,6 +11354,7 @@ rules-about = Chaque règle dit ce que fait Sioul quand quelque chose arrive :
 rules-none = Pas encore de règle. Ajoutez-en une ici, ou depuis un courriel : « Faire une règle de ceci… » dans son menu.
 rules-add = Ajouter une règle…
 rules-switch = Cette règle active
+rules-switch-kept = Activée ou désactivée là où elle est gardée
 rules-search = Chercher dans les règles
 rules-filter-when = Quand
 rules-filter-any-when = Quoi qu’il arrive

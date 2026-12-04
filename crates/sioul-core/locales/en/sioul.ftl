@@ -10919,6 +10919,7 @@ rules-about = Each rule says what Sioul does when something happens: one row eac
 rules-none = No rule yet. Add one here, or from a message: “Make a rule from this…” in its menu.
 rules-add = Add a rule…
 rules-switch = This rule on
+rules-switch-kept = Turned on or off where it is kept
 rules-search = Search the rules
 rules-filter-when = When
 rules-filter-any-when = Whatever happens

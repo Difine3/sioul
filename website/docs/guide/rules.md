@@ -42,7 +42,7 @@ The rules that already exist elsewhere in Sioul are rows of the same table, said
 - **Mail's filters**, kept in Mail ⚙ ▸ Filters, where their order is kept too;
 - **a topic's senders**, "Always this topic for this sender", kept in Mail ⚙ ▸ Topics.
 
-Their row has no switch: it opens the place that keeps them, where they are changed as before and run as before. Nothing of them is copied into the table.
+Their switch shows whether they are on, greyed: it is turned where they are kept. Their row opens the place that keeps them, where they are changed as before and run as before. Nothing of them is copied into the table.
 
 ### Twins {#twins}
 

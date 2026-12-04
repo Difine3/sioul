@@ -10,7 +10,8 @@
 // is chosen in a list. The keyboard browses it without a letter (BÉPO): Tab
 // from the search to the filters, the heads and the table; in the table, Up
 // and Down, Home and End, Page Up and Page Down, Enter to open, Space to
-// turn on or off. The table is made off the window's thread
+// turn on or off. Every row shows its switch; one kept elsewhere is
+// switched there, its switch greyed here. The table is made off the window's thread
 // (`ask("rules-view")`, docs/store.md, "Threads"), and the switches are
 // written there too. A row opens its card (RuleEditor.qml): the rule, what it
 // did lately, and at its foot Remove (Undo in the status line; a rule a
@@ -149,6 +150,15 @@ ColumnLayout {
         return Math.floor(words * (id === "when" ? 0.24 : 0.38))
     }
 
+    // A row's switch can be pressed here: yours (unless the list is a newer Sioul's) or a preset's.
+    function canSwitch(row) {
+        return row.switchable === true && !(tab.view.readOnly && row.kind === "own")
+    }
+    // What a row's switch says: on or off here, or where it is kept.
+    function switchText(row) {
+        return tab.sioul.text(row.kind === "kept" ? "rules-switch-kept" : "rules-switch")
+    }
+
     // A mark as the table draws it.
     function glyph(mark) {
         return ({ twin: "=", kept: "↗", star: "★", changed: "☆" })[mark] || ""
@@ -183,7 +193,7 @@ ColumnLayout {
 
     // A row's switch: the rule on or off (a preset's in its own setting), said by Sioul; the table read again.
     function toggle(row) {
-        if (row.switchable !== true || (tab.view.readOnly && row.kind === "own"))
+        if (!tab.canSwitch(row))
             return
         if (row.kind === "preset")
             tab.sioul.setPresetOn(row.preset, !(row.on !== false))
@@ -632,18 +642,22 @@ ColumnLayout {
                                 Layout.preferredWidth: tab.widthOf("on")
                                 Layout.alignment: Qt.AlignTop
                                 implicitHeight: wideSwitch.implicitHeight
+                                ToolTip.visible: switchHover.hovered
+                                ToolTip.text: tab.switchText(line.row)
+                                ToolTip.delay: 400
 
+                                HoverHandler {
+                                    id: switchHover
+                                }
+                                // Every row's state; one kept elsewhere greyed, switched where it is kept.
                                 Switch {
                                     id: wideSwitch
 
                                     objectName: "ruleSwitch"
-                                    visible: line.row.switchable === true
+                                    enabled: tab.canSwitch(line.row)
                                     focusPolicy: Qt.NoFocus
                                     checked: line.on
-                                    Accessible.name: tab.sioul.text("rules-switch")
-                                    ToolTip.visible: hovered
-                                    ToolTip.text: tab.sioul.text("rules-switch")
-                                    ToolTip.delay: 400
+                                    Accessible.name: tab.switchText(line.row)
                                     onToggled: {
                                         table.current = line.index
                                         tab.toggle(line.row)
@@ -704,11 +718,11 @@ ColumnLayout {
 
                             Switch {
                                 objectName: "ruleSwitchNarrow"
-                                visible: line.row.switchable === true
+                                enabled: tab.canSwitch(line.row)
                                 Layout.alignment: Qt.AlignTop
                                 focusPolicy: Qt.NoFocus
                                 checked: line.on
-                                Accessible.name: tab.sioul.text("rules-switch")
+                                Accessible.name: tab.switchText(line.row)
                                 onToggled: {
                                     table.current = line.index
                                     tab.toggle(line.row)

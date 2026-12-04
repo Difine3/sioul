@@ -42,7 +42,7 @@ Les règles qui existent déjà ailleurs dans Sioul sont des lignes du même tab
 - **les filtres des courriels**, tenus dans Courriels ⚙ ▸ Filtres, où leur ordre est tenu aussi ;
 - **les expéditeurs d’un thème**, « Toujours ce thème pour cet expéditeur », tenus dans Courriels ⚙ ▸ Thèmes.
 
-Leur ligne n’a pas d’interrupteur : elle ouvre la place qui les tient, où elles se changent et tournent comme avant. Rien d’elles n’est copié dans le tableau.
+Leur interrupteur montre si elles sont actives, grisé : il se tourne là où elles sont tenues. Leur ligne ouvre la place qui les tient, où elles se changent et tournent comme avant. Rien d’elles n’est copié dans le tableau.
 
 ### Les jumelles {#twins}
 
