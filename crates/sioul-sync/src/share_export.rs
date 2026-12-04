@@ -23,7 +23,9 @@
 //! - `README.txt`: this layout, in a few lines.
 //!
 //! A line that does not open (another key's, damaged) is counted, never
-//! guessed. The spam filter's table and the texts are not here: the table is
+//! guessed. The clients' files (`files/clients/…`, their names may be the
+//! clients') are written, records and contents, only when asked
+//! (`--clients`), as `sioul store export` writes them. The spam filter's table and the texts are not here: the table is
 //! remade by training, the texts have their own way out (`sioul texts export`).
 
 use super::{Change, FILES, Line, LineReader, Reference, bound, open, open_round, rounds};
@@ -45,6 +47,8 @@ pub struct Exported {
     pub unread: usize,
     /// Files sealed apart that were missing, or did not open.
     pub files_missing: usize,
+    /// Records of clients' files left out (`clients` not asked), files and their names.
+    pub clients_left: usize,
 }
 
 /// The README written beside the export.
@@ -71,8 +75,8 @@ pub fn key_of(folder: &Path, passphrase: &str) -> Result<[u8; 32], super::Refuse
 
 /// Every device's records in `folder`, opened with `key`, written plain under
 /// `to` (a folder that does not exist yet, or is empty: the caller checks
-/// it). Nothing is written in `folder`.
-pub fn export_plain(folder: &Path, key: &[u8; 32], to: &Path) -> Result<Exported, String> {
+/// it); the clients' files' only with `clients`. Nothing is written in `folder`.
+pub fn export_plain(folder: &Path, key: &[u8; 32], to: &Path, clients: bool) -> Result<Exported, String> {
     let fail = |path: &Path, e: std::io::Error| format!("{}: {e}", path.display());
     let devices_dir = to.join("devices");
     crate::files::create_dir_all(&devices_dir).map_err(|e| fail(&devices_dir, e))?;
@@ -93,6 +97,10 @@ pub fn export_plain(folder: &Path, key: &[u8; 32], to: &Path) -> Result<Exported
                     out.unread += 1;
                     continue;
                 };
+                if !clients && change.k.starts_with(super::CLIENT_FILES_STORE) {
+                    out.clients_left += 1;
+                    continue;
+                }
                 let ms = (line.c >> 16) as i64;
                 let at = jiff::Timestamp::from_millisecond(ms).map(|t| t.to_string()).unwrap_or_default();
                 let record = serde_json::json!({ "round": round, "n": line.n, "clock": line.c, "at": at, "key": change.k, "value": change.v, "replaces": change.b });
@@ -187,9 +195,17 @@ mod tests {
             all
         };
         let before = listed(&folder);
-        let done = export_plain(&folder, &key, &to).unwrap();
+        // A client's file, its name the client's: written only when asked.
+        crate::blobs::put(&folder, &key, &note, &hash).unwrap();
+        append_to(&folder.join(format!("{desk}-1.jsonl")), &record_of(&key, desk, 3, 102 << 16, &change("files/clients/studio-lumen/notes/call.md", Some(&reference))));
+        let done = export_plain(&folder, &key, &to, false).unwrap();
         assert_eq!(listed(&folder), before, "nothing written in the sharing folder");
-        assert_eq!((done.devices, done.records, done.entries, done.files, done.unread, done.files_missing), (2, 3, 2, 1, 1, 0));
+        assert_eq!((done.devices, done.records, done.entries, done.files, done.unread, done.files_missing, done.clients_left), (2, 3, 2, 1, 1, 0, 1));
+        assert!(!std::fs::read_to_string(to.join("devices").join(format!("{desk}.jsonl"))).unwrap().contains("studio-lumen") && !to.join("files").join("clients").exists());
+        let with = base.join("with-clients");
+        let done = export_plain(&folder, &key, &with, true).unwrap();
+        assert_eq!((done.records, done.files, done.clients_left), (4, 2, 0));
+        assert_eq!(std::fs::read_to_string(with.join("files").join("clients").join("studio-lumen").join("notes").join("call.md")).unwrap(), "# Groceries\n");
         let desk_lines = std::fs::read_to_string(to.join("devices").join(format!("{desk}.jsonl"))).unwrap();
         assert!(desk_lines.contains("\"key\":\"config/quiet.toml#rest\"") && desk_lines.contains("\"value\":\"20\""), "{desk_lines}");
         let latest: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(to.join("latest.json")).unwrap()).unwrap();

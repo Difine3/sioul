@@ -11,7 +11,8 @@
 //!   beside it in `media/` (or inside the XML with `--inline-media`, as that
 //!   app restores them);
 //! - `sioul share export --to DIR`: the sharing folder opened with its
-//!   passphrase, written plain (sioul-sync's `share::export`).
+//!   passphrase, written plain (sioul-sync's `share::export`); the clients'
+//!   files only with `--clients`, as `sioul store export`.
 //!
 //! Both read through the sealed store's door, so a sealed profile is read as
 //! a plain one, and write only under the folder named, which must be empty
@@ -50,6 +51,9 @@ pub(crate) enum ShareCommand {
         /// The sharing folder; by default the one this device shares through.
         #[arg(long)]
         from: Option<PathBuf>,
+        /// The clients' files too (their names may be the clients').
+        #[arg(long)]
+        clients: bool,
     },
 }
 
@@ -61,7 +65,7 @@ pub(crate) fn texts(s: &Session, command: TextsCommand) -> Result<(), String> {
 
 pub(crate) fn share(s: &Session, command: ShareCommand) -> Result<(), String> {
     match command {
-        ShareCommand::Export { to, from } => share_export(s, &to, from),
+        ShareCommand::Export { to, from, clients } => share_export(s, &to, from, clients),
     }
 }
 
@@ -117,7 +121,7 @@ fn texts_export(s: &Session, to: &Path, inline_media: bool) -> Result<(), String
     Ok(())
 }
 
-fn share_export(s: &Session, to: &Path, from: Option<PathBuf>) -> Result<(), String> {
+fn share_export(s: &Session, to: &Path, from: Option<PathBuf>, clients: bool) -> Result<(), String> {
     let folder = from.or_else(sharing_folder).ok_or_else(|| s.say("share-export-no-folder", &[]))?;
     place(s, to, Some(&folder))?;
     let passphrase = zeroize::Zeroizing::new(rpassword::prompt_password(s.say("share-export-passphrase", &[])).map_err(|e| e.to_string())?);
@@ -125,8 +129,11 @@ fn share_export(s: &Session, to: &Path, from: Option<PathBuf>) -> Result<(), Str
         sioul_sync::share::Refused::WrongPassphrase => s.say("share-export-wrong", &[]),
         sioul_sync::share::Refused::Other(why) => why,
     })?;
-    let done = sioul_sync::share::export::export_plain(&folder, &key, to)?;
+    let done = sioul_sync::share::export::export_plain(&folder, &key, to, clients)?;
     eprintln!("{}", s.say("share-exported", &[("devices", done.devices.to_string()), ("records", done.records.to_string()), ("files", done.files.to_string()), ("folder", to.display().to_string())]));
+    if done.clients_left > 0 {
+        eprintln!("{}", s.say("share-export-clients-left", &[("count", done.clients_left.to_string())]));
+    }
     if done.unread + done.files_missing > 0 {
         eprintln!("{}", s.say("share-export-unread", &[("count", (done.unread + done.files_missing).to_string())]));
     }

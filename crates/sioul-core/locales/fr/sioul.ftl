@@ -9689,6 +9689,7 @@ cli-share = Le dossier de partage entre vos appareils : écrit en clair avec s
 cli-share-export = Le dossier de partage ouvert avec sa phrase de passe (demandée) et écrit en clair, dans un dossier à vous
 cli-share-export--to = Un dossier vide à vous, en dehors des dossiers de Sioul et du dossier de partage
 cli-share-export--from = Le dossier de partage ; par défaut celui par lequel cet appareil partage
+cli-share-export--clients = Les fichiers des clients aussi (leurs noms peuvent être ceux des clients)
 cli-pgp = Les clés OpenPGP : les vôtres et celles des autres
 cli-pgp-list = Vos clés, puis celles des autres
 cli-pgp-make = Crée une clé pour l’une de vos adresses ; le trousseau garde sa phrase de passe. Donne son empreinte, puis où son certificat de révocation est gardé (à côté d’elle) : copiez ce fichier en lieu sûr, ailleurs que sur cet ordinateur
@@ -12349,6 +12350,10 @@ share-export-no-folder = Cet appareil ne partage par aucun dossier : nommez-en
 share-export-passphrase = La phrase de passe du partage :
 share-export-wrong = Ce n’est pas la phrase de passe de ce dossier de partage : rien n’a été écrit.
 share-exported = { $records } enregistrements de { $devices } appareils et { $files } fichiers écrits en clair dans { $folder } (README.txt dit ce qui est où).
+share-export-clients-left = { $count ->
+    [one] 1 enregistrement d’un fichier de client a été laissé de côté : ajoutez --clients pour écrire aussi les fichiers des clients.
+   *[other] { $count } enregistrements de fichiers de clients ont été laissés de côté : ajoutez --clients pour écrire aussi les fichiers des clients.
+}
 share-export-unread = { $count ->
     [one] 1 enregistrement ou fichier ne s’ouvre pas avec cette phrase de passe (abîmé, ou d’un autre partage) : laissé de côté.
    *[other] { $count } enregistrements ou fichiers ne s’ouvrent pas avec cette phrase de passe (abîmés, ou d’un autre partage) : laissés de côté.

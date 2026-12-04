@@ -11912,6 +11912,10 @@ share-export-no-folder = This device shares through no folder: name one with --f
 share-export-passphrase = The sharing's passphrase:
 share-export-wrong = That is not the passphrase of this sharing folder: nothing was written.
 share-exported = { $records } records of { $devices } devices and { $files } files written plain in { $folder } (README.txt says what is where).
+share-export-clients-left = { $count ->
+    [one] 1 record of a client's file was left out: add --clients to write the clients' files too.
+   *[other] { $count } records of clients' files were left out: add --clients to write the clients' files too.
+}
 share-export-unread = { $count ->
     [one] 1 record or file did not open with this passphrase (damaged, or another sharing's): left out.
    *[other] { $count } records or files did not open with this passphrase (damaged, or another sharing's): left out.
