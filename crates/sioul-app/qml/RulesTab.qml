@@ -690,7 +690,7 @@ ColumnLayout {
                                 Layout.alignment: Qt.AlignTop
                                 implicitHeight: wideSwitch.implicitHeight
                                 ToolTip.visible: switchHover.hovered
-                                ToolTip.text: tab.switchText(line.row)
+                                ToolTip.text: tab.sioul.text(line.row.kind === "kept" ? "rules-switch-kept" : "rules-switch")
                                 ToolTip.delay: 400
 
                                 HoverHandler {
