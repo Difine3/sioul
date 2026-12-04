@@ -155,12 +155,18 @@ ColumnLayout {
     // A column's width on a computer: the switch's and the mark's fixed; When as wide as its
     // words need, at most a quarter of the room; the conditions and the action share the rest.
     function widthOf(id) {
-        const fixed = { on: 64, mark: 72 }
+        const fixed = { on: tab.headNeed("on", 64), mark: tab.headNeed("mark", 72) }
         if (fixed[id] !== undefined)
             return fixed[id]
         const words = Math.max(120, tab.width - fixed.on - fixed.mark - 4 * tab.cellGap)
         const when = Math.min(Math.floor(words * 0.24), tab.whenNeed)
         return id === "when" ? when : Math.floor((words - when) / 2)
+    }
+
+    // A fixed column's width: at least `least`, and its head whole with its ▲ or ▼.
+    function headNeed(id, least) {
+        const head = tab.columns.find(c => c.id === id)
+        return Math.max(least, Math.ceil(cellFont.advanceWidth(tab.sioul.text(head.text) + "  ▲") * 1.1) + 12)
     }
 
     // A row's switch can be pressed here: yours (unless the list is a newer Sioul's) or a preset's.
@@ -701,6 +707,8 @@ ColumnLayout {
                                     id: wideSwitch
 
                                     objectName: "ruleSwitch"
+                                    // Greyed where it is not pressed here (a rule kept elsewhere).
+                                    opacity: enabled ? 1 : 0.45
                                     enabled: tab.canSwitch(line.row)
                                     focusPolicy: Qt.NoFocus
                                     checked: line.on
@@ -765,6 +773,8 @@ ColumnLayout {
 
                             Switch {
                                 objectName: "ruleSwitchNarrow"
+                                // Greyed where it is not pressed here (a rule kept elsewhere).
+                                opacity: enabled ? 1 : 0.45
                                 enabled: tab.canSwitch(line.row)
                                 Layout.alignment: Qt.AlignTop
                                 focusPolicy: Qt.NoFocus

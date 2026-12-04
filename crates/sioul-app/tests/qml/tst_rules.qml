@@ -305,13 +305,17 @@ Item {
             verify(mine.visible && mine.enabled && mine.checked)
             verify(kept.visible && !kept.enabled && kept.checked, "kept elsewhere: its state, greyed")
             const when = tab.widthOf("when")
-            verify(when < Math.floor((1000 - 64 - 72 - 4 * tab.cellGap) * 0.24), "When no wider than its words: " + when)
+            verify(when < Math.floor((1000 - tab.widthOf("on") - tab.widthOf("mark") - 4 * tab.cellGap) * 0.24), "When no wider than its words: " + when)
             compare(find(tab.line("r1"), "ruleWhen").lineCount, 1, "\"When a message arrives\" on one line")
             compare(tab.widthOf("conditions"), tab.widthOf("then"))
-            verify(64 + 72 + when + 2 * tab.widthOf("then") + 4 * tab.cellGap <= 1000)
+            verify(tab.widthOf("on") + tab.widthOf("mark") + when + 2 * tab.widthOf("then") + 4 * tab.cellGap <= 1000)
+            tab.sortBy("mark")
+            const markHead = find(tab, "rulesSort:mark")
+            verify(!markHead.contentItem.truncated, "the mark's head whole with its ▲")
+            tab.sortBy("when")
             // One trigger on every row shown: the column one line wide, the rest wider.
             tab.whenFilter = "message/arrives"
-            verify(tab.widthOf("then") >= Math.floor((1000 - 64 - 72 - 4 * tab.cellGap - when) / 2))
+            verify(tab.widthOf("then") >= Math.floor((1000 - tab.widthOf("on") - tab.widthOf("mark") - 4 * tab.cellGap - when) / 2))
             tab.whenFilter = ""
             tab.width = Qt.binding(() => root.width)
             waitForRendering(tab)
