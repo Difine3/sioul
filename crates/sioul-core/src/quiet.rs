@@ -613,6 +613,12 @@ impl QuietTasks {
         if task.office_hours && area.admin && !area.work {
             return self.time.offices() && self.office_here();
         }
+        // A call to an office that says nothing counts as every area (B67, 4 December 2026):
+        // wherever the hour's cell holds anything, or where an office call would come, but an
+        // office still keeps its hours.
+        if task.office_hours && area == crate::areas::Area::ALL {
+            return self.time.offices() && (self.here.brings(area, self.time, self.week) || self.office_here());
+        }
         self.here.brings(area, self.time, self.week)
     }
 
@@ -954,7 +960,9 @@ mod tests {
         let (on_computer, on_phone) = (at(Time::Work, computer, phone), at(Time::Work, phone, computer));
         assert!(on_computer.keeps(&task(&["Travail"])) && !on_phone.keeps(&task(&["Travail"])) && unsaid(Time::Work).keeps(&task(&["Travail"])));
         // A call to an office in working hours, admin having its own: on the device that is for admin.
-        assert!(unsaid(Time::Work).keeps(&office(&[])) && on_phone.keeps(&office(&[])) && !on_computer.keeps(&office(&[])));
+        assert!(unsaid(Time::Work).keeps(&office(&["admin"])) && on_phone.keeps(&office(&["admin"])) && !on_computer.keeps(&office(&["admin"])));
+        // One that says nothing counts as every area (B67, 4 December 2026): on both devices.
+        assert!(on_phone.keeps(&office(&[])) && on_computer.keeps(&office(&[])));
         // Nothing during work on the phone, by its cell: the call waits there too.
         let silent = at(Time::Work, phone.with_cell(Time::Work, Some(Area::default())), computer);
         assert!(!silent.keeps(&office(&[])));
@@ -995,7 +1003,9 @@ mod tests {
         // In leisure (holidays, a day closed, the evening) and during a meal: only what is yours.
         for time in [Time::Leisure, Time::Meals] {
             let free = QuietTasks { time, ..night.clone() };
-            assert!(!free.keeps(&task(&[], &["taxes"])) && free.keeps(&task(&["joy"], &[])) && free.keeps(&task(&["santé"], &[])));
+            assert!(!free.keeps(&task(&["admin"], &["taxes"])) && free.keeps(&task(&["joy"], &[])) && free.keeps(&task(&["santé"], &[])));
+            // A task that says nothing counts as every area (B67, 4 December 2026): yours too.
+            assert!(free.keeps(&task(&[], &["taxes"])));
             assert!(!free.keeps(&crate::tasks::Task { office_hours: true, ..task(&[], &["taxes"]) }), "offices keep business hours");
         }
         // Working hours without admin hours of its own: admin comes then, as it always did.
@@ -1006,8 +1016,10 @@ mod tests {
         // In free time with movement off: no exercise offered.
         let free = QuietTasks { time: Time::Leisure, no_movement: true, ..set.clone() };
         assert!(!free.keeps(&task(&["joy", "Yoga"], &[])) && free.keeps(&task(&["joy"], &[])));
-        assert!(!set.keeps(&task(&[], &["taxes"])));
-        assert!(set.keeps(&crate::tasks::Task { office_hours: true, ..task(&[], &["taxes"]) }));
+        assert!(!set.keeps(&task(&["admin"], &["taxes"])));
+        assert!(set.keeps(&crate::tasks::Task { office_hours: true, ..task(&["admin"], &["taxes"]) }));
+        // One that says nothing counts as every area (B67): it comes in working hours too.
+        assert!(set.keeps(&task(&[], &["taxes"])) && set.keeps(&crate::tasks::Task { office_hours: true, ..task(&[], &["taxes"]) }));
     }
 
     #[test]
