@@ -54,6 +54,13 @@ pub const SHOWN: usize = 5;
 pub const SHOWN_SENDERS: usize = 3;
 /// Messages kept here before the window shows any group: on a small mailbox, groups mislead.
 pub const LEAST_KEPT: u64 = 1000;
+/// Messages kept here before the window offers "Always `<topic>` for this
+/// sender" (the owner's answer B83 of 4 December 2026: from 200, in Mail ▸ ⚙ ▸
+/// Topics only, never on the Porch): one sender's mail misleads far less than
+/// a group's words.
+pub const SENDERS_KEPT: u64 = 200;
+/// A proven sender's messages that nothing names, from which it is offered.
+pub const SENDER_LEAST: usize = 3;
 /// The share of a group that a site category or a topic preset must hold to name it.
 pub const NAMED_SHARE: f64 = 0.6;
 /// The share of a group that the started presets tag when the group is left out: their topics take it already.
@@ -384,6 +391,7 @@ pub fn groups(read: &Read, labels: &[Option<usize>], ids: &[String], model: Opti
         let mut way = if with_words as usize >= 2 * k && docs.vocabulary.len() >= k { nmf(read, &docs, k, labels, ids, options, cancel)? } else { Way { name: "nmf".into(), skipped: Some("too-few".into()), ..Way::default() } };
         way.seconds = at.elapsed().as_secs_f64();
         out.ways.push(way);
+        out.ways.push(frequent(read, labels, options));
         out.seconds = started.elapsed().as_secs_f64();
         return Ok(out);
     }
@@ -432,6 +440,52 @@ pub fn groups(read: &Read, labels: &[Option<usize>], ids: &[String], model: Opti
 
 /// A subject as a list of groups shows it: a link, and a word of four digits
 /// or more (a code, an account number), each left out ("…").
+/// The window's offers of one sender (way "frequent"): each proven sender
+/// (Sioul's checks, not yours) with `SENDER_LEAST` messages or more that
+/// nothing names (no topic by the order of words, no started preset), the
+/// most first. Measured on a real mailbox of 660 messages, 4 December 2026:
+/// the five most frequent unnamed senders held 53 of its 246 unnamed
+/// messages, the ten most 78; neither the senders' graph nor NMF made
+/// groups of one sender of them.
+fn frequent(read: &Read, labels: &[Option<usize>], options: &Options) -> Way {
+    let mut by_sender: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
+    for (d, mail) in read.mail.iter().enumerate() {
+        let started = mail.preset.as_ref().is_some_and(|p| options.started.contains(p));
+        let left_out = mail.id.as_ref().is_some_and(|id| options.leave_out.contains(id));
+        if mail.yours || mail.senders.is_empty() || labels.get(d).copied().flatten().is_some() || started || left_out {
+            continue;
+        }
+        if let Some(sender) = mail.sender.as_deref() {
+            by_sender.entry(sender).or_default().push(d);
+        }
+    }
+    let mut groups: Vec<Group> = by_sender
+        .into_iter()
+        .filter(|(_, m)| m.len() >= SENDER_LEAST)
+        .map(|(sender, m)| {
+            let mut subjects: Vec<String> = Vec::new();
+            for &d in m.iter().rev() {
+                let subject = masked(read.mail[d].subject.trim());
+                if !subject.is_empty() && !subjects.contains(&subject) && subjects.len() < 2 {
+                    subjects.push(subject);
+                }
+            }
+            Group {
+                size: m.len() as u64,
+                senders: 1,
+                subjects,
+                preset: preset_share(read, &m),
+                sole: Some(sender.to_string()),
+                ids: m.iter().filter_map(|&d| read.mail[d].id.clone()).collect(),
+                names: names_of(read, &m),
+                ..Group::default()
+            }
+        })
+        .collect();
+    groups.sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.sole.cmp(&b.sole)));
+    Way { name: "frequent".into(), found: groups.len() as u64, grouped: groups.iter().map(|g| g.size).sum(), groups, ..Way::default() }
+}
+
 fn masked(subject: &str) -> String {
     subject
         .split_whitespace()
@@ -567,12 +621,14 @@ pub struct Noticed {
 /// "Groups Sioul noticed" (docs/topics.md): once `LEAST_KEPT` messages are
 /// kept here, of NMF's groups those of several senders, coherent enough
 /// (`COHERENCE_FLOOR`), less than half tagged by the presets started
-/// already (`STARTED_SHARE`), five at most; groups of one sender (NMF's or
-/// the senders' graph's) offered as that sender's rule instead, three at
-/// most, without a name proposed.
+/// already (`STARTED_SHARE`), five at most; once `SENDERS_KEPT` are, groups
+/// of one sender (NMF's, the senders' graph's, the frequent unnamed
+/// senders') offered as that sender's rule instead, the largest first,
+/// three at most, without a name proposed.
 pub fn noticed(found: &Groups) -> Noticed {
     let mut out = Noticed { waiting: found.messages < LEAST_KEPT, ..Noticed::default() };
     let mut offered: HashSet<String> = HashSet::new();
+    let offers = found.messages >= SENDERS_KEPT;
     for way in found.ways.iter().filter(|w| w.skipped.is_none()) {
         for group in &way.groups {
             if group.started >= STARTED_SHARE {
@@ -580,7 +636,7 @@ pub fn noticed(found: &Groups) -> Noticed {
                 continue;
             }
             if let Some(address) = &group.sole {
-                if offered.insert(address.clone()) {
+                if offers && offered.insert(address.clone()) {
                     out.senders.push(Group { proposed: String::new(), proposed_by: "", ..group.clone() });
                 }
                 continue;
@@ -1141,7 +1197,9 @@ mod tests {
         let choir: HashSet<String> = labels.iter().zip(&read.mail).filter(|(l, _)| l.is_some_and(|t| ids[t] == "chorale")).filter_map(|(_, m)| m.id.clone()).collect();
         let window = Options { window: true, leave_out: choir.clone(), ..options.clone() };
         let found = groups(&read, &labels, &ids, None, &window, &mut |_| {}, &Cancel::new()).unwrap();
-        assert_eq!(found.ways.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), vec!["senders", "nmf"]);
+        assert_eq!(found.ways.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), vec!["senders", "nmf", "frequent"]);
+        let frequent = &found.ways[2];
+        assert!(frequent.groups.iter().all(|g| g.sole.is_some() && g.size as usize >= SENDER_LEAST && g.ids.iter().all(|id| !choir.contains(id))), "{frequent:#?}");
         let nmf = &found.ways[1];
         assert!(nmf.groups.iter().all(|g| g.ids.len() as u64 == g.size && g.ids.iter().all(|id| !choir.contains(id))), "{nmf:#?}");
         assert!(nmf.groups.iter().all(|g| g.seed.as_ref().is_none_or(|(id, _)| id != "chorale")));
@@ -1240,6 +1298,11 @@ mod tests {
         assert!(shown.senders.iter().all(|g| g.proposed.is_empty() && g.proposed_by.is_empty()), "the person chooses the topic");
         let small = noticed(&Groups { messages: LEAST_KEPT - 1, ..found.clone() });
         assert!(small.waiting && small.groups.is_empty() && small.senders.len() == 3, "{small:#?}");
+        // Offers of one sender from 200 messages kept (B83), never before.
+        let few = noticed(&Groups { messages: SENDERS_KEPT, ..found.clone() });
+        assert!(few.waiting && few.senders.len() == 3, "{few:#?}");
+        let fewer = noticed(&Groups { messages: SENDERS_KEPT - 1, ..found.clone() });
+        assert!(fewer.senders.is_empty() && fewer.more_senders == 0, "{fewer:#?}");
     }
 
     /// Words always together score near 1, never together -1.
