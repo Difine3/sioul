@@ -78,6 +78,7 @@ nav = [
     # summary, and the way into the developers' notes.
     { "Reference" = [
       { "What is built, and how far it was tried" = "guide/status.md" },
+      { "How Sioul is tested" = "guide/testing.md" },
       { "Works with" = "guide/compatibility.md" },
       { "Your admin stays usable without Sioul" = "guide/without-sioul.md" },
       { "Privacy and security" = "guide/privacy-security.md" },

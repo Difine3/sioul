@@ -1,0 +1,71 @@
+---
+description: Comment Sioul est testé – quatre systèmes construits et testés par GitHub à chaque modification, des tests unitaires et d’intégration contre des serveurs doublures, le téléphone par adb, les tests de coupure de courant et de disque plein du coffre scellé, et les échanges interrompus du partage.
+---
+
+# Comment Sioul est testé {#testing}
+
+Sioul garde vos courriels, vos rendez-vous, votre argent et vos médicaments. Cette page dit comment son code est vérifié avant de vous parvenir, et où s’arrêtent ces vérifications. Ce avec quoi chaque partie a été essayée pour de vrai, partie par partie : [Ce qui est construit, et jusqu’où c’est essayé](status.md).
+
+## À chaque modification, sur quatre systèmes {#ci}
+
+Chaque modification du code de Sioul est construite et testée par GitHub sur ses propres machines (`.github/workflows/`) :
+
+- **Linux, Windows et macOS** (« Build on three systems ») : la fenêtre et la ligne de commande sont construites telles qu’elles sont publiées ; puis les tests du cœur, de la synchronisation et de la ligne de commande tournent, chaque système sur des dossiers vidés pour l’occasion ; les tests des icônes et des pièces jointes ; la documentation pour les développeurs, chaque avertissement compté comme une erreur. Avant la construction, trois vérifications : chaque phrase existe dans chaque langue et se lit, le coffre scellé n’est atteint que par sa porte, et les paquets de mots se lisent.
+- **Android** (« Android ») : le paquet du téléphone (un APK) est construit et signé, vérifié pour les pages mémoire de 16 Ko d’Android, et vérifié sans aucune construction de test dedans.
+- **La couverture** : une exécution à part mesure quelles lignes les tests atteignent, et SonarQube Cloud lit le code à la recherche de bogues et de points faibles.
+
+Un échec sur l’un des quatre systèmes est corrigé avant que quoi que ce soit d’autre n’entre.
+
+## Tests unitaires et d’intégration {#tests}
+
+Sioul a quelque quatre mille tests, écrits à côté du code qu’ils vérifient, en Rust. La plupart vérifient une règle : le doute sur une prise, le total d’une facture, la façon dont le domaine d’un projet se lit. D’autres suivent un chemin entier : un courriel récupéré, rangé sur le Porche et auquel on répond ; une tâche créée sur un appareil et retrouvée sur un autre ; un dossier de partage ouvert par un second appareil.
+
+- **Deux fois, côte à côte** : les tests d’une partie tournent ensemble, autant que la machine a de fils, puis à nouveau sur les dossiers que la première fois a écrits. Un test qui laisse quelque chose derrière lui, ou qui dépend d’un autre, échoue la seconde fois.
+- **Dans des dossiers faits pour eux** : un test qui écrit les fichiers de Sioul refuse de tourner dans des dossiers qui ne portent pas la marque des dossiers faits pour les tests. Vos propres fichiers ne sont jamais touchés par des tests lancés sur votre ordinateur.
+- **Dans les deux langues** : les tests de la fenêtre tournent en français et sans langue réglée, et comparent les mots de la langue en cours, jamais un texte anglais.
+- **Les pages de la fenêtre** : 124 fichiers de tests QML font tourner chaque page et chaque boîte de dialogue sur une doublure de Sioul qui note chaque appel : un glissement dans la vue du jour, une prise marquée, le Retour d’une boîte de dialogue, rien au-delà du bord d’un téléphone. Un test peut tourner sur le jeu de pages du téléphone à la place.
+- **Avant une version** : un script fait tout tourner d’un coup, sur des dossiers neufs (`tools/final-pass.sh`), et la fenêtre de démonstration est ouverte à la taille d’un téléphone, en français, ses images regardées.
+
+## Des doublures, jamais vos comptes {#stand-ins}
+
+Sioul est testé contre des programmes qui imitent un service, jamais contre de vraies boîtes aux lettres ni de vrais agendas :
+
+- **Le courriel** : GreenMail, un serveur IMAP et SMTP fait pour les tests, qui accepte tout identifiant.
+- **Les contacts et les agendas** : Radicale, un serveur CalDAV et CardDAV, démarré sans mot de passe.
+- **Les tâches de Google, la connexion de Microsoft, des pages web** : de petits serveurs doublures de Sioul, dans les tests, qui répondent comme le vrai service, refus et erreurs compris.
+- **Un profil de démonstration** : des courriels, des personnes, des rendez-vous et de l’argent inventés, faits par un script (`make-demo.py`), pour les images de la fenêtre et pour mesurer sa vitesse.
+
+Ce qui est essayé avec un vrai service ou un vrai appareil, et lequel, est dit partie par partie sur la [page d’état](status.md).
+
+## Le téléphone, par adb {#android}
+
+Le comportement propre d’Android (les alarmes, son service en arrière-plan, les notifications, le fournisseur des SMS) s’imite mal : il est donc essayé sur de vrais téléphones.
+
+- **Installé et piloté par USB** avec l’outil d’Android, adb : chaque écran regardé depuis une capture fraîche, rien de touché à l’aveugle.
+- **Son journal lu** avec logcat, où Sioul écrit sous l’étiquette `sioul` ; avec **Réglages ▸ Appareils ▸ Diagnostic** activé, un ordinateur peut lire les fichiers de Sioul sur le téléphone pour un diagnostic, jusqu’à ce qu’on le désactive.
+- **Le Java du téléphone sur un ordinateur** : ses classes sont compilées et vérifiées contre les interfaces d’Android sur un ordinateur aussi (les vérifications JVM), chaque lecteur des fichiers du téléphone contre une doublure.
+
+## Ce que fait une coupure de courant ou un disque plein {#power-and-disk}
+
+Sur un ordinateur, Sioul scelle ce qu’il garde sur le disque ([Vie privée et sécurité](privacy-security.md#what-stays-on-your-computer)). Son coffre est testé contre les pannes que rencontre un disque :
+
+- **Une coupure de courant à chaque étape d’une écriture** (`a_power_cut_at_every_step_leaves_the_old_content_or_the_new`) : l’écriture est arrêtée avant la mise sur disque, avant et après le renommage, avant et après sa ligne de journal ; à chaque fois, le fichier se relit entier, tel qu’il était ou tel qu’il a été écrit, jamais à moitié.
+- **Une coupure de courant pendant qu’une liste est repliée** (`a_power_cut_while_a_list_is_folded_loses_nothing`).
+- **Un disque plein** (`the_disk_full_keeps_the_old_file_and_versions_go_first`, `the_disk_full_in_the_middle_of_a_write`) : l’ancien fichier reste, et les versions antérieures sont les premières à faire de la place.
+- **Un fichier d’état qui ne se lit plus** est mis de côté une fois et repart de zéro ; un fichier à vous qui ne se lit plus n’est jamais écrasé ([Votre administratif reste utilisable sans Sioul](without-sioul.md#what-is-sioul-s-own)).
+
+## Des échanges entre appareils interrompus {#interrupted}
+
+Vos appareils partagent par un dossier qu’une application de synchronisation porte, et qui peut amener les fichiers en retard, en morceaux, ou deux fois ([Le partage entre vos appareils](sharing.md)). Le partage est testé contre cela :
+
+- **Une série amenée avant la fin de la précédente** (`a_round_brought_before_the_end_of_the_one_before_loses_nothing`), et une série complète lue en partie, qui ne fait jamais tenir pour connu ce qui la précède.
+- **Un échange arrêté à mi-chemin** : ce qu’il a écrit dans vos fichiers est d’abord noté dans un journal, si bien que l’échange suivant ne le prend jamais pour une modification à vous et ne le renvoie jamais avec une horloge plus tardive ; un changement de réglage arrêté à mi-chemin ne double rien (`a_switch_stopped_half_way_doubles_nothing`).
+- **Une récupération depuis le serveur interrompue** : reprise, jamais prise pour une récupération entière (`an_interrupted_pull_resumes`, `a_first_look_cut_short_is_never_taken_for_a_whole_one`, `a_listing_cut_short_is_no_listing`).
+- **Les restes d’un plantage** : une mémoire écrite à l’avance, des brouillons à moitié enregistrés, sont balayés une fois vieux d’une heure, jamais tout de suite.
+
+## Où s’arrêtent les vérifications {#limits}
+
+- Les vrais services changent sans prévenir : un serveur qui répond autrement que sa doublure ne se découvre qu’à l’usage, et c’est dit sur la [page d’état](status.md).
+- Les iPhone et les iPad ne sont pas pris en charge, donc pas testés.
+- macOS est construit et testé par GitHub à chaque modification, mais personne n’y a encore fait tourner Sioul.
+- Les tests sont écrits par les personnes et les agents qui écrivent le code : une relecture indépendante de chaque modification importante cherche ce qui leur a échappé, et ses constats sont corrigés ou listés.

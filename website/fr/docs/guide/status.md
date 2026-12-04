@@ -12,7 +12,7 @@ Ce guide décrit Sioul tel qu’il se développe (le code de `main`). La version
 - **Doublures seulement** : essayé seulement contre des programmes qui imitent le service, dans les tests de Sioul.
 - **Inconnu** : aucun essai n’est consigné, dans un sens ni dans l’autre.
 
-Ce que chaque partie demande à un serveur ou à un autre programme, fonction par fonction : [Fonctionne avec](compatibility.md). Ce qui est prévu, et dans quel ordre : [la feuille de route](https://sioul.aurelienpierre.com/dev/roadmap.html) (en anglais). Vérifié dans le code et les relevés le 3 décembre 2026.
+Ce que chaque partie demande à un serveur ou à un autre programme, fonction par fonction : [Fonctionne avec](compatibility.md). Ce qui est prévu, et dans quel ordre : [la feuille de route](https://sioul.aurelienpierre.com/dev/roadmap.html) (en anglais). Vérifié dans le code et les relevés le 3 décembre 2026, au commit [`fd6595b9`](https://github.com/aurelienpierre/sioul/commit/fd6595b90bdb) de `main` : ce qui a changé après peut ne pas y être encore. Comment le code est testé : [Comment Sioul est testé](testing.md).
 
 ## Les systèmes {#systems}
 

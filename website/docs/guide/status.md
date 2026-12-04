@@ -12,7 +12,7 @@ This guide describes Sioul as it is being developed (the code on `main`). The ve
 - **Stand-ins only**: tried only against programs that imitate the service, in Sioul's tests.
 - **Unknown**: no trial is on record, either way.
 
-What each part needs from a server or another program, feature by feature: [Works with](compatibility.md). What is planned, and in what order: [the roadmap](../dev/roadmap.md). Checked against the code and the records on 3 December 2026.
+What each part needs from a server or another program, feature by feature: [Works with](compatibility.md). What is planned, and in what order: [the roadmap](../dev/roadmap.md). Checked against the code and the records on 3 December 2026, at commit [`fd6595b9`](https://github.com/aurelienpierre/sioul/commit/fd6595b90bdb) of `main`: what changed after it may not be here yet. How the code is tested: [How Sioul is tested](testing.md).
 
 ## Systems {#systems}
 
