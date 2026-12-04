@@ -14,9 +14,7 @@ import android.telephony.SmsManager;
 import android.telephony.SmsMessage;
 import android.util.Log;
 import java.io.File;
-import java.io.FileOutputStream;
 import java.io.IOException;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import org.json.JSONException;
 import org.json.JSONObject;
@@ -185,16 +183,17 @@ final class TextSend
             .put("uri", uri == null ? "" : uri).put("status", status).put("at", at);
     }
 
-    /** A line added to Java's results file, flushed to the disk. */
-    static synchronized void append(File folder, String line)
+    /** Java's results among its own sealed files (Kept), in their own folder: "texts/results.jsonl" for Rust (kept.rs). */
+    static File results(Context context)
     {
-        folder.mkdirs();
-        try (FileOutputStream out = new FileOutputStream(new File(folder, RESULTS), true)) {
-            out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
-            out.getFD().sync();
-        } catch (IOException e) {
-            Log.w(Texts.TAG, "Texts: a result not written: " + e);
-        }
+        return new File(new File(Kept.folder(context), "texts"), RESULTS);
+    }
+
+    /** A line added to Java's results, sealed alone, flushed to the disk (Kept). */
+    static void append(File file, String line)
+    {
+        if (!Kept.append(file, line))
+            Log.w(Texts.TAG, "Texts: a result not written.");
     }
 
     /** Android's word on a part, sent or delivered, or on a multimedia message (in the background service's process): written, then a step soon. */
@@ -209,7 +208,7 @@ final class TextSend
                 try {
                     String line = mmsLine(intent.getStringExtra("key"), getResultCode(), intent.getStringExtra("uri"), intent.getIntExtra(SmsManager.EXTRA_MMS_HTTP_STATUS, 0),
                                           intent.getByteArrayExtra(SmsManager.EXTRA_MMS_DATA), System.currentTimeMillis()).toString();
-                    append(new File(context.getFilesDir(), Texts.FOLDER), line);
+                    append(results(context), line);
                 } catch (JSONException e) {
                     Log.w(Texts.TAG, "Texts: a result not read: " + e);
                 }
@@ -231,7 +230,7 @@ final class TextSend
             try {
                 String line = line(intent.getStringExtra("key"), sent ? "sent" : "delivered", intent.getIntExtra("part", 0), intent.getIntExtra("parts", 1),
                                    getResultCode(), intent.getStringExtra("uri"), status, System.currentTimeMillis()).toString();
-                append(new File(context.getFilesDir(), Texts.FOLDER), line);
+                append(results(context), line);
             } catch (JSONException e) {
                 Log.w(Texts.TAG, "Texts: a result not read: " + e);
             }

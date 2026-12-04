@@ -94,39 +94,43 @@ public final class LogCheck
         Calls.held(null, out);
         Calls.held(null, Calls.Decision.ring("error"));
         // Appended; past its size, its lines older than a month dropped first.
+        // Java's own files are sealed (Kept): a software key stands in for the KeyStore's here.
+        Kept.use(new KeptCheck.Soft());
         File folder = Files.createTempDirectory("sioul-calls-log").toFile();
-        StringBuilder old = new StringBuilder();
         long longAgo = at - 40L * 24 * 3600 * 1000;
-        while (old.length() < 140 * 1024)
-            old.append(new JSONObject(d.toString()).put("at", longAgo).toString()).append('\n');
-        Files.write(new File(folder, Calls.HELD).toPath(), old.toString().getBytes(StandardCharsets.UTF_8));
+        String oldLine = new JSONObject(d.toString()).put("at", longAgo).toString();
+        List<String> old = new java.util.ArrayList<>();
+        for (int size = 0; size < 140 * 1024; size += oldLine.length() + 1)
+            old.add(oldLine);
+        Kept.keepLines(new File(folder, Calls.HELD), 0, old);
         Calls.append(folder, d.toString(), at);
-        List<String> kept = Files.readAllLines(new File(folder, Calls.HELD).toPath());
+        List<String> kept = Kept.lines(new File(folder, Calls.HELD));
         expect("trimmed to a month, then appended: " + kept.size(), kept.size() == 1 && kept.get(0).equals(d.toString()));
         // The numbers you called (review of part 2, F5): kept only the days the table counts, 14 at most, pruned
         // at every read and write; nothing recorded and the file gone while the screening counts none.
         long day = 24L * 3600 * 1000;
         File calledFile = new File(folder, Calls.CALLED);
-        Files.write(calledFile.toPath(), ("{\"+33199005556\":" + (at - 20 * day) + ",\"+33199005557\":" + (at - 2 * day) + "}").getBytes(StandardCharsets.UTF_8));
+        Kept.writeText(calledFile, "{\"+33199005556\":" + (at - 20 * day) + ",\"+33199005557\":" + (at - 2 * day) + "}");
         Calls.rememberCalled(folder, "+33199005555", at, 14 * day);
-        JSONObject called = new JSONObject(new String(Files.readAllBytes(calledFile.toPath()), StandardCharsets.UTF_8));
+        JSONObject called = new JSONObject(Kept.text(calledFile));
         expect("written: the fortnight's only: " + called, called.length() == 2 && called.has("+33199005555") && called.has("+33199005557"));
         expect("read within the days", Calls.calledAt(folder, "+33199005557", at, 14 * day) == at - 2 * day);
         expect("read past them: forgotten", Calls.calledAt(folder, "+33199005557", at + 13 * day, 14 * day) == 0);
-        JSONObject read = new JSONObject(new String(Files.readAllBytes(calledFile.toPath()), StandardCharsets.UTF_8));
+        JSONObject read = new JSONObject(Kept.text(calledFile));
         expect("pruned at the read: " + read, read.length() == 1 && read.has("+33199005555"));
         Calls.rememberCalled(folder, "+33199005558", at, 31 * day);
-        Files.write(calledFile.toPath(), ("{\"+33199005559\":" + (at - 20 * day) + "}").getBytes(StandardCharsets.UTF_8));
+        Kept.writeText(calledFile, "{\"+33199005559\":" + (at - 20 * day) + "}");
         expect("never more than 14 days, whatever the table says", Calls.calledAt(folder, "+33199005559", at, 31 * day) == 0);
         Calls.rememberCalled(folder, "+33199005555", at, 0);
         expect("the setting off: nothing recorded, the file gone", !calledFile.exists());
-        Files.write(calledFile.toPath(), ("{\"+33199005557\":" + (at - 2 * day) + "}").getBytes(StandardCharsets.UTF_8));
+        Kept.writeText(calledFile, "{\"+33199005557\":" + (at - 2 * day) + "}");
         expect("the setting off: nothing read", Calls.calledAt(folder, "+33199005557", at, 0) == 0);
         expect("the setting off: the file gone at the read", !calledFile.exists());
         File[] left = folder.listFiles();
         for (File file : left == null ? new File[0] : left)
             file.delete();
         folder.delete();
+        Kept.use(null);
         // The phone's call history as Rust reads its rows (calls.rs, `HistoryRow`): when the
         // call began, how long, its type, the number as the network gave it, its presentation.
         JSONObject row = Calls.historyRow(at, 42, 2, "04 65 71 63 25", 1);

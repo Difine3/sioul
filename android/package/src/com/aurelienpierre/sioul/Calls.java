@@ -28,11 +28,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.FileInputStream;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -90,8 +85,8 @@ import java.util.Set;
 final class Calls
 {
     static final String TAG = DoseAlarms.TAG;
-    /** Rust's state folder (android/main.cpp: XDG_STATE_HOME is files/state), and the calls' own in it. */
-    private static final String FOLDER = "state/sioul/calls";
+    /** The calls' own folder among Java's sealed files (Kept), Rust's names for them beginning so (kept.rs). */
+    static final String FOLDER = "calls";
     static final String TABLE = "table.json";
     static final String HELD = "held.jsonl";
     static final String THROUGH = "through-here.json";
@@ -462,9 +457,14 @@ final class Calls
     private static long cachedStamp = -1;
     private static long cachedSize = -1;
 
+    /**
+     * Java's own folder of the call screening: in device-protected storage,
+     * each file sealed by Kept but the table, which stays in clear there (B49:
+     * read during a ringing call, before the first unlock too).
+     */
     static File folder(Context context)
     {
-        return new File(context.getFilesDir(), FOLDER);
+        return new File(Kept.folder(context), FOLDER);
     }
 
     /** The table, read again only when its file changed; none when there is none or it does not read. */
@@ -480,11 +480,14 @@ final class Calls
         if (cached != null && stamp == cachedStamp && size == cachedSize)
             return cached;
         try {
-            cached = Table.of(new JSONObject(read(file)));
+            String text = Kept.text(file);
+            if (text == null)
+                throw new JSONException("none");
+            cached = Table.of(new JSONObject(text));
             cachedStamp = stamp;
             cachedSize = size;
             return cached;
-        } catch (IOException | JSONException | RuntimeException e) {
+        } catch (JSONException | RuntimeException e) {
             Log.w(TAG, "Calls: the table does not read; calls ring. " + e);
             cached = null;
             return null;
@@ -1028,7 +1031,7 @@ final class Calls
         File file = new File(folder, CALLED);
         long keep = Math.min(keepMs, CALLED_MAX_MS);
         if (keep <= 0) {
-            file.delete();
+            Kept.delete(file);
             return;
         }
         JSONObject kept = keptCalls(readJson(file), now, keep);
@@ -1052,12 +1055,12 @@ final class Calls
         long keep = Math.min(keepMs, CALLED_MAX_MS);
         JSONObject called = keep > 0 ? readJson(file) : null;
         if (called == null) {
-            file.delete();
+            Kept.delete(file);
             return 0;
         }
         JSONObject kept = keptCalls(called, now, keep);
         if (kept.length() == 0)
-            file.delete();
+            Kept.delete(file);
         else if (kept.length() != called.length())
             writeWhole(file, kept.toString());
         return kept.optLong(key, 0);
@@ -1153,39 +1156,33 @@ final class Calls
         return line.toString();
     }
 
-    /** A line added at the end of the list's file in `folder`; past its size, its lines older than a month dropped first. */
+    /**
+     * A line added at the end of the list's file in `folder`, sealed alone
+     * (Kept); past its size, its lines older than a month dropped first.
+     */
     static synchronized void append(File folder, String line, long now)
     {
         File file = new File(folder, HELD);
-        folder.mkdirs();
         if (file.length() > TRIM_BYTES)
             trim(file, now);
-        try (OutputStream out = new FileOutputStream(file, true)) {
-            out.write((line + "\n").getBytes(StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            Log.w(TAG, "Calls: a call screened not written to its list: " + e);
-        }
+        if (!Kept.append(file, line))
+            Log.w(TAG, "Calls: a call screened not written to its list.");
     }
 
     /** The list's file without its lines older than a month. */
     private static void trim(File file, long now)
     {
-        try {
-            StringBuilder kept = new StringBuilder();
-            for (String line : read(file).split("\n")) {
-                if (line.trim().isEmpty())
-                    continue;
-                try {
-                    if (now - new JSONObject(line).optLong("at", 0) < KEPT_MS)
-                        kept.append(line).append('\n');
-                } catch (JSONException e) {
-                    // A broken line: dropped.
-                }
+        int seen = Kept.count(file);
+        List<String> kept = new ArrayList<>();
+        for (String line : Kept.lines(file)) {
+            try {
+                if (now - new JSONObject(line).optLong("at", 0) < KEPT_MS)
+                    kept.add(line);
+            } catch (JSONException e) {
+                // A broken line: dropped.
             }
-            writeWhole(file, kept.toString());
-        } catch (IOException e) {
-            Log.w(TAG, "Calls: the list's old lines not dropped: " + e);
         }
+        Kept.keepLines(file, seen, kept);
     }
 
     // ---------------------------------------------------------------- Rust's questions
@@ -1400,46 +1397,28 @@ final class Calls
 
     // ---------------------------------------------------------------- files
 
-    static String read(File file) throws IOException
+    /** A file of Java's own folder, its text opened (Kept); null when there is none or it does not open. */
+    static String read(File file)
     {
-        try (InputStream in = new FileInputStream(file)) {
-            byte[] bytes = new byte[(int) Math.min(file.length(), 4 * 1024 * 1024)];
-            int read = 0;
-            while (read < bytes.length) {
-                int n = in.read(bytes, read, bytes.length - read);
-                if (n < 0)
-                    break;
-                read += n;
-            }
-            return new String(bytes, 0, read, StandardCharsets.UTF_8);
-        }
+        return Kept.text(file);
     }
 
     private static JSONObject readJson(File file)
     {
-        if (!file.isFile())
+        String text = Kept.text(file);
+        if (text == null)
             return null;
         try {
-            return new JSONObject(read(file));
-        } catch (IOException | JSONException e) {
+            return new JSONObject(text);
+        } catch (JSONException e) {
             return null;
         }
     }
 
-    /** Written beside, then renamed: never half a file. */
+    /** Sealed (the table in clear), written beside, then renamed: never half a file. */
     private static void writeWhole(File file, String text)
     {
-        File parent = file.getParentFile();
-        if (parent != null)
-            parent.mkdirs();
-        File fresh = new File(parent, "." + file.getName() + ".new");
-        try (OutputStream out = new FileOutputStream(fresh)) {
-            out.write(text.getBytes(StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            Log.w(TAG, "Calls: " + file.getName() + " not written: " + e);
-            return;
-        }
-        if (!fresh.renameTo(file))
-            Log.w(TAG, "Calls: " + file.getName() + " not put in place.");
+        if (!Kept.writeText(file, text))
+            Log.w(TAG, "Calls: " + file.getName() + " not written.");
     }
 }

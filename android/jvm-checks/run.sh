@@ -206,6 +206,12 @@
 #   read back through the door alone, nothing in clear under the files
 #   folder, a refusal read as none; read from the sources, no Java file of
 #   Sioul's reached by its path, main.cpp's natives calling Rust's door.
+# - KeptCheck: Java's own sealed files (Kept), with a stand-in for the
+#   KeyStore's key: whole files and files of lines sealed, nothing in clear
+#   but the call screening's table (B49), content bound to its name, Rust's
+#   verbs and the names refused, the version before's files taken in once;
+#   the calls' list and numbers called sealed; read from the sources, Calls,
+#   HomeCard and TextSend reach no file by its path.
 # - MmsCheck, compiled and run apart: the multimedia messages Rust writes
 #   (mms-samples.jsonl, which sioul-core's `mms` tests keep equal to what its
 #   encoder writes now) read by Android's own parser, as Android's MMS service
@@ -231,7 +237,7 @@ set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 src="$root/android/package/src"
-checks=(DecideCheck TableCheck KeyCheck LogCheck ModeCheck HeardCheck CardCheck AgendaCheck MessagesCheck TextsCheck AttachmentsCheck ChannelsCheck StepsCheck DayNotesCheck RepliesCheck SecurityKeyCheck CcidCheck DoseAlarmsCheck EventNotesCheck RecentsCheck ShareCheck ChosenCheck MailOpenCheck EventOpenCheck QuietCheck HeldCheck SilenceCheck NoticesCheck SignInCheck SiteScreenCheck UsbFilesCheck AlarmCardCheck DoorCheck)
+checks=(DecideCheck TableCheck KeyCheck LogCheck ModeCheck HeardCheck CardCheck AgendaCheck MessagesCheck TextsCheck AttachmentsCheck ChannelsCheck StepsCheck DayNotesCheck RepliesCheck SecurityKeyCheck CcidCheck DoseAlarmsCheck EventNotesCheck RecentsCheck ShareCheck ChosenCheck MailOpenCheck EventOpenCheck QuietCheck HeldCheck SilenceCheck NoticesCheck SignInCheck SiteScreenCheck UsbFilesCheck AlarmCardCheck DoorCheck KeptCheck)
 json_url=https://repo1.maven.org/maven2/org/json/json/20240303/json-20240303.jar
 json_sha256=3cf6cd6892e32e2b4c1c39e0f52f5248a2f5b37646fdfbb79a66b46b618414ed
 

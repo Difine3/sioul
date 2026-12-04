@@ -208,6 +208,9 @@ public final class StepService extends Service
                 return DndContacts.open(context, asked.optString("uri", "")) ? "true" : "false";
             case "add-contact":
                 return DndContacts.add(context, asked) ? "true" : "false";
+            case "kept":
+                // Java's own sealed files (Kept.java; crates/sioul-app/src/kept.rs).
+                return Kept.call(Kept.folder(context), asked);
             case "contacts-allowed":
                 return DndContacts.allowed(context) ? "true" : "false";
             case "stars-look":

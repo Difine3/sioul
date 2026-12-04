@@ -1376,7 +1376,15 @@ fn write(text: &str) -> bool {
         let _ = crate::files::create_dir_all(parent);
     }
     let beside = path.with_extension("json.new");
-    crate::files::write(&beside, text).and_then(|()| crate::files::rename(&beside, &path)).is_ok()
+    let written = crate::files::write(&beside, text).and_then(|()| crate::files::rename(&beside, &path)).is_ok();
+    // The launcher's widget reads its own copy, sealed by Java with the KeyStore's key
+    // (Kept.java): it may draw where Rust is not loaded, and never reads Sioul's folders.
+    #[cfg(target_os = "android")]
+    if let Err(e) = crate::kept::write(FILE, text) {
+        eprintln!("sioul: home card: {e}");
+        return false;
+    }
+    written
 }
 
 /// Android asked to draw the card again: an explicit broadcast to Sioul's
@@ -1781,9 +1789,9 @@ fn patch_mail(card: &mut serde_json::Value, m: &Moment, input: &PorchInput) -> b
 /// reminder is about (its task, budget, paper or contract). One older than
 /// five minutes is let go.
 pub(crate) fn opened() -> Option<(&'static str, String, String)> {
-    let path = sioul_core::config::state_dir().join(OPENED);
-    let text = crate::files::read_to_string(&path).ok()?;
-    let _ = crate::files::remove_file(&path);
+    // Kept by Java among its own sealed files on a phone (Kept.java); the state folder's elsewhere.
+    let text = crate::kept::read(OPENED)?;
+    let _ = crate::kept::remove(OPENED);
     tap(&text, Timestamp::now().as_millisecond())
 }
 

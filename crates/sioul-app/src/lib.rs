@@ -186,6 +186,7 @@ mod invoices;
 mod hours;
 // A device joining the others through your Nextcloud's sign-in (docs/database.md).
 mod join;
+mod kept;
 mod languages;
 mod mail;
 mod mailsearch;

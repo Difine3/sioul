@@ -1088,27 +1088,56 @@ pub fn prune_called(path: &Path, now_ms: i64, days: i64) -> std::io::Result<()> 
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
         other => other,
     };
+    let text = if days.clamp(0, screening::CALLED_DAYS) == 0 {
+        None
+    } else {
+        match crate::files::read_to_string(path) {
+            Ok(text) => Some(text),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
+            Err(e) => return Err(e),
+        }
+    };
+    match called_pruned(text.as_deref(), now_ms, days) {
+        Pruned::Same => Ok(()),
+        Pruned::Gone => gone(),
+        Pruned::Write(kept) => {
+            let fresh = path.with_extension(format!("json.{}", std::process::id()));
+            crate::files::write(&fresh, kept)?;
+            crate::files::rename(&fresh, path)
+        }
+    }
+}
+
+/// What becomes of Java's numbers called lately (`prune_called`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Pruned {
+    /// Nothing to change (none there, or all still counted).
+    Same,
+    /// The file goes: nothing counts, or it does not read.
+    Gone,
+    /// Written again with what still counts.
+    Write(String),
+}
+
+/// `prune_called`'s decision on the file's text (none: no file, or the
+/// screening counting no days, which removes it), wherever the file lies
+/// (a computer's state folder, Java's own sealed files on a phone).
+pub fn called_pruned(text: Option<&str>, now_ms: i64, days: i64) -> Pruned {
     let days = days.clamp(0, screening::CALLED_DAYS);
     if days == 0 {
-        return gone();
+        return Pruned::Gone;
     }
-    let text = match crate::files::read_to_string(path) {
-        Ok(text) => text,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e),
-    };
-    let Ok(serde_json::Value::Object(called)) = serde_json::from_str::<serde_json::Value>(&text) else { return gone() };
+    let Some(text) = text else { return Pruned::Same };
+    let Ok(serde_json::Value::Object(called)) = serde_json::from_str::<serde_json::Value>(text) else { return Pruned::Gone };
     let all = called.len();
     let kept: serde_json::Map<String, serde_json::Value> = called.into_iter().filter(|(_, at)| at.as_i64().is_some_and(|at| at <= now_ms && now_ms - at < days * DAY_MS)).collect();
     if kept.is_empty() {
-        return gone();
+        return Pruned::Gone;
     }
     if kept.len() == all {
-        return Ok(());
+        return Pruned::Same;
     }
-    let fresh = path.with_extension(format!("json.{}", std::process::id()));
-    crate::files::write(&fresh, serde_json::Value::Object(kept).to_string())?;
-    crate::files::rename(&fresh, path)
+    Pruned::Write(serde_json::Value::Object(kept).to_string())
 }
 
 /// The later of this phone's own press and your devices' latest (by when each was pressed).
@@ -1397,7 +1426,12 @@ impl Held {
 
 /// The calls of one file, oldest first; a line that does not read (half written) is passed over.
 pub fn read_held(path: &Path) -> Vec<Held> {
-    let mut held: Vec<Held> = read_lines::<Held>(path).into_iter().filter(|h| h.at > 0).collect();
+    held_of(&crate::files::read_to_string(path).unwrap_or_default().lines().map(str::to_string).collect::<Vec<_>>())
+}
+
+/// The calls screened of Java's lines (`read_held`), wherever they were read.
+pub fn held_of(lines: &[String]) -> Vec<Held> {
+    let mut held: Vec<Held> = lines.iter().filter(|l| !l.trim().is_empty()).filter_map(|l| serde_json::from_str::<Held>(l).ok()).filter(|h| h.at > 0).collect();
     held.sort_by_key(|h| h.at);
     held
 }

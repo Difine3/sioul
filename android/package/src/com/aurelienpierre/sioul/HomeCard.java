@@ -21,10 +21,6 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 import java.io.File;
-import java.io.FileOutputStream;
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.util.Locale;
 
 /**
@@ -53,10 +49,10 @@ public class HomeCard extends AppWidgetProvider
     static final String DRAW = "com.aurelienpierre.sioul.action.HOME_CARD";
     /** What a card shows: everything, its messages alone, its events alone. */
     static final String ALL = "all", MAIL = "mail", AGENDA = "agenda";
-    /** Rust's state folder (android/main.cpp: XDG_STATE_HOME is files/state). */
-    private static final String FOLDER = "state/sioul";
-    private static final String FILE = "home-card.json";
-    private static final String OPENED = "home-card-opened";
+    /** The card as Rust wrote it last, among Java's sealed files (Kept; homecard.rs hands it at each change). */
+    static final String FILE = "home-card.json";
+    /** A tap on the card, kept sealed for the window (homecard.rs's `opened` takes it through Kept). */
+    static final String OPENED = "home-card-opened";
     /** A tap's address: {@code "sioul-card:porch"}, {@code "sioul-card:mail/<its file>"}… */
     static final String SCHEME = "sioul-card";
     /** The three kinds of cards, by their providers. */
@@ -157,10 +153,10 @@ public class HomeCard extends AppWidgetProvider
     /** The card Rust wrote last; none before Sioul's first start, or one that does not read. */
     static JSONObject read(Context context)
     {
-        File file = new File(new File(context.getFilesDir(), FOLDER), FILE);
+        String text = Kept.text(new File(Kept.folder(context), FILE));
         try {
-            return new JSONObject(new String(Files.readAllBytes(file.toPath()), StandardCharsets.UTF_8));
-        } catch (IOException | JSONException e) {
+            return text == null ? null : new JSONObject(text);
+        } catch (JSONException e) {
             return null;
         }
     }
@@ -284,14 +280,8 @@ public class HomeCard extends AppWidgetProvider
         } catch (JSONException e) {
             return;
         }
-        File folder = new File(context.getFilesDir(), FOLDER);
-        if (!folder.isDirectory() && !folder.mkdirs())
-            return;
-        try (FileOutputStream out = new FileOutputStream(new File(folder, OPENED))) {
-            out.write(tap.toString().getBytes(StandardCharsets.UTF_8));
-        } catch (IOException e) {
-            Log.w(DoseAlarms.TAG, "Home card: the tap could not be kept: " + e);
-        }
+        if (!Kept.writeText(new File(Kept.folder(context), OPENED), tap.toString()))
+            Log.w(DoseAlarms.TAG, "Home card: the tap could not be kept.");
     }
 
     // ---------------------------------------------------------------- drawn again

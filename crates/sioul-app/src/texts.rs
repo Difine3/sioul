@@ -894,6 +894,7 @@ fn failed_status(answer: &Value) -> Option<u8> {
 
 /// Java's results set aside at the last trim (`trim_results`), read beside
 /// its file until the next.
+#[cfg_attr(target_os = "android", allow(dead_code))]
 const RESULTS_ASIDE: &str = "results-aside.jsonl";
 
 /// Java's results (`TextSend.Result`'s lines): its file, and the one set
@@ -901,6 +902,13 @@ const RESULTS_ASIDE: &str = "results-aside.jsonl";
 /// (`rules::KEPT_DAYS`), so that a result whose outcome was trimmed is
 /// never said, written and shared again (the review of 18 October 2026, I-f).
 fn results_of(private: &Path, now: i64) -> Vec<PartResult> {
+    // On a phone, Java's own journal, sealed line by line (TextSend.results, Kept.java).
+    #[cfg(target_os = "android")]
+    {
+        let _ = private;
+        crate::kept::lines(crate::kept::RESULTS).0.iter().filter_map(|l| serde_json::from_str::<PartResult>(l).ok()).filter(|r| now - r.at <= rules::KEPT_DAYS * DAY_MS).collect()
+    }
+    #[cfg(not(target_os = "android"))]
     [rules::RESULTS, RESULTS_ASIDE]
         .iter()
         .flat_map(|name| crate::files::read_to_string(private.join(name)).unwrap_or_default().lines().filter_map(|l| serde_json::from_str::<PartResult>(l).ok()).collect::<Vec<_>>())
@@ -916,6 +924,22 @@ fn results_of(private: &Path, now: i64) -> Vec<PartResult> {
 /// file set aside is read too until the next trim, which first brings back
 /// the line Java may have appended to it as it was renamed.
 fn trim_results(private: &Path, now: i64) -> std::io::Result<()> {
+    // On a phone, Java's own journal: the lines of the month kept, and those Java
+    // appended since they were read, in one change under Java's lock (Kept.keepLines).
+    #[cfg(target_os = "android")]
+    {
+        let _ = private;
+        let (lines, seen) = crate::kept::lines(crate::kept::RESULTS);
+        let kept: Vec<String> = lines.into_iter().filter(|l| serde_json::from_str::<PartResult>(l).is_ok_and(|r| now - r.at <= rules::KEPT_DAYS * DAY_MS)).collect();
+        return crate::kept::keep(crate::kept::RESULTS, seen, &kept).map_err(std::io::Error::other);
+    }
+    #[cfg(not(target_os = "android"))]
+    trim_results_in(private, now)
+}
+
+/// `trim_results` on a computer's state folder (and in the tests).
+#[cfg(not(target_os = "android"))]
+fn trim_results_in(private: &Path, now: i64) -> std::io::Result<()> {
     let current = private.join(rules::RESULTS);
     let aside = private.join(RESULTS_ASIDE);
     let kept = |text: &str| -> Vec<String> { text.lines().filter(|l| serde_json::from_str::<PartResult>(l).is_ok_and(|r| now - r.at <= rules::KEPT_DAYS * DAY_MS)).map(str::to_string).collect() };

@@ -76,8 +76,33 @@ fn phone() -> bool {
     crate::devicekind::telephony() || std::env::var_os("SIOUL_CALLS").is_some()
 }
 
+#[cfg(test)]
 fn path(name: &str) -> PathBuf {
     rules::folder().join(name)
+}
+
+/// One of the call screening's files Java keeps (Calls.java: the table, the
+/// calls screened, a press of Expecting a call, the numbers called): on a
+/// phone among Java's own sealed files, the table in clear there (B49;
+/// `kept`); on a computer at `path(name)`, as before.
+fn java_file(name: &str) -> String {
+    crate::kept::calls(name)
+}
+
+/// Java's numbers called lately pruned to the days that count (`rules::called_pruned`).
+fn prune_called(now_ms: i64, days: i64) -> Result<(), String> {
+    let name = java_file(rules::CALLED);
+    let text = if days > 0 { crate::kept::read(&name) } else { None };
+    match rules::called_pruned(text.as_deref(), now_ms, days) {
+        rules::Pruned::Same => Ok(()),
+        rules::Pruned::Gone => crate::kept::remove(&name),
+        rules::Pruned::Write(kept) => crate::kept::write(&name, &kept),
+    }
+}
+
+/// This phone's own press of Expecting a call, as Java kept it.
+fn through_here() -> Option<Through> {
+    serde_json::from_str(&crate::kept::read(&java_file(rules::THROUGH_HERE))?).ok()
 }
 
 // ---------------------------------------------------------------- what Android allows
@@ -141,9 +166,11 @@ fn inputs(config: &Config, now: &Zoned) -> Inputs {
         sioul_core::attention::Slots::default_path(),
         // A focus session: do-not-disturb while it counts, when set so (a layer of the frames).
         sioul_core::timelog::folder().join("running.toml"),
-        path(rules::THROUGH_HERE),
     ];
-    (now.date(), files.iter().map(|f| changed(f)).collect())
+    let mut times: Vec<Option<SystemTime>> = files.iter().map(|f| changed(f)).collect();
+    // This phone's own press of Expecting a call, among Java's files.
+    times.push(crate::kept::stamp(&java_file(rules::THROUGH_HERE)).map(|(_, at)| at));
+    (now.date(), times)
 }
 
 /// What was made last in this process: its inputs, when (seconds), what it said.
@@ -162,7 +189,7 @@ pub(crate) fn refresh(now: bool) {
     let Some(_busy) = busy else { return };
     if cfg!(target_os = "android") && !screens_here() {
         // Not screening: no table to keep, no number called to keep; your other devices told so, once.
-        let _ = rules::prune_called(&path(rules::CALLED), 0, 0);
+        let _ = prune_called(0, 0);
         let here = here_id();
         if Switch::load(&Switch::default_path()).device.get(&here).is_some_and(|d| rules::part_of(d).screens) {
             carry();
@@ -172,7 +199,7 @@ pub(crate) fn refresh(now: bool) {
     let config = load_config();
     let at = sioul_core::zone::now();
     let stamp = at.timestamp().as_second();
-    let there = path(rules::TABLE).present_file();
+    let there = crate::kept::exists(&java_file(rules::TABLE));
     let before = inputs(&config, &at);
     let fresh = MADE.lock().ok().and_then(|made| made.as_ref().map(|(inputs, when, _)| *inputs == before && (0..REMAKE_EVERY).contains(&(stamp - when)))).unwrap_or(false);
     if !now && there && fresh {
@@ -187,12 +214,12 @@ pub(crate) fn refresh(now: bool) {
     let switch = switches::read_switch(&here_id());
     let table = make(&config, &switch, &at);
     // The numbers called lately, kept only the days they count (none, the setting off).
-    if let Err(e) = rules::prune_called(&path(rules::CALLED), at.timestamp().as_millisecond(), table.screening.as_ref().map_or(0, |s| s.called_days)) {
+    if let Err(e) = prune_called(at.timestamp().as_millisecond(), table.screening.as_ref().map_or(0, |s| s.called_days)) {
         eprintln!("sioul: calls: {}: {e}", rules::CALLED);
     }
     let content = rules::content(&table);
     let same = there && MADE.lock().ok().and_then(|made| made.as_ref().map(|(_, _, said)| *said == content)).unwrap_or(false);
-    if !same && let Err(e) = rules::write(&path(rules::TABLE), &table) {
+    if !same && let Err(e) = serde_json::to_string(&table).map_err(|e| e.to_string()).and_then(|text| crate::kept::write(&java_file(rules::TABLE), &text)) {
         eprintln!("sioul: calls: {e}");
         return;
     }
@@ -221,7 +248,7 @@ fn carry() {
     if !cfg!(target_os = "android") || here.is_empty() {
         return;
     }
-    let local: Option<Through> = rules::read_json(&rules::folder().join(rules::THROUGH_HERE));
+    let local: Option<Through> = through_here();
     let screens = screens_here();
     let result = switches::change_own(&path, &here, |switch| {
         let mut changed = local.as_ref().is_some_and(|l| rules::merge_local(switch, &here, l));
@@ -420,7 +447,7 @@ fn layers() -> rules::Layers {
 /// on the phone its notification's own press, the later of the two.
 pub(crate) fn through_now(switch: &Switch) -> Option<Through> {
     let shared = rules::through_of(switch);
-    let local: Option<Through> = if cfg!(target_os = "android") { rules::read_json(&path(rules::THROUGH_HERE)) } else { None };
+    let local: Option<Through> = if cfg!(target_os = "android") { through_here() } else { None };
     match (shared, local) {
         (Some(shared), Some(local)) => Some(if local.pressed > shared.pressed { local } else { shared }),
         (shared, local) => shared.or(local),
@@ -528,14 +555,14 @@ pub(crate) fn before_exchange() {
         return;
     }
     carry_history(&root, &here, now);
-    let java = path(rules::HELD);
-    let Some(stamp) = crate::files::metadata(&java).ok().map(|m| (m.len(), m.modified().ok())) else { return };
+    let java = java_file(rules::HELD);
+    let Some(stamp) = crate::kept::stamp(&java).map(|(size, at)| (size, Some(at))) else { return };
     let mut copied = COPIED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if *copied == Some(stamp) {
         return;
     }
     let region = sioul_core::reach::region(&load_config());
-    match rules::carry_into(&rules::own_file(&root, rules::LOG, &here), &rules::read_held(&java), region, now) {
+    match rules::carry_into(&rules::own_file(&root, rules::LOG, &here), &rules::held_of(&crate::kept::lines(&java).0), region, now) {
         Ok(_) => *copied = Some(stamp),
         Err(e) => eprintln!("sioul: calls: {e}"),
     }
@@ -1342,7 +1369,7 @@ pub(crate) fn act(verb: &str, json: &str) -> String {
 pub(crate) fn setup() -> String {
     forget_state();
     let state = state();
-    if state["held"] == true && !path(rules::TABLE).present_file() {
+    if state["held"] == true && !crate::kept::exists(&java_file(rules::TABLE)) {
         std::thread::spawn(|| refresh(true));
     }
     json!({
