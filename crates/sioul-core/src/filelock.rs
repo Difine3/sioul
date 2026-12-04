@@ -202,7 +202,13 @@ impl Pending {
     /// (FAT, some shares, a phone's shared storage), by creating the name new
     /// (which fails when it is taken too) and copying the bytes in. Never a
     /// rename over a name. Any other error (no room, a quota) fails it.
-    pub fn name(mut self, names: &dyn Fn(u32) -> String) -> std::io::Result<PathBuf> {
+    pub fn name(self, names: &dyn Fn(u32) -> String) -> std::io::Result<PathBuf> {
+        // Android never lets an app link (its SELinux policy answers EACCES): a name created new at once.
+        self.name_by(names, &|from, to| if cfg!(target_os = "android") { Err(std::io::Error::from(std::io::ErrorKind::Unsupported)) } else { std::fs::hard_link(from, to) })
+    }
+
+    /// `name`, its links made by `link` (the system's; a test's own).
+    fn name_by(mut self, names: &dyn Fn(u32) -> String, link: &dyn Fn(&Path, &Path) -> std::io::Result<()>) -> std::io::Result<PathBuf> {
         for n in 1..=9999 {
             let name = names(n);
             if !plain_name(&name) {
@@ -225,7 +231,7 @@ impl Pending {
                     Err(e) => return Err(e),
                 }
             };
-            match std::fs::hard_link(&hidden, &target) {
+            match link(&hidden, &target) {
                 Ok(()) => {
                     let _ = std::fs::remove_file(&hidden);
                     self.named = true;
@@ -302,8 +308,13 @@ fn copy_zone(from: &Path, to: &Path) {
 
 /// The errors of a link that mean this file system makes none (FAT, exFAT,
 /// some network shares and phones' storage), rather than no room or a quota.
+/// EACCES too: Android's SELinux policy forbids an app to make hard links in
+/// its own storage and answers "Permission denied" (4 December 2026: every
+/// file chosen in Android's picker to attach to a message failed so, the
+/// copy moved into `handed/files/` never named). A folder that really may
+/// not be written fails the same at the name created new, with its error.
 #[cfg(unix)]
-const NO_LINKS: &[i32] = &[libc::EPERM, libc::EOPNOTSUPP, libc::ENOTSUP, libc::ENOSYS, libc::EMLINK, libc::EXDEV];
+const NO_LINKS: &[i32] = &[libc::EPERM, libc::EACCES, libc::EOPNOTSUPP, libc::ENOTSUP, libc::ENOSYS, libc::EMLINK, libc::EXDEV];
 /// ERROR_INVALID_FUNCTION, ERROR_NOT_SAME_DEVICE, ERROR_NOT_SUPPORTED, ERROR_TOO_MANY_LINKS.
 #[cfg(windows)]
 const NO_LINKS: &[i32] = &[1, 17, 50, 1142];
@@ -1884,6 +1895,38 @@ lighter = [2026-10-01, 2026-10-03]
         }
         assert!(no_links(&std::io::Error::from(std::io::ErrorKind::Unsupported)));
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// Where links are refused as Android refuses them to an app ("Permission
+    /// denied", EACCES), a file moved in is named by a name created new and
+    /// its bytes, never lost nor left half way (4 December 2026: attaching a
+    /// file chosen on a phone failed so).
+    #[cfg(unix)]
+    #[test]
+    fn a_file_is_placed_where_links_are_refused_as_android_refuses_them() {
+        let base = std::env::temp_dir().join(format!("sioul-no-links-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let (held, folder) = (base.join("chosen/hold"), base.join("handed/files/dialog"));
+        std::fs::create_dir_all(&held).unwrap();
+        std::fs::create_dir_all(&folder).unwrap();
+        let source = held.join("photo.jpg");
+        std::fs::write(&source, b"\xff\xd8 a picture").unwrap();
+        let refused = |_: &Path, _: &Path| Err(std::io::Error::from_raw_os_error(libc::EACCES));
+        let placed = Pending::prepare(&source, &folder, true).unwrap().name_by(&|n| sioul_core_numbered("photo.jpg", n), &refused).unwrap();
+        assert_eq!(placed, folder.join("photo.jpg"));
+        assert_eq!(std::fs::read(&placed).unwrap(), b"\xff\xd8 a picture");
+        assert_eq!(names_in(&folder), ["photo.jpg"], "no hidden file left");
+        assert!(!source.exists(), "moved");
+        // A second with the same name: the next free one.
+        std::fs::write(&source, b"another").unwrap();
+        let placed = Pending::prepare(&source, &folder, true).unwrap().name_by(&|n| sioul_core_numbered("photo.jpg", n), &refused).unwrap();
+        assert_eq!(placed, folder.join("photo (2).jpg"));
+        assert!(no_links(&std::io::Error::from_raw_os_error(libc::EACCES)));
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    fn sioul_core_numbered(name: &str, n: u32) -> String {
+        crate::downloads::numbered(name, n, crate::downloads::Numbering::Paren)
     }
 
     /// A hidden file left a day ago by a Sioul stopped while placing is swept
