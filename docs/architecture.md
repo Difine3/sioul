@@ -11,6 +11,13 @@
 
 New to Rust, Qt Quick, CXX-Qt, Fluent or Android? [Start here](start-here.md) maps the code, and the guides beside it explain each tool as Sioul uses it, up to [a feature followed end to end](end-to-end.md).
 
+## Without a server
+The guide says it for everyone: [How Sioul is built](https://sioul.aurelienpierre.com/guide/how-it-is-built.html). Where the code does it:
+- **No central database, no server of Sioul's**: each device keeps its own copy (below); what only Sioul keeps travels sealed through a folder a sync app carries, one file per device, the later change winning entry by entry by a hybrid logical clock (`sioul_sync::share`, [database.md](database.md)); Sioul reads and writes that folder itself only on a Nextcloud-style WebDAV server (`sioul_sync::remote`).
+- **One configuration**: `config.toml` travels setting by setting, but for each device's own keys (`CONFIG_LOCAL` in `sioul_sync::share`: folders, time zone, `dnd.background`, `spam.train_here`, `device_kind`…) and each account's `maildir` and `history_weeks`; passwords stay in each device's keyring. What is said of one device from any device lives under `[device."<id>"]` (`sioul_core::device_said`: its name, what it is for, its cells by time, a phone's number and its calls).
+- **The phone's background step** (`crates/sioul-app/src/steps.rs`, [android.md](android.md#in-the-background)): runs while `dnd.background` is on and sharing is set up (`steps::follow`); mail every fifteen minutes only while some new mail could be told then (`steps::mail_due`, `tellable_in`), each fetch followed by the rules, the spam filter's moves and the mail filters on the server (`steps::fetch_mail`); no round while the person sleeps or pauses with the phone put away, nor while every address rests.
+- **Mail filters on the server, for every client**: run on the inbox's unread arrivals by whichever device fetches first, marked `$SioulFiltered` with CONDSTORE so that two devices never act on one message ([client.md](client.md#filters), `sioul_sync::filters`).
+
 ## Storage: plain files wherever possible
 - **Mail**: Maildir, readable by notmuch and mutt.
 - **Calendars and contacts**: vdir, one `.ics` or `.vcf` per item, as pimsync and khal use.

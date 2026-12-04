@@ -25,6 +25,7 @@ nav = [
     { "Accueil" = "index.md" },
     { "À propos de Sioul" = [
       { "Pourquoi Sioul fonctionne ainsi" = "guide/why.md" },
+      { "Comment Sioul est construit" = "guide/how-it-is-built.md" },
       { "Fondé sur la recherche, et sur des refus" = "guide/research.md" },
       { "Les mots de Sioul" = "guide/glossary.md" },
     ] },

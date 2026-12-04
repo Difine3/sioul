@@ -92,6 +92,7 @@ Ou trouvez la page de ce que vous faites :
 
 - **[Pourquoi Sioul fonctionne ainsi](guide/why.md)** : ce qui passe et quand, vos appareils qui suivent les mêmes règles, un filtre qui apprend ce qui peut attendre, vos courriers de retour dans vos courriels, scellés ; la journée autour de vos besoins ; les liens que Sioul garde ; vos proches ; travailler à son compte ; un acte de soin.
 - **[Fondé sur la recherche, et sur des refus](guide/research.md)** : six résultats et les règles qu’ils donnent, et ce que Sioul refuse.
+- **[Comment Sioul est construit](guide/how-it-is-built.md)** : aucun serveur à faire tourner, le téléphone qui fait le travail qui ne s’arrête jamais, une seule configuration pour tous les appareils, et des courriels triés sur le serveur pour tous les logiciels de messagerie.
 - **[Votre administratif reste utilisable sans Sioul](guide/without-sioul.md)** : des protocoles et des fichiers standard, aucun format privé.
 - **[Vie privée et sécurité](guide/privacy-security.md)** et **[Un plan de sécurité qu’on peut tenir](guide/security-plan.md)**.
 - **[Côté technique](guide/technical.md)** : la sécurité par défaut, la vérification des courriels, le filtre à indésirables, OpenPGP et les clés de sécurité, le chiffrement du partage, les normes.

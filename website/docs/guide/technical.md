@@ -1,5 +1,5 @@
 ---
-description: For technical readers - security by default, each message checked on arrival, the spam filter, attachments and the antivirus, OpenPGP, security keys and Bitwarden, the encryption of the sharing between devices, AI agents, the open standards and the licence.
+description: For technical readers - no server by design, security by default, each message checked on arrival, the spam filter, attachments and the antivirus, OpenPGP, security keys and Bitwarden, the encryption of the sharing between devices, AI agents, the open standards and the licence.
 ---
 
 # For technical readers {#technical}
@@ -7,6 +7,7 @@ description: For technical readers - security by default, each message checked o
 What Sioul does for security and interoperability, said for those who want the details. For developers: [the design notes, the architecture, and how to build and test](../dev/index.md).
 
 
+- **No server, by design**: no central database and no server or scheduled job to run; an Android phone does the work that never stops, every device shares one configuration, and your mail filters sort the inbox on the IMAP server for every mail program ([How Sioul is built](how-it-is-built.md)).
 - **Security by default, with nothing to set up**: no server of ours, no telemetry, no update check; encrypted connections only (TLS through rustls, with no clear-text option); Sioul's folders closed to the computer's other accounts ([Privacy and security](privacy-security.md)). Nothing goes to an outside AI service unless you turn it on: the AI shield of one public address, or an agent you connect yourself ([AI agents](ai-agent.md)).
 - **Every message checked on arrival**: SPF, DKIM, DMARC, ARC and reverse DNS, by Sioul itself. Forged mail is set aside with the reason, and a sender that nothing authenticates counts as a stranger, whatever address it shows. Names borrowed from brands and public services are caught, even when written with look-alike letters ([How a sender is checked](mail.md#how-a-sender-is-checked)).
 - **A spam filter of your own**: a fastText classifier trained from your own mail on each of your devices, phones and tablets included (the headers and the start of each text, never attachments), first when you ask, then again by itself once a week while that device charges and is idle; its compact table stays on the device that made it, and travels, sealed, only to a device of yours that does not learn ([Your own spam filter](mail.md#your-own-spam-filter)).

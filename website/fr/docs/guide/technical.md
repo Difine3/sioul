@@ -1,5 +1,5 @@
 ---
-description: Côté technique - la sécurité par défaut, la vérification de chaque courriel, le filtre à indésirables, les pièces jointes et l’antivirus, OpenPGP, les clés de sécurité et Bitwarden, le chiffrement du partage entre appareils, les agents d’IA, les normes ouvertes et la licence.
+description: Côté technique - aucun serveur par principe, la sécurité par défaut, la vérification de chaque courriel, le filtre à indésirables, les pièces jointes et l’antivirus, OpenPGP, les clés de sécurité et Bitwarden, le chiffrement du partage entre appareils, les agents d’IA, les normes ouvertes et la licence.
 ---
 
 # Côté technique {#technical}
@@ -7,6 +7,7 @@ description: Côté technique - la sécurité par défaut, la vérification de c
 Ce que Sioul fait pour la sécurité et l’interopérabilité, dit pour qui veut les détails. Pour qui développe : [les notes de conception, l’architecture, et comment construire et tester (en anglais)](https://sioul.aurelienpierre.com/dev/index.html).
 
 
+- **Aucun serveur, par principe** : aucune base de données centrale, aucun serveur ni tâche planifiée à faire tourner ; un téléphone Android fait le travail qui ne s’arrête jamais, tous les appareils partagent une seule configuration, et vos filtres des courriels trient la boîte de réception sur le serveur IMAP pour tous les logiciels de messagerie ([Comment Sioul est construit](how-it-is-built.md)).
 - **La sécurité par défaut, sans rien régler** : aucun serveur à nous, aucune télémétrie, aucune vérification de mise à jour ; des connexions chiffrées seulement (TLS par rustls, sans option en clair) ; les dossiers de Sioul fermés aux autres comptes de l’ordinateur ([Vie privée et sécurité](privacy-security.md)). Rien ne part vers un service d’IA extérieur sauf si vous l’activez : le bouclier IA d’une adresse publique, ou un agent que vous connectez vous-même ([Agents IA](ai-agent.md)).
 - **Chaque courriel vérifié à l’arrivée** : SPF, DKIM, DMARC, ARC et DNS inverse, par Sioul lui-même. Les courriels falsifiés sont mis de côté, avec la raison, et un expéditeur que rien n’authentifie compte comme un inconnu, quelle que soit l’adresse qu’il affiche. Les noms empruntés à des marques et à des services publics sont repérés, même écrits avec des lettres qui se ressemblent ([Comment un expéditeur est vérifié](mail.md#how-a-sender-is-checked)).
 - **Un filtre à indésirables à vous** : un classifieur fastText entraîné à partir de vos propres courriels sur chacun de vos appareils, téléphones et tablettes compris (les en-têtes et le début de chaque texte, jamais les pièces jointes), d’abord quand vous le demandez, puis de lui-même une fois par semaine pendant que cet appareil charge et reste inactif ; sa table compacte reste sur l’appareil qui l’a faite, et ne voyage, scellée, que vers un appareil à vous qui n’apprend pas ([Votre filtre à indésirables](mail.md#your-own-spam-filter)).

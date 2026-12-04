@@ -92,6 +92,7 @@ Or find the page for what you do:
 
 - **[Why Sioul works this way](guide/why.md)**: what gets through and when, your devices following the same rules, a filter that learns what can wait, your letters back in your mail, sealed; the day around your needs; the links Sioul keeps; your people; working for yourself; an act of care.
 - **[Built on research, and on refusals](guide/research.md)**: six findings and the rules they give, and what Sioul refuses.
+- **[How Sioul is built](guide/how-it-is-built.md)**: no server to run, the phone doing the work that never stops, one configuration for every device, and mail sorted on the server for every mail program.
 - **[Your admin stays usable without Sioul](guide/without-sioul.md)**: standard protocols and files, no private format.
 - **[Privacy and security](guide/privacy-security.md)** and **[A security plan you can live with](guide/security-plan.md)**.
 - **[For technical readers](guide/technical.md)**: security by default, how mail is checked, the spam filter, OpenPGP and security keys, the sharing's encryption, the standards.
