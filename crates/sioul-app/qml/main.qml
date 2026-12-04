@@ -6225,6 +6225,35 @@ SioulWindow {
                 },
                 () => {},
                 () => grabber.save("rules-filtered"),
+                // The demo's older settings converted (the table as it stands once converted), and a
+                // rule made from a preset the engine runs, a condition added: ★ and ☆ sorted first.
+                () => {
+                    const tab = grabber.rulesTab()
+                    tab.thenFilter = ""
+                    tab.sortKey = "when"
+                    tab.sortUp = true
+                    if (grabber.rulesOnDemo())
+                        sioul.rulesMigrate()
+                },
+                () => {},
+                () => {},
+                () => grabber.save("rules-converted"),
+                () => {
+                    const tab = grabber.rulesTab()
+                    const row = tab.view.rows.find(r => r.kind === "preset" && r.rule.when.type === "message")
+                    const draft = row && grabber.rulesOnDemo() ? JSON.parse(sioul.ruleFromPreset(row.preset) || "null") : null
+                    if (draft && !draft.error) {
+                        const fr = sioul.text("qt-locale").indexOf("fr") === 0
+                        draft.on = true
+                        draft.when.if = (draft.when.if || []).concat([{ field: "sender-domain", test: "is", value: [fr ? "impots.example.org" : "tax-office.example.org"] }])
+                        sioul.saveRule(JSON.stringify(draft), false)
+                    }
+                    tab.sortKey = "mark"
+                    tab.sortUp = true
+                },
+                () => {},
+                () => {},
+                () => grabber.save("rules-marks"),
                 () => window.close()
             ]
             readonly property var wordsSteps: [

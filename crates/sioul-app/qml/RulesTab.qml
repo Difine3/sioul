@@ -96,7 +96,7 @@ ColumnLayout {
             case "then":
                 return text(a.then, b.then)
             case "mark":
-                return text(a.mark, b.mark)
+                return tab.markOrder(a.mark) - tab.markOrder(b.mark)
             default:
                 return a.whenOrder - b.whenOrder
             }
@@ -170,6 +170,12 @@ ColumnLayout {
     // What a row's switch says: on or off here, or where it is kept.
     function switchText(row) {
         return tab.sioul.text(row.kind === "kept" ? "rules-switch-kept" : "rules-switch")
+    }
+
+    // The marks' order when sorted by them: as its preset has it, changed since, a twin, kept elsewhere, none.
+    function markOrder(mark) {
+        const at = ["star", "changed", "twin", "kept"].indexOf(mark)
+        return at < 0 ? 4 : at
     }
 
     // A mark as the table draws it.
