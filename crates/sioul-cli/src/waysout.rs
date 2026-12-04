@@ -229,10 +229,15 @@ fn sms_attributes(text: &Text) -> Vec<(String, String)> {
 
 fn mms_attributes(text: &Text) -> Vec<(String, String)> {
     let mut out: std::collections::BTreeMap<String, String> = text.fields.iter().map(|(k, v)| (k.clone(), shown(v))).collect();
+    // In milliseconds, as SMS Backup & Restore writes and reads every date
+    // ("the Java date representation, including millisecond"), though
+    // Android's multimedia provider keeps seconds in its own column: that
+    // column, given as is, would restore every picture message in January
+    // 1970 (review of batch-12-04c, S2).
+    out.insert("date".into(), text.at.to_string());
     let mut default = |name: &str, value: String| {
         out.entry(name.to_string()).or_insert(value);
     };
-    default("date", (text.at / 1000).to_string());
     default("msg_box", if text.direction == "out" { "2".into() } else { "1".into() });
     default("address", text.with.join("~"));
     default("read", "1".into());
@@ -306,7 +311,8 @@ mod tests {
         let picture = Part { seq: 0, ct: "image/jpeg".into(), name: "IMG_1.jpg".into(), hash: "ab12".into(), state: "here".into(), ..Part::default() };
         let gone = Part { seq: 1, ct: "image/png".into(), hash: "cd34".into(), state: "here".into(), ..Part::default() };
         let words = Part { seq: -1, ct: "text/plain".into(), text: "Look".into(), state: "text".into(), ..Part::default() };
-        let mms = Text { id: "mms-3@3".into(), at: 1_764_000_120_000, direction: "in".into(), with: vec!["0611".into()], parts: vec![words, picture, gone], addrs: vec![fields(&[("address", Value::from("+33 6 11")), ("type", Value::from(137))])], ..Text::default() };
+        // Its provider's own `date` column in seconds, as Android keeps it.
+        let mms = Text { id: "mms-3@1764000120".into(), at: 1_764_000_120_000, direction: "in".into(), with: vec!["0611".into()], parts: vec![words, picture, gone], addrs: vec![fields(&[("address", Value::from("+33 6 11")), ("type", Value::from(137))])], fields: fields(&[("date", Value::from(1_764_000_120)), ("m_type", Value::from(132))]), ..Text::default() };
         let media = |hash: &str| (hash == "ab12").then(|| vec![0xff, 0xd8, 0xff]);
         let beside = base.join("beside");
         std::fs::create_dir_all(&beside).unwrap();
@@ -317,6 +323,7 @@ mod tests {
         assert!(xml.contains("address=\"+33 6 11\"") && xml.contains("service_center=\"null\""), "the phone's columns: {xml}");
         assert!(xml.contains("body=\"Fish &amp; &lt;chips&gt; &quot;now&quot;&#10;ok\""), "{xml}");
         assert!(xml.contains("<sms address=\"0611\"") && xml.contains("type=\"2\""), "a line without columns, from what it says: {xml}");
+        assert!(xml.contains(" date=\"1764000120000\"") && xml.contains("m_type=\"132\""), "the date in milliseconds, as the app reads it: {xml}");
         assert!(xml.contains("<mms") && xml.contains("msg_box=\"1\"") && xml.contains("text=\"Look\"") && xml.contains("<addr address=\"+33 6 11\" type=\"137\" />"), "{xml}");
         assert!(xml.contains("src=\"media/ab12.jpg\""), "{xml}");
         assert_eq!(std::fs::read(beside.join("media").join("ab12.jpg")).unwrap(), vec![0xff, 0xd8, 0xff]);
