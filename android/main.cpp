@@ -1308,6 +1308,16 @@ int main(int, char *[])
 {
     const QJniObject context = applicationContext();
     initialize(jni(), context.isValid() ? context.object() : nullptr);
+    // Leaving Sioul from the recent apps destroys its activity: Qt's
+    // QtActivityBase.onDestroy ends the process with System.exit(0) on
+    // Android's main thread, and Qt's own thread, once main() has returned,
+    // calls exit() as well (androidjnimain.cpp), both running the static
+    // destructors while Android's drawing threads still work. One of those
+    // aborted ("pthread_mutex_lock called on a destroyed mutex" in hwuiTask1,
+    // docs/android.md, "Leaving"). Qt's exit is left out: Java's ends the
+    // process alone. What Sioul keeps is written before main() returns
+    // (sioul_app_run).
+    setDefault("QT_ANDROID_NO_EXIT_CALL", "1");
     return sioul_app_run();
 }
 
