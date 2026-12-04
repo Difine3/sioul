@@ -2795,6 +2795,8 @@ mod tests {
     /// 4d7bab4, later 12).
     #[test]
     fn a_list_that_syncs_is_read_whole_first() {
+        // Writes a list where Sioul reads them, before its desk: never the person's own.
+        crate::config::stand_ins_only();
         let account = "pairs-list-pull";
         let dir = vdir::prepare(Kind::Calendars, account, "tasks", "Synced tasks", None).unwrap();
         let state = vdir::state_path(account, Kind::Calendars, "tasks");

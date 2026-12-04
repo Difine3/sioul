@@ -224,6 +224,11 @@ fn real_profile() {
         let moved = store.move_plain_files().unwrap();
         println!("sealed once under the test key: {moved:?} in {:.1} s", started.elapsed().as_secs_f64());
     }
+    // Folders made for tests, as the crate's guard asks (config::stand_in_guard).
+    for folder in ["config", "data", "state", "cache"] {
+        std::fs::create_dir_all(here.join(folder)).unwrap();
+        std::fs::write(here.join(folder).join(crate::config::STAND_IN_MARK), "A folder made for Sioul's tests.\n").unwrap();
+    }
     // SAFETY: set before any other thread of this test reads the environment; the bench runs alone (`--ignored`, its own filter).
     unsafe {
         std::env::set_var("XDG_CONFIG_HOME", here.join("config"));

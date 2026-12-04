@@ -3604,10 +3604,20 @@ pub fn stand_in_folders() -> bool {
     stand_ins(|variable| std::env::var_os(variable))
 }
 
+/// The four folders Sioul's own live in, each variable with its default.
+const XDG_FOLDERS: [(&str, &str); 4] = [("XDG_CONFIG_HOME", "~/.config"), ("XDG_DATA_HOME", "~/.local/share"), ("XDG_STATE_HOME", "~/.local/state"), ("XDG_CACHE_HOME", "~/.cache")];
+
 /// `stand_in_folders` on the variables `var` reads.
 fn stand_ins(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
+    stand_ins_by(var, |mark| crate::files::symlink_metadata(mark).is_ok_and(|m| m.present_file()), |path| crate::files::canonicalize(path))
+}
+
+/// `stand_ins` with the calls that say whether a mark is a file (`marked`)
+/// and where a path resolves (`canonical`): the door's, or the system's for
+/// the tests' guard, which the door itself asks (`stand_in_guard`).
+fn stand_ins_by(var: impl Fn(&str) -> Option<std::ffi::OsString>, marked: impl Fn(&Path) -> bool, canonical: impl Fn(&Path) -> std::io::Result<PathBuf>) -> bool {
     // As the disk resolves it (a link followed), whole when it is not there yet.
-    let resolved = |path: &Path| crate::files::canonicalize(path).unwrap_or_else(|_| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
+    let resolved = |path: &Path| canonical(path).unwrap_or_else(|_| std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf()));
     // Each of the four set and made for tests, holding the runners' mark: a
     // folder is never taken for a stand-in because it is not the default
     // (review of 1b6795e, M10), since Sioul reads whatever the variables name.
@@ -3615,9 +3625,9 @@ fn stand_ins(var: impl Fn(&str) -> Option<std::ffi::OsString>) -> bool {
     // nor inside it, nor holding it; never `CI=true` alone (review of
     // 36002ea's check, A2): a runner gives its tests folders of their own too
     // (build.yml: under its temporary folder, marked).
-    [("XDG_CONFIG_HOME", "~/.config"), ("XDG_DATA_HOME", "~/.local/share"), ("XDG_STATE_HOME", "~/.local/state"), ("XDG_CACHE_HOME", "~/.cache")].iter().all(|(variable, own)| {
+    XDG_FOLDERS.iter().all(|(variable, own)| {
         let Some(set) = var(variable).filter(|v| !v.is_empty()).map(PathBuf::from) else { return false };
-        let marked = crate::files::symlink_metadata(set.join(STAND_IN_MARK)).is_ok_and(|m| m.present_file());
+        let marked = marked(&set.join(STAND_IN_MARK));
         let (theirs, own) = (resolved(&set).join("sioul"), resolved(&expand_home(own)).join("sioul"));
         marked && !theirs.starts_with(&own) && !own.starts_with(&theirs)
     })
@@ -3641,11 +3651,11 @@ pub fn mark_stand_in(folder: &Path) -> std::io::Result<()> {
 /// on, before it writes anything, unless its folders are stand-ins
 /// (`stand_in_folders`), so that it never writes the person's own.
 pub fn stand_ins_only() {
-    assert!(
-        stand_in_folders(),
-        "this test writes Sioul's files: run it with folders of its own (XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME and XDG_CACHE_HOME set, each made for tests and holding the file .sioul-stand-in, as tools/final-pass.sh makes them), never with the person's own"
-    );
+    assert!(stand_in_folders(), "{STAND_INS_ONLY}");
 }
+
+/// What a test run without stand-in folders is told before it stops.
+const STAND_INS_ONLY: &str = "this test writes Sioul's files: run it with folders of its own (XDG_CONFIG_HOME, XDG_DATA_HOME, XDG_STATE_HOME and XDG_CACHE_HOME set, each made for tests and holding the file .sioul-stand-in, as tools/final-pass.sh makes them), never with the person's own";
 
 /// `$XDG_CONFIG_HOME/sioul`, else `~/.config/sioul`.
 pub fn config_dir() -> PathBuf {
@@ -3666,7 +3676,17 @@ pub fn state_dir() -> PathBuf {
 /// them); else Linux's XDG fallback, and the system's own folders on Windows
 /// (`%APPDATA%`, `%LOCALAPPDATA%`) and macOS (`~/Library/Application Support`).
 fn xdg(variable: &str, fallback: &str) -> PathBuf {
-    if let Some(value) = std::env::var_os(variable).filter(|v| !v.is_empty()) {
+    xdg_with(variable, fallback, |name| std::env::var_os(name))
+}
+
+/// `xdg` on the variables `var` reads. In this crate's own tests, Sioul's
+/// folders are given only when all four are stand-ins (`stand_in_guard`):
+/// every reader and writer asks for them here first, the door included, so
+/// a test run without them stops before it touches anything.
+fn xdg_with(variable: &str, fallback: &str, var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
+    #[cfg(test)]
+    stand_in_guard::refuse_unless(&var);
+    if let Some(value) = var(variable).filter(|v| !v.is_empty()) {
         return PathBuf::from(value);
     }
     #[cfg(any(windows, target_os = "macos"))]
@@ -3955,6 +3975,36 @@ fn expand_home_on(path: &str, home: Option<PathBuf>, windows: bool) -> PathBuf {
     }
 }
 
+/// The guard of this crate's own tests (25 October 2026: a test wrote two
+/// tasks into the person's profile before its own check for stand-ins ran,
+/// local-collections/design.md, finding 3). In a test build every path of
+/// Sioul's four folders is asked for through `xdg_with`, which asks here
+/// first: unless the four variables name stand-in folders (`stand_ins_by`),
+/// the test stops with `STAND_INS_ONLY` before it reads or writes anything,
+/// whether or not it called `stand_ins_only` itself. The check uses the
+/// system's own calls, since the door asks for these folders on every path
+/// (`sealed::files`), and remembers each set of the four found to be
+/// stand-ins, as the door asks often.
+#[cfg(test)]
+pub(crate) mod stand_in_guard {
+    use std::ffi::OsString;
+    use std::sync::{Mutex, PoisonError};
+
+    /// The sets of the four variables found to be stand-ins.
+    static FOUND: Mutex<Vec<Vec<Option<OsString>>>> = Mutex::new(Vec::new());
+
+    /// Stops the test unless the four variables `var` reads name stand-in folders.
+    pub(crate) fn refuse_unless(var: &impl Fn(&str) -> Option<OsString>) {
+        let set: Vec<Option<OsString>> = super::XDG_FOLDERS.iter().map(|(variable, _)| var(variable)).collect();
+        if FOUND.lock().unwrap_or_else(PoisonError::into_inner).contains(&set) {
+            return;
+        }
+        let stand_ins = super::stand_ins_by(var, |mark| std::fs::symlink_metadata(mark).is_ok_and(|m| m.is_file()), |path| std::fs::canonicalize(path));
+        assert!(stand_ins, "{}", super::STAND_INS_ONLY);
+        FOUND.lock().unwrap_or_else(PoisonError::into_inner).push(set);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -4143,6 +4193,29 @@ mod tests {
         std::fs::remove_file(root.join("XDG_STATE_HOME").join(STAND_IN_MARK)).unwrap();
         std::fs::create_dir(root.join("XDG_STATE_HOME").join(STAND_IN_MARK)).unwrap();
         assert!(!stand_ins(all), "a mark that is a folder");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    /// The guard of the crate's tests: without stand-in folders no folder of
+    /// Sioul's is given, so a test stops before it reads or writes anything
+    /// (`stand_in_guard`; a test wrote into the person's profile on 25
+    /// October 2026): nothing set (the person's own), set but made for no
+    /// test; given once each holds the mark.
+    #[test]
+    fn without_stand_ins_no_folder_of_sioul_is_given() {
+        let root = std::env::temp_dir().join(format!("sioul-stand-in-guard-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let all = |variable: &str| Some(root.join(variable).into_os_string());
+        let refused = |var: &dyn Fn(&str) -> Option<std::ffi::OsString>| std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| xdg_with("XDG_DATA_HOME", "~/.local/share", var))).is_err();
+        assert!(refused(&|_: &str| None), "nothing set: the person's own folders");
+        for (variable, _) in XDG_FOLDERS {
+            std::fs::create_dir_all(root.join(variable)).unwrap();
+        }
+        assert!(refused(&all), "set, but made for no test");
+        for (variable, _) in XDG_FOLDERS {
+            std::fs::write(root.join(variable).join(STAND_IN_MARK), "A folder made for Sioul's tests.\n").unwrap();
+        }
+        assert_eq!(xdg_with("XDG_DATA_HOME", "~/.local/share", all), root.join("XDG_DATA_HOME"), "stand-ins: given");
         let _ = std::fs::remove_dir_all(&root);
     }
 
