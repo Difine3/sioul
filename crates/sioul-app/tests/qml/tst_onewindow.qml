@@ -129,6 +129,20 @@ Item {
             }
         }
 
+        // A phone's draft lies over the pages: a tap or a wheel on it where no
+        // control is (its margin, a field's label) never reaches what lies under it.
+        function test_a_tap_on_a_draft_never_reaches_what_lies_under_it() {
+            const under = Qt.createQmlObject("import QtQuick; MouseArea { property int taken: 0; anchors.fill: parent; onPressed: taken += 1; onWheel: wheel => taken += 1 }", root)
+            const compose = made("Compose.qml", { sioul: mock, theme: testTheme, draftId: "d3", width: 412, height: 860 })
+            waitForRendering(compose)
+            mouseClick(compose, 2, 2)
+            mouseClick(compose, compose.width - 2, compose.height / 2)
+            mouseWheel(compose, 2, 2, 0, -120)
+            compare(under.taken, 0, "nothing reached the page under the draft")
+            compose.destroy()
+            under.destroy()
+        }
+
         function test_a_draft_closed_twice_is_saved_and_said_once() {
             mock.calls = []
             const compose = made("Compose.qml", { sioul: mock, theme: testTheme, draftId: "d2", width: 412, height: 860 })

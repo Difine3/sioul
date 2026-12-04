@@ -279,6 +279,15 @@ Item {
         anchors.fill: parent
         color: compose.theme.background
 
+        // A press, a wheel or a flick where no control is stays here: a phone's
+        // draft lies over the pages and over the drafts opened before it
+        // (main.qml's draft layer), which would take it unseen.
+        MouseArea {
+            anchors.fill: parent
+            acceptedButtons: Qt.AllButtons
+            onWheel: wheel => wheel.accepted = true
+        }
+
         // Files dropped anywhere on it are attached.
         DropArea {
             anchors.fill: parent
