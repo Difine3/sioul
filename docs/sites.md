@@ -1,6 +1,6 @@
 # Sites: secure mailboxes, chats, a dating site
 
-Some mail never leaves its website: a bank's secure mailbox, the hospital's, the tax office's. Chats live in the browser too (Element, WhatsApp, Discord), and so does a dating site. Sites (Ctrl+4) keeps them pinned, logged in once, and turns their notifications into something that waits for you.
+Some mail never leaves its website: a bank's secure mailbox, the hospital's, the tax office's. Chats live in the browser too (Element, WhatsApp, Discord), and so does a dating site. Sites keeps them pinned, logged in once, and turns their notifications into something that waits for you.
 
 Sites are a stopgap: Sioul's encrypted mail exists so that such letters can come back to mail ([design.md](design.md#portals)).
 

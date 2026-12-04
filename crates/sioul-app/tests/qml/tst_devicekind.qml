@@ -6,7 +6,8 @@
 // has no telephony of its own (a computer, a tablet without a SIM), and leave
 // it to the device's SMS app where it has (`sioul.telephony`); their rows are a
 // finger's on a touch screen or in a narrow window, a pointer's elsewhere,
-// whatever the system. Run by tools/qml-test.sh.
+// whatever the system; the places in the menu's order (PlaceOrder.qml), their
+// keys by their place in it. Run by tools/qml-test.sh.
 
 import QtQuick
 import QtQuick.Controls.Basic
@@ -94,7 +95,20 @@ Item {
             verify(names(places).indexOf("texts-page-title") >= 0, "a tablet without a SIM: " + names(places))
             mock.telephony = true
             tryVerify(() => names(places).indexOf("texts-page-title") < 0, 2000, "with telephony, the SMS app's")
-            compare(names(places)[3], "ui-sites", "the places after it move up")
+            compare(names(places)[4], "ui-agenda", "the places after it move up")
+            compare(places.repeater.itemAt(4).keys, "Ctrl+5", "and their keys with them")
+        }
+
+        // The menu's order (her word of 4 December 2026): Projects third, the
+        // umbrella of what follows; Ctrl+1 to Ctrl+0 are the first ten places
+        // as drawn, the others have no key.
+        function test_the_places_in_the_menus_order() {
+            const places = createTemporaryObject(placesComponent, root)
+            compare(names(places).join(" "), "ui-porch ui-health ui-projects ui-mail texts-page-title ui-agenda ui-tasks ui-contacts ui-notes ui-papers ui-sites ui-bookmarks ui-letters ui-time ui-budgets ui-supplies")
+            compare(places.repeater.itemAt(0).keys, "Ctrl+1")
+            compare(places.repeater.itemAt(2).keys, "Ctrl+3", "Projects")
+            compare(places.repeater.itemAt(9).keys, "Ctrl+0", "Papers, the tenth")
+            compare(places.repeater.itemAt(10).keys, "", "Sites, the eleventh, has none")
         }
 
         // A row is a finger's on a touch screen (a tablet's, wide as it is) or in

@@ -23,7 +23,7 @@ Sioul speaks English and French, as your system does, unless you choose otherwis
 **On the left**, a narrow column of icons, from top to bottom:
 
 - **New ▾**, the **+**, makes something of any kind: a message, a task, an event, a contact, a note, a project, time spent, a budget movement, a paper, a paper letter's scan (on a computer: [Letters](papers.md#paper-letters)); and **Where I stopped…** leaves one line on where you were ([Tasks](tasks.md#starting-and-stopping)).
-- **The places**, one icon each: Porch (an inbox tray), Tasks (a checklist), Mail (an envelope), Texts (a speech bubble; on a computer, and on a tablet without a SIM), Sites (a globe and its meridians), Agenda (a calendar), Contacts (a person and lines), Notes (a notepad), Projects (a folder), Time (a clock), Budgets (a wallet), Papers (a card), Letters (an open envelope, its letter showing), Health (a heart). The place shown is marked by a soft tint and a short bar.
+- **The places**, one icon each, in this order: Porch (an inbox tray), Health (a heart), Projects (a folder), Mail (an envelope), Texts (a speech bubble; on a computer, and on a tablet without a SIM), Agenda (a calendar), Tasks (a checklist), Contacts (a person and lines), Notes (a notepad), Papers (a card), Sites (a globe and its meridians), Bookmarks (a bookmark; on a computer), Letters (an open envelope, its letter showing), Time (a clock), Budgets (a wallet), Supplies (a parcel). Projects come third, since they hold what follows. The place shown is marked by a soft tint and a short bar.
 - **Apart at the bottom**: **Work done for today** (a ticked list) and, under it, **Day done, before sleep** (a moon), at any hour ([the end of the day](tasks.md#the-end-of-the-day)); then three icons, side by side when the names show: Accounts (a person), Settings (sliders), and Refresh everything, which fetches mail, the agenda, tasks and contacts again at once.
 
 Each icon's name, with its key, shows when the pointer rests on it, when the keyboard reaches it, or at a long press on a touch screen.
@@ -36,7 +36,7 @@ Everything works from the keyboard: Tab to move, Enter to choose, Escape to go b
 
 | Keys | What they do |
 |---|---|
-| ++ctrl+1++ to ++ctrl+9++, ++ctrl+0++ | ten places, in this order: Porch, Tasks, Mail, Sites, Agenda, Contacts, Notes, Projects, Time, Budgets |
+| ++ctrl+1++ to ++ctrl+9++, ++ctrl+0++ | the first ten places, in the column's order: Porch, Health, Projects, Mail, Texts, Agenda, Tasks, Contacts, Notes, Papers (where Texts is not a place, Sites comes tenth); each key shows with its place's name |
 | ++ctrl+n++ | New ▾ |
 | ++ctrl+g++ | The chain of ties of the thing open ([Ties](ties.md)) |
 | ++ctrl+z++ | Undo, while it is offered |

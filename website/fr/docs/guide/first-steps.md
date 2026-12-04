@@ -23,7 +23,7 @@ Sioul parle anglais ou français, selon la langue de votre système, sauf si vou
 **À gauche**, une étroite colonne d’icônes, de haut en bas :
 
 - **Nouveau ▾**, le **+**, crée une chose de n’importe quel type : un courriel, une tâche, un événement, un contact, une note, un projet, du temps passé, un mouvement de budget, un papier, le scan d’une lettre papier (sur un ordinateur : [Le courrier](papers.md#paper-letters)) ; et **Où j’en suis…** laisse une ligne sur où vous en êtes ([Les tâches](tasks.md#starting-and-stopping)).
-- **Les lieux**, une icône chacun : Porche (une corbeille à courrier), Tâches (une liste à cocher), Courriels (une enveloppe), SMS (une bulle de bande dessinée ; sur un ordinateur, et sur une tablette sans carte SIM), Sites (un globe et ses méridiens), Agenda (un calendrier), Contacts (une personne et des lignes), Notes (un bloc-notes), Projets (un dossier), Temps (une horloge), Budgets (un portefeuille), Papiers (une carte), Courrier (une enveloppe ouverte, sa lettre visible), Santé (un cœur). Le lieu affiché est marqué d’une teinte douce et d’une courte barre.
+- **Les lieux**, une icône chacun, dans cet ordre : Porche (une corbeille à courrier), Santé (un cœur), Projets (un dossier), Courriels (une enveloppe), SMS (une bulle de bande dessinée ; sur un ordinateur, et sur une tablette sans carte SIM), Agenda (un calendrier), Tâches (une liste à cocher), Contacts (une personne et des lignes), Notes (un bloc-notes), Papiers (une carte), Sites (un globe et ses méridiens), Signets (un signet ; sur un ordinateur), Courrier (une enveloppe ouverte, sa lettre visible), Temps (une horloge), Budgets (un portefeuille), Stocks (un colis). Les projets viennent en troisième, puisqu’ils réunissent ce qui suit. Le lieu affiché est marqué d’une teinte douce et d’une courte barre.
 - **À part en bas** : **Travail fini pour aujourd’hui** (une liste cochée) et, dessous, **Journée finie, avant de dormir** (une lune), à toute heure ([la fin de la journée](tasks.md#the-end-of-the-day)) ; puis trois icônes, côte à côte quand les noms s’affichent : Comptes (une personne), Paramètres (des curseurs), et Tout actualiser, qui relève à nouveau, d’un coup, les courriels, l’agenda, les tâches et les contacts.
 
 Le nom de chaque icône, avec sa touche, s’affiche quand le pointeur s’y arrête, quand le clavier l’atteint, ou par un appui long sur un écran tactile.
@@ -36,7 +36,7 @@ Tout se fait au clavier : Tab pour se déplacer, Entrée pour choisir, Échap 
 
 | Touches | Ce qu’elles font |
 |---|---|
-| ++ctrl+1++ à ++ctrl+9++, ++ctrl+0++ | dix lieux, dans cet ordre : Porche, Tâches, Courriels, Sites, Agenda, Contacts, Notes, Projets, Temps, Budgets |
+| ++ctrl+1++ à ++ctrl+9++, ++ctrl+0++ | les dix premiers lieux, dans l’ordre de la colonne : Porche, Santé, Projets, Courriels, SMS, Agenda, Tâches, Contacts, Notes, Papiers (là où SMS n’est pas un lieu, Sites vient en dixième) ; chaque touche s’affiche avec le nom de son lieu |
 | ++ctrl+n++ | Nouveau ▾ |
 | ++ctrl+g++ | La chaîne des liens de la chose ouverte ([Les liens](ties.md)) |
 | ++ctrl+z++ | Annuler, tant que c’est proposé |

@@ -39,6 +39,7 @@ fn main() {
         "qml/BackFrame.qml",
         "qml/RailButton.qml",
         "qml/Places.qml",
+        "qml/PlaceOrder.qml",
         "qml/AddressField.qml",
         "qml/AgendaPage.qml",
         "qml/AgendaFilter.qml",

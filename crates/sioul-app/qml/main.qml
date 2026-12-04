@@ -12,7 +12,8 @@
 // system puts them (TitleBar.qml); on a phone, it is at the bottom. No
 // badges, no counts in the title, no red; the system's dark mode is
 // followed. Everything works from the keyboard: Tab, Enter, Escape, Ctrl+1 to
-// Ctrl+9 and Ctrl+0 (the places by the list), Ctrl+N (new), Ctrl+Z, F5
+// Ctrl+9 and Ctrl+0 (the first ten places, in the menu's order: PlaceOrder.qml),
+// Ctrl+N (new), Ctrl+Z, F5
 // (refresh), F9 (the places' names or their icons only). Whatever links lead
 // to (a task, a message, a note, an event, a contact) opens where it lives.
 // On a phone, or in a window as narrow, the places are pulled over the pages
@@ -260,6 +261,13 @@ SioulWindow {
     property var thingShown: null
 
     // The chain of ties from a thing, by its address (docs/tasks.md, "The chain of ties").
+    // The place at `index` in the menu's order (Ctrl+1 to Ctrl+0), when this device shows that many.
+    function goToPlace(index) {
+        const page = keyOrder.pageAt(index)
+        if (page >= 0)
+            window.page = page
+    }
+
     function openChain(uri) {
         if ((uri || "") === "")
             return
@@ -6910,8 +6918,8 @@ SioulWindow {
             // The fold lines the tour opened, closed again after their pictures.
             property var tourOpened: []
             readonly property var tourTicks: Array(2400).fill(() => grabber.tourTick())
-            // The places in their order, by page; Health, Accounts and Settings have parts of their own.
-            readonly property var tourPlaces: [[0, "porch"], [1, "tasks"], [2, "mail"], [14, "texts"], [3, "sites"], [4, "agenda"], [5, "contacts"], [6, "notes"], [7, "projects"], [17, "supplies"], [8, "time"], [9, "money"], [13, "papers"], [15, "letters"]]
+            // The places in the menu's order (PlaceOrder.qml), by page; Health, Accounts and Settings have parts of their own.
+            readonly property var tourPlaces: [[0, "porch"], [7, "projects"], [2, "mail"], [14, "texts"], [4, "agenda"], [1, "tasks"], [5, "contacts"], [6, "notes"], [13, "papers"], [3, "sites"], [15, "letters"], [8, "time"], [9, "money"], [17, "supplies"]]
 
             function tourTick() {
                 if (!grabber.tourStarted) {
@@ -7909,45 +7917,51 @@ SioulWindow {
         enabled: window.thingShown !== null && (window.thingShown.uri || "") !== ""
         onActivated: window.openChain(window.thingShown.uri)
     }
+    // Ctrl+1 to Ctrl+0: the first ten places in the menu's order (PlaceOrder.qml).
+    PlaceOrder {
+        id: keyOrder
+
+        telephony: sioul.telephony === true
+    }
     Shortcut {
         sequence: "Ctrl+1"
-        onActivated: window.page = 0
+        onActivated: window.goToPlace(0)
     }
     Shortcut {
         sequence: "Ctrl+2"
-        onActivated: window.page = 1
+        onActivated: window.goToPlace(1)
     }
     Shortcut {
         sequence: "Ctrl+3"
-        onActivated: window.page = 2
+        onActivated: window.goToPlace(2)
     }
     Shortcut {
         sequence: "Ctrl+4"
-        onActivated: window.page = 3
+        onActivated: window.goToPlace(3)
     }
     Shortcut {
         sequence: "Ctrl+5"
-        onActivated: window.page = 4
+        onActivated: window.goToPlace(4)
     }
     Shortcut {
         sequence: "Ctrl+6"
-        onActivated: window.page = 5
+        onActivated: window.goToPlace(5)
     }
     Shortcut {
         sequence: "Ctrl+7"
-        onActivated: window.page = 6
+        onActivated: window.goToPlace(6)
     }
     Shortcut {
         sequence: "Ctrl+8"
-        onActivated: window.page = 7
+        onActivated: window.goToPlace(7)
     }
     Shortcut {
         sequence: "Ctrl+9"
-        onActivated: window.page = 8
+        onActivated: window.goToPlace(8)
     }
     Shortcut {
         sequence: "Ctrl+0"
-        onActivated: window.page = 9
+        onActivated: window.goToPlace(9)
     }
     Shortcut {
         sequence: "Ctrl+N"

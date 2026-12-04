@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright © 2026 Aurélien Pierre
+
+// The order of the places, the one list the column of places (Places.qml)
+// draws and the keys Ctrl+1 to Ctrl+0 follow (main.qml): Porch, Health,
+// Projects (the umbrella of what follows), Mail, Texts, Agenda, Tasks,
+// Contacts, Notes, Papers, Sites, Bookmarks, Letters, Time, Budgets,
+// Supplies, then Clients once they have a page of their own. Only the order
+// the menu draws: each place keeps its page's number (`page`), which the code
+// and the tour use everywhere. A place that is not here on this device is
+// left out and the others keep their order: Texts where the device has
+// telephony of its own (its SMS app has them), Bookmarks on a phone.
+
+import QtQuick
+
+QtObject {
+    id: order
+
+    // Whether the device has calls and texts of its own (`sioul.telephony`).
+    property bool telephony: false
+    // Whether Sioul runs on Android.
+    property bool android: Qt.platform.os === "android"
+
+    // Every place, in the menu's order.
+    readonly property var all: [
+        { page: 0, name: "ui-porch", iconName: "mail-folder-inbox" },
+        { page: 10, name: "ui-health", iconName: "love" },
+        { page: 7, name: "ui-projects", iconName: "folder" },
+        { page: 2, name: "ui-mail", iconName: "mail-message" },
+        { page: 14, name: "texts-page-title", iconName: "sioul-texts" },
+        { page: 4, name: "ui-agenda", iconName: "view-calendar" },
+        { page: 1, name: "ui-tasks", iconName: "view-calendar-tasks" },
+        { page: 5, name: "ui-contacts", iconName: "user-properties" },
+        { page: 6, name: "ui-notes", iconName: "view-pim-notes" },
+        { page: 13, name: "ui-papers", iconName: "view-certificate" },
+        { page: 3, name: "ui-sites", iconName: "sioul-web" },
+        { page: 18, name: "ui-bookmarks", iconName: "bookmarks-organize" },
+        { page: 15, name: "ui-letters", iconName: "mail-read" },
+        { page: 8, name: "ui-time", iconName: "clock" },
+        { page: 9, name: "ui-budgets", iconName: "wallet-open" },
+        { page: 17, name: "ui-supplies", iconName: "package-x-generic" }
+        // Clients, last, once they have a page of their own (today a client's
+        // profile is on their contact's page or their project's).
+    ]
+    // The places this device shows, in that order.
+    readonly property var shown: order.all.filter(place => (place.page !== 14 || order.telephony !== true) && (place.page !== 18 || order.android !== true))
+
+    // The key of the place at `index` among those shown: Ctrl+1 to Ctrl+9, then Ctrl+0; "" past the tenth.
+    function keyAt(index) {
+        return index >= 0 && index < 10 ? "Ctrl+" + (index + 1) % 10 : ""
+    }
+    // The page of the place at `index` among those shown, -1 when there is none.
+    function pageAt(index) {
+        return index >= 0 && index < order.shown.length ? order.shown[index].page : -1
+    }
+}

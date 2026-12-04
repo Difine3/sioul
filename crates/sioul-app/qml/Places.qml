@@ -35,6 +35,13 @@ Item {
     readonly property alias list: placesList
     readonly property alias repeater: placesRepeater
 
+    // The places in the menu's order, those of this device.
+    PlaceOrder {
+        id: placeOrder
+
+        telephony: column.sioul.telephony === true
+    }
+
     // Something new, of any kind: always here, whatever the page.
     RailButton {
         id: newButton
@@ -90,45 +97,26 @@ Item {
             Repeater {
                 id: placesRepeater
 
-                // In the order of their keys, Ctrl+1 to Ctrl+0; the papers'
-                // page came after the others, its place is by the budgets, and
-                // the paper letters' by the papers.
-                // Supplies after Projects (SuppliesPage.qml): what is used or sold.
-                // Bookmarks after Sites, on computers (BookmarksPage.qml).
-                // texts: Texts, on a computer, under Mail (TextsPage.qml),
-                // which says how to turn texts on when they are not read here
-                // yet; a phone has its own SMS app.
-                model: [
-                    { page: 0, name: "ui-porch", iconName: "mail-folder-inbox" },
-                    { page: 1, name: "ui-tasks", iconName: "view-calendar-tasks" },
-                    { page: 2, name: "ui-mail", iconName: "mail-message" },
-                    { page: 14, name: "texts-page-title", iconName: "sioul-texts" },
-                    { page: 3, name: "ui-sites", iconName: "sioul-web" },
-                    { page: 18, name: "ui-bookmarks", iconName: "bookmarks-organize" },
-                    { page: 4, name: "ui-agenda", iconName: "view-calendar" },
-                    { page: 5, name: "ui-contacts", iconName: "user-properties" },
-                    { page: 6, name: "ui-notes", iconName: "view-pim-notes" },
-                    { page: 7, name: "ui-projects", iconName: "folder" },
-                    { page: 17, name: "ui-supplies", iconName: "package-x-generic" },
-                    { page: 8, name: "ui-time", iconName: "clock" },
-                    { page: 9, name: "ui-budgets", iconName: "wallet-open" },
-                    { page: 13, name: "ui-papers", iconName: "view-certificate" },
-                    { page: 15, name: "ui-letters", iconName: "mail-read" },
-                    { page: 10, name: "ui-health", iconName: "love" }
-                ].filter(place => (place.page !== 14 || column.sioul.telephony !== true) && (place.page !== 18 || Qt.platform.os !== "android"))
+                // In the menu's order (PlaceOrder.qml), which the keys Ctrl+1
+                // to Ctrl+0 follow: Porch, Health, Projects, Mail, Texts…;
+                // Texts on a computer (TextsPage.qml, which says how to turn
+                // texts on when they are not read here yet), a phone having
+                // its own SMS app; Bookmarks on computers (BookmarksPage.qml).
+                model: placeOrder.shown
 
                 delegate: RailButton {
                     id: placeButton
 
                     required property var modelData
+                    required property int index
 
                     width: placesColumn.width
                     height: column.row
                     theme: column.theme
                     iconName: placeButton.modelData.iconName
                     name: column.sioul.text(placeButton.modelData.name)
-                    // The first ten pages' keys.
-                    keys: placeButton.modelData.page >= 0 && placeButton.modelData.page <= 9 ? "Ctrl+" + (placeButton.modelData.page + 1) % 10 : ""
+                    // The first ten places' keys, by their place in the menu.
+                    keys: placeOrder.keyAt(placeButton.index)
                     named: column.named
                     place: true
                     current: column.window.page === placeButton.modelData.page
