@@ -24,6 +24,8 @@ zeroize = "1"
 serde.workspace = true
 # The MCP server's JSON-RPC (`sioul mcp`); the core is built with it already.
 serde_json.workspace = true
+# A multimedia message's media inside the texts' XML (`sioul texts export --inline-media`), as SMS Backup & Restore writes them.
+base64 = "0.22"
 toml.workspace = true
 # A client's records written out as a database (`sioul store export --clients`:
 # records.sqlite, a table per kind of record), SQLite being the portable

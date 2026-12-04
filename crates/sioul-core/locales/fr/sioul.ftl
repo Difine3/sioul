@@ -9681,6 +9681,14 @@ cli-mail-send--reply-all = Répond à ce courriel à tous ceux à qui il est all
 cli-mail-send--forward = Transfère ce courriel, avec ses pièces jointes
 cli-mail-send--sign = Le signe avec votre clé OpenPGP
 cli-mail-send--encrypt = Le chiffre pour la clé de chaque destinataire
+cli-texts = Les SMS gardés de vos téléphones : écrits pour tout autre programme
+cli-texts-export = Chaque SMS gardé de vos téléphones écrit dans le XML de SMS Backup & Restore, dans un dossier à vous
+cli-texts-export--to = Un dossier vide à vous, en dehors des dossiers de Sioul et du dossier de partage
+cli-texts-export--inline-media = Les photos et autres médias dans le XML (base64), comme SMS Backup & Restore les restaure, plutôt qu’à côté
+cli-share = Le dossier de partage entre vos appareils : écrit en clair avec sa phrase de passe
+cli-share-export = Le dossier de partage ouvert avec sa phrase de passe (demandée) et écrit en clair, dans un dossier à vous
+cli-share-export--to = Un dossier vide à vous, en dehors des dossiers de Sioul et du dossier de partage
+cli-share-export--from = Le dossier de partage ; par défaut celui par lequel cet appareil partage
 cli-pgp = Les clés OpenPGP : les vôtres et celles des autres
 cli-pgp-list = Vos clés, puis celles des autres
 cli-pgp-make = Crée une clé pour l’une de vos adresses ; le trousseau garde sa phrase de passe. Donne son empreinte, puis où son certificat de révocation est gardé (à côté d’elle) : copiez ce fichier en lieu sûr, ailleurs que sur cet ordinateur
@@ -12325,6 +12333,25 @@ store-unsealed = { $count ->
 store-exported = { $count ->
     [one] 1 fichier écrit en clair dans { $folder }, dans son format standard.
    *[other] { $count } fichiers écrits en clair dans { $folder }, chacun dans son format standard (TOML, iCalendar, vCard, Maildir, JSON).
+}
+ways-out-in-sharing = Ce dossier est le dossier de partage, ou se trouve dedans, et son application de synchronisation l’emporterait : donnez un dossier à vous, en dehors.
+texts-export-keyring = Sioul ne peut pas ouvrir les SMS maintenant : le trousseau n’a pas répondu. Réessayez dans un instant.
+texts-export-no-key = Cet ordinateur n’a pas de clé de partage, il ne garde donc aucun SMS : partagez d’abord vos SMS depuis votre téléphone (Réglages ▸ Partage).
+texts-exported = { $count ->
+    [one] 1 SMS écrit dans { $folder }/texts.xml, comme l’écrit SMS Backup & Restore ({ $media } médias).
+   *[other] { $count } SMS écrits dans { $folder }/texts.xml, comme les écrit SMS Backup & Restore ({ $media } médias).
+}
+texts-export-media-missing = { $count ->
+    [one] 1 photo ou autre média n’est pas gardé sur cet ordinateur (il est resté sur le téléphone) : son message est écrit sans lui.
+   *[other] { $count } photos ou autres médias ne sont pas gardés sur cet ordinateur (ils sont restés sur le téléphone) : leurs messages sont écrits sans eux.
+}
+share-export-no-folder = Cet appareil ne partage par aucun dossier : nommez-en un avec --from.
+share-export-passphrase = La phrase de passe du partage :
+share-export-wrong = Ce n’est pas la phrase de passe de ce dossier de partage : rien n’a été écrit.
+share-exported = { $records } enregistrements de { $devices } appareils et { $files } fichiers écrits en clair dans { $folder } (README.txt dit ce qui est où).
+share-export-unread = { $count ->
+    [one] 1 enregistrement ou fichier ne s’ouvre pas avec cette phrase de passe (abîmé, ou d’un autre partage) : laissé de côté.
+   *[other] { $count } enregistrements ou fichiers ne s’ouvrent pas avec cette phrase de passe (abîmés, ou d’un autre partage) : laissés de côté.
 }
 store-export-clients-left = { $count ->
     [one] 1 fichier d’un client a été laissé de côté : ajoutez --clients pour l’écrire aussi.

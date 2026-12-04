@@ -65,6 +65,7 @@ mod spam;
 mod tasks;
 // Mail topics learned and measured on this device (sioul-learn).
 mod topics;
+mod waysout;
 
 #[allow(unused_imports)]
 use crate::files::Probe as _;
@@ -201,6 +202,12 @@ enum Command {
     /// OpenPGP keys: yours and others'.
     #[command(subcommand)]
     Pgp(pgp::PgpCommand),
+    /// The texts kept from your phones: written out for any other program.
+    #[command(subcommand)]
+    Texts(waysout::TextsCommand),
+    /// The sharing folder between your devices: written out plain with its passphrase.
+    #[command(subcommand)]
+    Share(waysout::ShareCommand),
     /// Contacts and calendars on a CardDAV and CalDAV server: add an account, sync.
     #[command(subcommand)]
     Dav(dav::DavCommand),
@@ -524,6 +531,8 @@ fn main() -> ExitCode {
         Command::Remind { watch: true, session: for_session } => remind::watch(&session, for_session),
         Command::Shield { account, read } => shield_command(&session, account.as_deref(), read),
         Command::Mcp => mcp::run(&session),
+        Command::Texts(command) => waysout::texts(&session, command),
+        Command::Share(command) => waysout::share(&session, command),
         Command::Spam(command) => spam::run(&session, command),
         Command::Topics(command) => topics::run(&session, command),
         Command::Rules(command) => rules::run(&session, command),

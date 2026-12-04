@@ -11896,6 +11896,26 @@ store-exported = { $count ->
     [one] 1 file written in clear in { $folder }, in its standard format.
    *[other] { $count } files written in clear in { $folder }, each in its standard format (TOML, iCalendar, vCard, Maildir, JSON).
 }
+# The two ways out of the command line (sioul texts export, sioul share export).
+ways-out-in-sharing = That folder is the sharing folder, or inside it, and its sync app would carry it: give a folder of your own outside it.
+texts-export-keyring = Sioul cannot open the texts now: the keyring did not answer. Try again in a moment.
+texts-export-no-key = This computer holds no sharing key, so it keeps no texts: share your texts from your phone first (Settings ▸ Sharing).
+texts-exported = { $count ->
+    [one] 1 text written in { $folder }/texts.xml, as SMS Backup & Restore writes it ({ $media } media).
+   *[other] { $count } texts written in { $folder }/texts.xml, as SMS Backup & Restore writes them ({ $media } media).
+}
+texts-export-media-missing = { $count ->
+    [one] 1 picture or other media is not kept on this computer (it stayed on the phone): its text is written without it.
+   *[other] { $count } pictures or other media are not kept on this computer (they stayed on the phone): their texts are written without them.
+}
+share-export-no-folder = This device shares through no folder: name one with --from.
+share-export-passphrase = The sharing's passphrase:
+share-export-wrong = That is not the passphrase of this sharing folder: nothing was written.
+share-exported = { $records } records of { $devices } devices and { $files } files written plain in { $folder } (README.txt says what is where).
+share-export-unread = { $count ->
+    [one] 1 record or file did not open with this passphrase (damaged, or another sharing's): left out.
+   *[other] { $count } records or files did not open with this passphrase (damaged, or another sharing's): left out.
+}
 store-export-clients-left = { $count ->
     [one] 1 file of a client's was left out: add --clients to write it too.
    *[other] { $count } files of clients were left out: add --clients to write them too.

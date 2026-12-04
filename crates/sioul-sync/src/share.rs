@@ -59,6 +59,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
+// The sharing folder written plain, for a way out without Sioul (`sioul share export`).
+#[path = "share_export.rs"]
+pub mod export;
 #[path = "share_journal.rs"]
 mod journal;
 use journal::{Journal, Landed};

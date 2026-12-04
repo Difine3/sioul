@@ -373,7 +373,7 @@ pub(crate) fn get_unless(folder: &Path, key: &[u8; 32], hash: &str, target: &Pat
     }
 }
 
-fn get_from(folder: &Path, key: &[u8; 32], hash: &str, target: &Path) -> Result<(), Fault> {
+pub(crate) fn get_from(folder: &Path, key: &[u8; 32], hash: &str, target: &Path) -> Result<(), Fault> {
     let opened = open_into(folder, key, hash, target);
     if opened.is_err() {
         let _ = crate::files::remove_file(target);
