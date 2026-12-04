@@ -10,7 +10,9 @@
 // is chosen in a list. The keyboard browses it without a letter (BÉPO): Tab
 // from the search to the filters, the heads and the table; in the table, Up
 // and Down, Home and End, Page Up and Page Down, Enter to open, Space to
-// turn on or off. Every row shows its switch; one kept elsewhere is
+// turn on or off. The table takes the page's whole width, its When column
+// as wide as its words (one line when every rule shares what happens).
+// Every row shows its switch; one kept elsewhere is
 // switched there, its switch greyed here. The table is made off the window's thread
 // (`ask("rules-view")`, docs/store.md, "Threads"), and the switches are
 // written there too. A row opens its card (RuleEditor.qml): the rule, what it
@@ -141,13 +143,23 @@ ColumnLayout {
         return out.sort((a, b) => (typeof a.order === "number" ? a.order - b.order : String(a.order).localeCompare(String(b.order))))
     }
 
-    // A column's width on a computer: the switch's and the mark's fixed, the words' shared.
+    // What the When column needs: its longest words among the rows shown, and its head's.
+    readonly property real whenNeed: {
+        let most = cellFont.advanceWidth(tab.sioul.text("rules-col-when") + "  ▲") * 1.1 + 8
+        for (const row of tab.shown)
+            most = Math.max(most, cellFont.advanceWidth(row.when || ""))
+        return Math.ceil(most) + 4
+    }
+
+    // A column's width on a computer: the switch's and the mark's fixed; When as wide as its
+    // words need, at most a quarter of the room; the conditions and the action share the rest.
     function widthOf(id) {
         const fixed = { on: 64, mark: 72 }
         if (fixed[id] !== undefined)
             return fixed[id]
         const words = Math.max(120, tab.width - fixed.on - fixed.mark - 4 * tab.cellGap)
-        return Math.floor(words * (id === "when" ? 0.24 : 0.38))
+        const when = Math.min(Math.floor(words * 0.24), tab.whenNeed)
+        return id === "when" ? when : Math.floor((words - when) / 2)
     }
 
     // A row's switch can be pressed here: yours (unless the list is a newer Sioul's) or a preset's.
@@ -265,6 +277,20 @@ ColumnLayout {
     spacing: tab.theme.rowGap
     Component.onCompleted: tab.reload()
 
+    // The cells' words, measured for the When column, in the font a cell's Label has.
+    Label {
+        id: cellProbe
+
+        visible: false
+        Layout.preferredWidth: 0
+        Layout.preferredHeight: 0
+    }
+    FontMetrics {
+        id: cellFont
+
+        font: cellProbe.font
+    }
+
     Connections {
         target: tab.sioul
 
@@ -281,6 +307,7 @@ ColumnLayout {
 
     Label {
         Layout.fillWidth: true
+        Layout.maximumWidth: tab.theme.readable
         text: tab.sioul.text("rules-about")
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
@@ -308,6 +335,7 @@ ColumnLayout {
 
         Label {
             Layout.fillWidth: true
+            Layout.maximumWidth: tab.theme.readable
             text: tab.view.migrateText || ""
             textFormat: Text.PlainText
             wrapMode: Text.Wrap

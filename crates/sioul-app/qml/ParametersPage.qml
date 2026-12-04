@@ -434,14 +434,14 @@ Item {
             contentWidth: availableWidth
             clip: true
 
-            // The section's rows in a legible column, centred; Devices, and What reaches you's What
-            // comes when, the whole width (Your rules in the column: the pictures' review, point 2).
+            // The section's rows in a legible column, centred; Devices, What reaches you's What
+            // comes when and Rules (a table since 4 December 2026), the whole width.
             PageColumn {
                 id: column
 
                 theme: page.theme
                 room: scroll.availableWidth
-                wide: page.section === "devices" || (page.section === "attention" && (reaches.item as ReachesTab) !== null && (reaches.item as ReachesTab).view === "table")
+                wide: page.section === "devices" || page.section === "rules" || (page.section === "attention" && (reaches.item as ReachesTab) !== null && (reaches.item as ReachesTab).view === "table")
                 spacing: 6
 
                 Label {

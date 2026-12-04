@@ -294,6 +294,29 @@ Item {
             mock.late = false
         }
 
+        // On a computer: the page's whole width, five columns, every row's switch (one kept
+        // elsewhere greyed), When as wide as its words and the rest for the conditions and the action.
+        function test_a_computer_s_table() {
+            tab.width = 1000
+            waitForRendering(tab)
+            verify(find(tab, "rulesHead").visible && !find(tab, "rulesSortNarrow").visible)
+            const mine = find(tab.line("r1"), "ruleSwitch")
+            const kept = find(tab.line("read:route:1"), "ruleSwitch")
+            verify(mine.visible && mine.enabled && mine.checked)
+            verify(kept.visible && !kept.enabled && kept.checked, "kept elsewhere: its state, greyed")
+            const when = tab.widthOf("when")
+            verify(when < Math.floor((1000 - 64 - 72 - 4 * tab.cellGap) * 0.24), "When no wider than its words: " + when)
+            compare(find(tab.line("r1"), "ruleWhen").lineCount, 1, "\"When a message arrives\" on one line")
+            compare(tab.widthOf("conditions"), tab.widthOf("then"))
+            verify(64 + 72 + when + 2 * tab.widthOf("then") + 4 * tab.cellGap <= 1000)
+            // One trigger on every row shown: the column one line wide, the rest wider.
+            tab.whenFilter = "message/arrives"
+            verify(tab.widthOf("then") >= Math.floor((1000 - 64 - 72 - 4 * tab.cellGap - when) / 2))
+            tab.whenFilter = ""
+            tab.width = Qt.binding(() => root.width)
+            waitForRendering(tab)
+        }
+
         // The words and the two filters narrow the rows; accents and case aside.
         function test_search_and_filters() {
             tab.query = "SHÔP"

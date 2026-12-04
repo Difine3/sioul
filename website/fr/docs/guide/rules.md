@@ -24,7 +24,7 @@ Chaque règle est une ligne. Appuyez sur le titre d’une colonne pour trier le 
 
 **Au clavier**, aucune lettre ne fait rien, quelle que soit la disposition de votre clavier : Tab va de la recherche aux deux listes, aux titres des colonnes et au tableau ; dans le tableau, ↑ et ↓ vont d’une ligne à l’autre (↑ depuis la première revient à la recherche), Début et Fin vont à la première et à la dernière, Page précédente et Page suivante de dix en dix ; Entrée ouvre la fiche de la ligne, et Espace active ou éteint sa règle.
 
-**L’interrupteur** éteint une règle sans la retirer : éteinte, elle reste dans le tableau et ne fait rien, jusqu’à ce que vous la rallumiez.
+**L’interrupteur** éteint une règle sans la retirer : éteinte, elle reste dans le tableau et ne fait rien, jusqu’à ce que vous la rallumiez. Sur un ordinateur, le tableau prend toute la largeur de la page, et la colonne Quand seulement la place que ses mots demandent.
 
 **La colonne des marques** :
 

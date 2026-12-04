@@ -24,7 +24,7 @@ Each rule is a row. Press a column's head to sort the table by it, and again to 
 
 **With the keyboard**, no letter does anything, whatever your keyboard's layout: Tab goes from the search to the two lists, the columns' heads and the table; in the table, ↑ and ↓ move from row to row (↑ from the first row goes back to the search), Home and End go to the first and the last, Page Up and Page Down by ten; Enter opens the row's card, and Space turns its rule on or off.
 
-**The switch** turns a rule off without removing it: off, it stays in the table and does nothing, until you turn it on again.
+**The switch** turns a rule off without removing it: off, it stays in the table and does nothing, until you turn it on again. On a computer the table takes the page's whole width, and the When column only the room its words need.
 
 **The mark column**:
 
