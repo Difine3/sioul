@@ -121,9 +121,9 @@ public final class KeptCheck
             // Whole files.
             File card = new File(folder, "home-card.json");
             expect("none yet", Kept.text(card), null);
-            expect("written", Kept.writeText(card, "{\"porch\":\"A message from Camille\"}"), true);
-            expect("read back", Kept.text(card), "{\"porch\":\"A message from Camille\"}");
-            expect("nothing of it in clear", disk(card).contains("Camille"), false);
+            expect("written", Kept.writeText(card, "{\"porch\":\"A message from a stand-in sender\"}"), true);
+            expect("read back", Kept.text(card), "{\"porch\":\"A message from a stand-in sender\"}");
+            expect("nothing of it in clear", disk(card).contains("stand-in sender"), false);
             expect("sealed, as said at its head", disk(card).startsWith("sioul-kept 1\n"), true);
             File other = new File(folder, "home-card-opened");
             Files.copy(card.toPath(), other.toPath());
