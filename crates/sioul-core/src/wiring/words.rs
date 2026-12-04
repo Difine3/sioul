@@ -245,7 +245,8 @@ fn values(field: &str, kind: Value, list: &[String], names: &Names, tr: &Transla
             Value::Contact => named(&names.contacts, v),
             Value::Account => named(&names.accounts, v),
             Value::List => named(&names.lists, v),
-            Value::Model => quoted(tr, &named(&names.models, v)),
+            // A model of Sioul's own (a preset's) by its name in your language, never its id.
+            Value::Model => quoted(tr, &crate::wiring::engine::builtin_model(v, tr).map_or_else(|| named(&names.models, v), |m| m.name)),
             Value::Days => crate::rules::DAYS.iter().position(|d| *d == v).map_or_else(|| v.to_string(), |i| tr.text(&format!("weekday-{}", i + 1), None)),
             Value::Date => v.parse::<jiff::civil::Date>().map_or_else(|_| v.to_string(), |d| tr.day_month(d)),
             Value::Level => said(tr, &format!("rules-level-{v}"), None).unwrap_or_else(|| v.to_string()),
@@ -499,6 +500,9 @@ mod tests {
             for preset in declare::presets() {
                 let said = sentence(&preset.rule, &n, &tr);
                 assert!(!said.contains("rule-") && !said.contains("rules-") && !said.contains("  ") && !said.contains(" ,"), "{language} {}: {said}", preset.id);
+                // The table's Then column of a preset's row: a model of Sioul's own by its name, never "sioul:…".
+                let then = then_part(&preset.rule, &n, &tr);
+                assert!(!then.contains("sioul:"), "{language} {}: {then}", preset.id);
             }
             for kind in declare::TYPES {
                 for event in kind.events {
