@@ -366,6 +366,25 @@ fn open_profile(profile: &Folders) -> Option<Arc<Store>> {
     }
 }
 
+/// The profile's store gone from this process once the profile went back in
+/// clear (`Store::unseal_in_place`): unmounted, no longer taken for sealed,
+/// so that what this process writes from now on is the profile's, in clear,
+/// and never lands in the store that was removed (where it would be lost, and
+/// its blobs would make a later sealing refuse: the review of 4 December 2026, S2).
+pub(crate) fn forget_profile(folders: &Folders) {
+    let config = normal(&folders.config);
+    SEALED_PROFILES.write().unwrap_or_else(std::sync::PoisonError::into_inner).retain(|sealed| *sealed != config);
+    unmount(folders);
+    // The guards `open_profile` kept: dropped (each unmounts what is unmounted already).
+    let gone: Vec<Mounted> = {
+        let mut mounts = PROFILE_MOUNTS.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (gone, kept) = std::mem::take(&mut *mounts).into_iter().partition(|m: &Mounted| m.0.profile() == folders);
+        *mounts = kept;
+        gone
+    };
+    drop(gone);
+}
+
 /// The profile's own store as this program reaches it: the one mounted over
 /// its folders, else opened now by the program's opener (`set_opener`).
 /// `Ok(None)`: the profile holds no store (a phone, a profile in clear).

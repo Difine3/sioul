@@ -65,7 +65,7 @@ pub(crate) fn state_json() -> serde_json::Value {
     };
     serde_json::json!({
         "line": line,
-        "offer": asked_here() && !sealed() && state.busy.is_empty(),
+        "offer": asked_here() && !sealed() && state.busy.is_empty() && !state.closing,
         "unseal": asked_here() && sealed() && state.busy.is_empty() && !state.closing,
         "busy": state.busy,
         "done": state.done,
@@ -144,7 +144,13 @@ pub(crate) fn unseal() -> bool {
     std::thread::spawn(|| {
         // Sioul's other processes keep the store they opened for their life: ended first.
         let _ = crate::steps::java("end-others", "{}");
-        let result = sioul_core::sealed::opened().map_err(|e| e.to_string()).and_then(|store| store.unseal_in_place(&progress).map_err(|e| e.to_string()));
+        // Once the store went, the lock still held: the processes Android started again meanwhile
+        // (the listener rebound, an alarm) ended too, before any writer of theirs that waited for
+        // the lock writes into the store that went.
+        let others_ended = || {
+            let _ = crate::steps::java("end-others", "{}");
+        };
+        let result = sioul_core::sealed::opened().map_err(|e| e.to_string()).and_then(|store| store.unseal_in_place(&progress, &others_ended).map_err(|e| e.to_string()));
         match result {
             Ok(_) => {
                 end(crate::backend::tr().text("store-phone-unsealed", None));

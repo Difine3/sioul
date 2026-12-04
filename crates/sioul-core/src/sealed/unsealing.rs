@@ -80,7 +80,14 @@ impl Store {
     /// (done, of) as each file is copied. A file that does not open stops it
     /// all: nothing changed, the store still the profile's, and the paths that
     /// did not open given in the error. How many files are in clear.
-    pub fn unseal_in_place(&self, progress: &dyn Fn(usize, usize)) -> Result<usize, Error> {
+    ///
+    /// Once the store went, with the profile's lock still held: this process
+    /// lets it go (`files::forget_profile`, and the process's store when it is
+    /// this one), so that what it writes from then on is in clear, and
+    /// `ended` is called, where the caller ends Sioul's other processes, which
+    /// keep the store they opened: a writer of theirs that waited for the lock
+    /// never writes into the store that went (the review of 4 December 2026, S2).
+    pub fn unseal_in_place(&self, progress: &dyn Fn(usize, usize), ended: &dyn Fn()) -> Result<usize, Error> {
         let folders = self.profile().clone();
         // Held for the whole run, before the profile's lock (the order `finish_unsealing` takes
         // them in): a process that starts meanwhile never rolls back the copy being made.
@@ -129,6 +136,11 @@ impl Store {
             disk::place(&ready(&folders), |out| out.write_all(b"every file of the store is in clear beside\n")).map_err(io)?;
             crash(Step::AfterReady).map_err(io)?;
             finish(&folders)?;
+            super::files::forget_profile(&folders);
+            if super::opened().is_ok_and(|opened| *opened.profile() == folders) {
+                super::uninstall();
+            }
+            ended();
             Ok(now.len())
         })();
         if let Err(e) = &result
@@ -344,7 +356,7 @@ mod tests {
         let (base, folders) = made("whole");
         let store = Store::open(&folders, &RootKey::test(), Options::default()).unwrap();
         let told = std::sync::Mutex::new(Vec::new());
-        let count = store.unseal_in_place(&|done, of| told.lock().unwrap().push((done, of))).unwrap();
+        let count = store.unseal_in_place(&|done, of| told.lock().unwrap().push((done, of)), &|| {}).unwrap();
         assert_eq!(count, FILES.len() + 1);
         assert_eq!(told.lock().unwrap().last().copied(), Some((count, count)), "the progress told to the end");
         in_clear(&folders);
@@ -368,7 +380,7 @@ mod tests {
             let (base, folders) = made(&format!("killed-{i}"));
             let store = Store::open(&folders, &RootKey::test(), Options::default()).unwrap();
             CRASH.with(|c| c.set(Some((*step, *n))));
-            assert!(store.unseal_in_place(&|_, _| {}).is_err(), "{step:?} {n}: stopped");
+            assert!(store.unseal_in_place(&|_, _| {}, &|| {}).is_err(), "{step:?} {n}: stopped");
             CRASH.with(|c| c.set(None));
             drop(store);
             assert_eq!(finish_unsealing(&folders).unwrap(), *then, "{step:?} {n}");
@@ -390,16 +402,52 @@ mod tests {
         let store = Store::open(&folders, &RootKey::test(), Options::default()).unwrap();
         let seen = std::sync::Mutex::new(Vec::new());
         store
-            .unseal_in_place(&|done, _| {
-                if done == 2 {
-                    let folders = folders.clone();
-                    let found = std::thread::spawn(move || finish_unsealing(&folders).unwrap()).join().unwrap();
-                    seen.lock().unwrap().push(found);
-                }
-            })
+            .unseal_in_place(
+                &|done, _| {
+                    if done == 2 {
+                        let folders = folders.clone();
+                        let found = std::thread::spawn(move || finish_unsealing(&folders).unwrap()).join().unwrap();
+                        seen.lock().unwrap().push(found);
+                    }
+                },
+                &|| {},
+            )
             .unwrap();
         in_clear(&folders);
         assert_eq!(*seen.lock().unwrap(), vec![Unsealing::Running], "the other start left it alone");
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+    #[test]
+    fn once_back_in_clear_this_process_writes_in_clear_and_the_others_are_ended_under_the_lock() {
+        // The profile reached through its paths, as a phone's processes reach it (S2).
+        let (base, folders) = made("written-after");
+        let store = std::sync::Arc::new(Store::open(&folders, &RootKey::test(), Options::default()).unwrap());
+        let _mounted = super::super::files::mount(store.clone());
+        let config = folders.config.join("config.toml");
+        assert!(super::super::files::read(&config).is_ok_and(|b| b.starts_with(b"[device]")), "read sealed first");
+        let ended = std::sync::Mutex::new(None);
+        store
+            .unseal_in_place(&|_, _| {}, &|| {
+                // Still under the lock: another process's writer cannot get in now.
+                let held = super::super::lock::try_exclusive(&ProfileLock::path(&folders));
+                let other = std::thread::spawn({
+                    let folders = folders.clone();
+                    move || super::super::lock::try_exclusive(&ProfileLock::path(&folders)).map(|held| held.is_some())
+                })
+                .join()
+                .unwrap();
+                *ended.lock().unwrap() = Some((held.is_ok(), other.ok()));
+            })
+            .unwrap();
+        assert_eq!(*ended.lock().unwrap(), Some((true, Some(false))), "ended while the profile's lock was held");
+        in_clear(&folders);
+        // This process's next write lands in clear, where the profile now is; no store made again.
+        super::super::files::write(&config, b"[device]\nname = \"after\"\n").unwrap();
+        assert_eq!(plain(&folders, "config/config.toml").as_deref(), Some("[device]\nname = \"after\"\n"));
+        for root in Root::ALL {
+            assert!(!folders.sealed(root).exists(), "{root:?}: no store folder made again");
+        }
         let _ = std::fs::remove_dir_all(base);
     }
 
@@ -423,7 +471,7 @@ mod tests {
                 }
             }
         }
-        let e = store.unseal_in_place(&|_, _| {}).unwrap_err();
+        let e = store.unseal_in_place(&|_, _| {}, &|| {}).unwrap_err();
         assert!(e.to_string().contains("do not open"), "{e}");
         assert!(folders.store_file().exists(), "the store kept");
         for root in Root::ALL {
@@ -483,7 +531,7 @@ mod tests {
                     store.write(&quiet, b"paused = false\n", How::default()).unwrap();
                     store.write(&fresh, b"fresh = 1\n", How::default()).unwrap();
                 }
-            })
+            }, &|| {})
             .unwrap();
         assert_eq!(plain(&folders, "state/quiet.toml").as_deref(), Some("paused = false\n"), "the newest content");
         assert_eq!(plain(&folders, "data/records/fresh.toml").as_deref(), Some("fresh = 1\n"), "a file new meanwhile");
