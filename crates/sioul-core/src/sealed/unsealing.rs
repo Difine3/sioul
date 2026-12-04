@@ -21,13 +21,15 @@
 //!   Sioul's programs, before a file is read (`finish_unsealing`): each step
 //!   looks at what is there, so that it is done once whatever was done before.
 //!
-//! The profile's lock is held exclusive throughout, so that no other writer
-//! of Sioul writes meanwhile. A process that opened the store before keeps it
+//! The copy is made without the profile's lock, so that the window goes on
+//! meanwhile; then, under the lock held exclusive (no writer of Sioul's), each
+//! file written since its copy, or new, is copied again, and the store goes. A process that opened the store before keeps it
 //! for its life (`files::open_profile`): the caller ends Sioul's other
 //! processes before and after, and its own.
 
 use super::disk::{self, Step, crash};
 use super::{Error, Folders, Kind, LogicalPath, ProfileLock, Root, Store};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 /// Each folder's staged copy in clear.
@@ -68,37 +70,36 @@ impl Store {
     /// did not open given in the error. How many files are in clear.
     pub fn unseal_in_place(&self, progress: &dyn Fn(usize, usize)) -> Result<usize, Error> {
         let folders = self.profile().clone();
-        let _lock = ProfileLock::exclusive(&folders)?;
-        // A copy an earlier try left: begun again from nothing.
-        roll_back(&folders)?;
-        let mut all: Vec<(LogicalPath, Kind)> = Vec::new();
-        for root in Root::ALL {
-            let top = LogicalPath::new(root.name())?;
-            let mut folders_here = self.folders(&top)?;
-            if !folders_here.contains(&top) {
-                folders_here.push(top.clone());
-            }
-            for folder in folders_here {
-                all.extend(self.list(&folder)?.into_iter().map(|entry| (entry.path, entry.kind)));
-            }
+        // A copy an earlier try left: begun again from nothing (under the lock, a moment).
+        {
+            let _lock = ProfileLock::exclusive(&folders)?;
+            roll_back(&folders)?;
         }
+        let mut staged_at: BTreeMap<LogicalPath, u64> = BTreeMap::new();
         let mut damaged = Vec::new();
-        let staged = (|| -> Result<(), Error> {
-            for (done, (path, kind)) in all.iter().enumerate() {
-                let bytes = match kind {
-                    Kind::File => self.read(path).map(|o| o.map(|o| o.bytes)),
-                    Kind::Lines => self.read_lines(path).map(|l| l.map(|l| l.lines.into_iter().map(|(_, line)| line + "\n").collect::<String>().into_bytes())),
-                };
-                match bytes {
-                    Ok(Some(bytes)) => {
-                        let target = staged_place(&folders, path).ok_or_else(|| Error::Io(format!("{path}: no folder for it")))?;
-                        disk::place(&target, |out| out.write_all(&bytes)).map_err(io)?;
-                    }
-                    Ok(None) => {}
-                    Err(_) => damaged.push(path.to_string()),
-                }
+        let result = (|| -> Result<usize, Error> {
+            // First every file staged without the profile's lock: the window goes on meanwhile
+            // (a phone's), and what it writes now is staged again below.
+            let all = self.every_file()?;
+            for (done, entry) in all.iter().enumerate() {
+                self.stage_one(&folders, entry, &mut staged_at, &mut damaged)?;
                 crash(Step::Staged).map_err(io)?;
                 progress(done + 1, all.len());
+            }
+            // Then, under the lock held exclusive (no writer of Sioul's meanwhile), what
+            // changed since its copy, or came, staged again; what went, its copy removed.
+            let _lock = ProfileLock::exclusive(&folders)?;
+            let now = self.every_file()?;
+            let present: std::collections::BTreeSet<&LogicalPath> = now.iter().map(|e| &e.path).collect();
+            for entry in &now {
+                if staged_at.get(&entry.path) != Some(&entry.generation) {
+                    self.stage_one(&folders, entry, &mut staged_at, &mut damaged)?;
+                }
+            }
+            for gone in staged_at.keys().filter(|path| !present.contains(path)) {
+                if let Some(place) = staged_place(&folders, gone) {
+                    let _ = std::fs::remove_file(place);
+                }
             }
             if !damaged.is_empty() {
                 return Err(Error::Io(format!("these files do not open, so nothing was put back in clear: {}", damaged.join(", "))));
@@ -111,17 +112,51 @@ impl Store {
             }
             crash(Step::BeforeReady).map_err(io)?;
             disk::place(&ready(&folders), |out| out.write_all(b"every file of the store is in clear beside\n")).map_err(io)?;
-            Ok(())
+            crash(Step::AfterReady).map_err(io)?;
+            finish(&folders)?;
+            Ok(now.len())
         })();
-        if let Err(e) = staged {
-            if !matches!(&e, Error::Io(text) if disk::is_crash(&std::io::Error::other(text.clone()))) {
-                let _ = roll_back(&folders);
-            }
-            return Err(e);
+        if let Err(e) = &result
+            && !matches!(e, Error::Io(text) if disk::is_crash(&std::io::Error::other(text.clone())))
+            && !ready(&folders).exists()
+        {
+            let _ = roll_back(&folders);
         }
-        crash(Step::AfterReady).map_err(io)?;
-        finish(&folders)?;
-        Ok(all.len() - damaged.len())
+        result
+    }
+
+    /// Every file of the store, by its folders' lists.
+    fn every_file(&self) -> Result<Vec<super::Entry>, Error> {
+        let mut all = Vec::new();
+        for root in Root::ALL {
+            let top = LogicalPath::new(root.name())?;
+            let mut folders_here = self.folders(&top)?;
+            if !folders_here.contains(&top) {
+                folders_here.push(top.clone());
+            }
+            for folder in folders_here {
+                all.extend(self.list(&folder)?);
+            }
+        }
+        Ok(all)
+    }
+
+    /// One file written in clear beside, its generation noted; one that does not open noted as damaged.
+    fn stage_one(&self, folders: &Folders, entry: &super::Entry, staged_at: &mut BTreeMap<LogicalPath, u64>, damaged: &mut Vec<String>) -> Result<(), Error> {
+        let bytes = match entry.kind {
+            Kind::File => self.read(&entry.path).map(|o| o.map(|o| o.bytes)),
+            Kind::Lines => self.read_lines(&entry.path).map(|l| l.map(|l| l.lines.into_iter().map(|(_, line)| line + "\n").collect::<String>().into_bytes())),
+        };
+        match bytes {
+            Ok(Some(bytes)) => {
+                let target = staged_place(folders, &entry.path).ok_or_else(|| Error::Io(format!("{}: no folder for it", entry.path)))?;
+                disk::place(&target, |out| out.write_all(&bytes)).map_err(io)?;
+                staged_at.insert(entry.path.clone(), entry.generation);
+            }
+            Ok(None) => {}
+            Err(_) => damaged.push(entry.path.to_string()),
+        }
+        Ok(())
     }
 }
 
@@ -388,6 +423,28 @@ mod tests {
         }
         assert_eq!(store.read(&LogicalPath::new("data/records/late.toml").unwrap()).unwrap().map(|o| o.bytes).as_deref(), Some(&b"late = true\n"[..]), "the file written between two turns taken");
         assert_eq!(store.plain_files_left(), 0);
+        let _ = std::fs::remove_dir_all(base);
+    }
+
+
+    #[test]
+    fn a_file_written_while_it_goes_back_in_clear_is_its_newest() {
+        let (base, folders) = made("written-meanwhile");
+        let store = Store::open(&folders, &RootKey::test(), Options::default()).unwrap();
+        let quiet = LogicalPath::new("state/quiet.toml").unwrap();
+        let fresh = LogicalPath::new("data/records/fresh.toml").unwrap();
+        // The window writes while the copy is made, without the lock: changed after its copy, and new.
+        store
+            .unseal_in_place(&|done, _| {
+                if done == FILES.len() {
+                    store.write(&quiet, b"paused = false\n", How::default()).unwrap();
+                    store.write(&fresh, b"fresh = 1\n", How::default()).unwrap();
+                }
+            })
+            .unwrap();
+        assert_eq!(plain(&folders, "state/quiet.toml").as_deref(), Some("paused = false\n"), "the newest content");
+        assert_eq!(plain(&folders, "data/records/fresh.toml").as_deref(), Some("fresh = 1\n"), "a file new meanwhile");
+        assert!(!folders.store_file().exists());
         let _ = std::fs::remove_dir_all(base);
     }
 

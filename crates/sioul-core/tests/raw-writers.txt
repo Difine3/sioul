@@ -1201,6 +1201,7 @@ sioul-core/src/sealed/unsealing.rs	finish	1	std::fs::remove_file(&store_aside)
 sioul-core/src/sealed/unsealing.rs	finish	1	std::fs::remove_file(ready(folders))
 sioul-core/src/sealed/unsealing.rs	place_all	1	std::fs::rename(entry.path(), &target)
 sioul-core/src/sealed/unsealing.rs	finish_unsealing	1	std::fs::remove_dir_all(&aside)
+sioul-core/src/sealed/unsealing.rs	unseal_in_place	1	std::fs::remove_file(place)
 
 # sioul-core/src/sealed/moving.rs: the move, each plain file sealed where it lies, renamed aside, checked, then removed, or put back as it was; a copy a cut left aside found again: as it came.
 sioul-core/src/sealed/moving.rs	seal_plain	1	std::fs::remove_file(place)
