@@ -1225,22 +1225,40 @@ pub(crate) fn missing_standard(listed: &[Folder], gmail: bool) -> Vec<(Role, &'s
         .collect()
 }
 
+/// The standard folders a server refused to make, by account and name, for
+/// this process's life (`standard_folders`): a mailbox given without the right
+/// to make folders is asked once, not at every sync.
+static REFUSED: std::sync::Mutex<BTreeSet<(String, &'static str)>> = std::sync::Mutex::new(BTreeSet::new());
+
+/// The standard folders still to try for `account`: those not refused here before (`REFUSED`).
+fn not_refused(account: &str, missing: Vec<(Role, &'static str)>) -> Vec<(Role, &'static str)> {
+    let refused = REFUSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    missing.into_iter().filter(|(_, name)| !refused.contains(&(account.to_string(), *name))).collect()
+}
+
 /// Makes the standard folders the mailbox lacks (`missing_standard`), without
 /// asking: the one kind of server resource Sioul makes by itself (B64). A
-/// server that refuses one is said in the log, and the rest of the sync goes
-/// on; the list kept here is the server's after them.
+/// server that refuses one is said in the log once, not asked again until
+/// Sioul starts again (`REFUSED`), and the rest of the sync goes on; the list
+/// kept here is the server's after them.
 pub(crate) async fn standard_folders(session: &mut Imap, account: &Account, listed: Vec<Folder>) -> Result<Vec<Folder>, SyncError> {
-    if missing_standard(&listed, false).is_empty() {
+    if not_refused(&account.id, missing_standard(&listed, false)).is_empty() {
         return Ok(listed);
     }
     let gmail = imap::within(COMMAND, session.capabilities()).await?.map_err(imap::server)?.has_str("X-GM-EXT-1");
-    let missing = missing_standard(&listed, gmail);
+    let missing = not_refused(&account.id, missing_standard(&listed, gmail));
     if missing.is_empty() {
         return Ok(listed);
     }
     for (role, name) in missing {
-        if let Err(e) = role_folder(session, account, role, name).await {
-            eprintln!("{}: the standard folder {name} could not be made: {e:?}", account.id);
+        match role_folder(session, account, role, name).await {
+            Ok(_) => {}
+            // Refused by the server (NO, BAD): remembered; a dropped connection is tried at the next sync.
+            Err(e @ SyncError::Server(_)) => {
+                REFUSED.lock().unwrap_or_else(std::sync::PoisonError::into_inner).insert((account.id.clone(), name));
+                eprintln!("{}: the server refused to make the standard folder {name}, not asked again until Sioul starts again: {e:?}", account.id);
+            }
+            Err(e) => eprintln!("{}: the standard folder {name} could not be made: {e:?}", account.id),
         }
     }
     let listed = list(session).await?;
@@ -1316,6 +1334,11 @@ mod tests {
         let hidden = [folder("INBOX", Some("/"), None), folder("[Gmail]/Sent Mail", Some("/"), Some(Role::Sent)), folder("[Gmail]/Drafts", Some("/"), Some(Role::Drafts))];
         assert_eq!(all(&hidden), ["Trash", "Junk", "Archive"]);
         assert!(missing_standard(&hidden, true).is_empty(), "Gmail's labels are never made");
+        // A server that refused one (no right to make folders): not asked again by this process.
+        REFUSED.lock().unwrap().insert(("refusing".to_string(), "Junk"));
+        let missing = || missing_standard(&[folder("INBOX", Some("/"), None)], false);
+        assert_eq!(not_refused("refusing", missing()).into_iter().map(|(_, n)| n).collect::<Vec<_>>(), ["Trash", "Archive", "Sent", "Drafts"]);
+        assert_eq!(not_refused("another", missing()).len(), 5, "another account is asked");
     }
 
     #[test]
