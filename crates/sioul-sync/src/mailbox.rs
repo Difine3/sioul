@@ -1196,14 +1196,25 @@ async fn expunge(session: &mut Imap, uid: &str, uidplus: bool) -> Result<(), Syn
 /// automatically without asking, they are required").
 pub(crate) const STANDARD: [(Role, &str); 5] = [(Role::Trash, "Trash"), (Role::Junk, "Junk"), (Role::Archive, "Archive"), (Role::Sent, "Sent"), (Role::Drafts, "Drafts")];
 
+/// The folder of `listed` that stands for `role` before Sioul makes one: by the
+/// server's special-use flag or the names in use (`folders::preferred`), else by
+/// its name in any language Sioul knows (`words::folders_everywhere`): a server
+/// names its folders in its own language, whatever you read, and a "Trash"
+/// made beside an unflagged "Papierkorb" would split the bin in two.
+fn standing<'a>(listed: &'a [Folder], role: Role, everywhere: &sioul_core::words::FolderWords) -> Option<&'a Folder> {
+    folders::preferred(listed, role).or_else(|| listed.iter().find(|f| !f.special && folders::role_in(everywhere, &f.name, None) == role))
+}
+
 /// The standard folders `listed` lacks: each found first by its special-use
-/// flag (`\Junk`, `\Trash`…), then by its usual names in each language
-/// (`words.folders`: Junk is often "Spam", "Indésirables" or "Courrier
-/// indésirable"); an archive is there when all mail is (Gmail's "All Mail").
+/// flag (`\Junk`, `\Trash`…), then by its usual names in every language
+/// Sioul knows (`standing`: Junk is often "Spam", "Indésirables" or "Courrier
+/// indésirable", the bin "Papierkorb" or "Cestino"); an archive is there when
+/// all mail is (Gmail's "All Mail").
 pub(crate) fn missing_standard(listed: &[Folder]) -> Vec<(Role, &'static str)> {
+    let everywhere = sioul_core::words::folders_everywhere();
     STANDARD
         .into_iter()
-        .filter(|(role, _)| folders::preferred(listed, *role).is_none() && !(*role == Role::Archive && folders::preferred(listed, Role::All).is_some()))
+        .filter(|(role, _)| standing(listed, *role, &everywhere).is_none() && !(*role == Role::Archive && folders::preferred(listed, Role::All).is_some()))
         .collect()
 }
 
@@ -1228,11 +1239,12 @@ pub(crate) async fn standard_folders(session: &mut Imap, account: &Account, list
 
 /// The server name of the folder for `role`; made, with `name`, when the server has none.
 pub(crate) async fn role_folder(session: &mut Imap, account: &Account, role: Role, name: &str) -> Result<String, SyncError> {
-    if let Some(folder) = folders::preferred(&folders(&account.id), role) {
+    let everywhere = sioul_core::words::folders_everywhere();
+    if let Some(folder) = standing(&folders(&account.id), role, &everywhere) {
         return Ok(folder.name.clone());
     }
     let listed = list(session).await?;
-    if let Some(folder) = folders::preferred(&listed, role) {
+    if let Some(folder) = standing(&listed, role, &everywhere) {
         let name = folder.name.clone();
         save(&account.id, &listed)?;
         return Ok(name);
@@ -1279,6 +1291,13 @@ mod tests {
             let named = [folder("INBOX", Some("."), None), folder(junk, Some("."), None), folder("INBOX.Trash", Some("."), None), folder("INBOX.Sent", Some("."), None)];
             assert_eq!(all(&named), ["Archive", "Drafts"], "{junk}");
         }
+        // Named in a language the person does not read (the built-in words are French and
+        // English): never made a second time beside it.
+        let german = [folder("INBOX", Some("/"), None), folder("Papierkorb", Some("/"), None), folder("Gesendet", Some("/"), None), folder("Entwürfe", Some("/"), None), folder("Archiv", Some("/"), None), folder("Spam", Some("/"), None)];
+        assert_eq!(folders::role_of("Papierkorb", None), Role::Other, "not a word of the languages read");
+        assert!(all(&german).is_empty(), "{:?}", all(&german));
+        let italian = [folder("INBOX", Some("."), None), folder("INBOX.Cestino", Some("."), None), folder("INBOX.Posta inviata", Some("."), None)];
+        assert_eq!(all(&italian), ["Junk", "Archive", "Drafts"]);
         // Gmail: all mail stands for the archive.
         let gmail = [folder("INBOX", Some("/"), None), folder("[Gmail]/All Mail", Some("/"), Some(Role::All)), folder("[Gmail]/Spam", Some("/"), Some(Role::Junk)), folder("[Gmail]/Trash", Some("/"), Some(Role::Trash)), folder("[Gmail]/Sent Mail", Some("/"), Some(Role::Sent)), folder("[Gmail]/Drafts", Some("/"), Some(Role::Drafts))];
         assert!(all(&gmail).is_empty());

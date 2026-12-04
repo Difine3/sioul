@@ -1111,6 +1111,28 @@ pub fn set_current(words: Arc<Words>) {
     }
 }
 
+/// Mail folders' names in every language Sioul has a pack for, after those in
+/// use (`current`, your own changes included): a server names its folders in
+/// its own language, whatever you read. For what Sioul makes on a server
+/// (sioul-sync's `mailbox::missing_standard`, `role_folder`): a folder named so
+/// in any language is never made a second time beside it ("Trash" beside
+/// "Papierkorb").
+pub fn folders_everywhere() -> FolderWords {
+    static EVERY: LazyLock<FolderWords> = LazyLock::new(|| {
+        let languages: Vec<String> = available_languages().into_iter().map(str::to_string).collect();
+        typed(&lists(&in_use(newest(), &languages, &[]), None), languages, Vec::new()).folders
+    });
+    let mine = current().folders.clone();
+    let both = |mine: Vec<String>, every: &[String]| deduplicated(mine.into_iter().chain(every.iter().cloned()).collect());
+    FolderWords {
+        sent: both(mine.sent, &EVERY.sent),
+        drafts: both(mine.drafts, &EVERY.drafts),
+        junk: both(mine.junk, &EVERY.junk),
+        trash: both(mine.trash, &EVERY.trash),
+        archive: both(mine.archive, &EVERY.archive),
+    }
+}
+
 /// The packs built in, with one payment processor's wording added as its
 /// users would add it under `[words]` (the shipped packs leave it out, as
 /// one person's): what the tests of payments read.
