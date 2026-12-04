@@ -10,7 +10,7 @@ For a health professional, an appointment, a contact card or a message that name
 
 Sioul is a program on your devices: it hosts nothing, and nothing goes to its developer. A certification belongs to a host, never to a program, so Sioul is not certified and cannot be. What Sioul can do is send everything it keeps off your devices to one place you choose. Two places are open to patients' data:
 
-- **A certified host.** A Nextcloud at a host whose certificate covers it holds your agendas and contacts, the folder between your devices and your notes: everything Sioul sends off your devices, in one place ([Choosing a Nextcloud host](#choosing-a-nextcloud-host), [Setting Sioul up with it](#setting-sioul-up-with-it)).
+- **A certified host.** A Nextcloud at a host whose certificate covers it holds your agendas and contacts, the folder between your devices and your notes: everything Sioul sends off your devices, in one place ([Choosing a Nextcloud host](#choosing-a-nextcloud-host), [Setting Sioul up with it](#setting-sioul-up-with-it)). Where to begin among the big providers: [Choosing where it is hosted](#where-to-begin).
 - **Nobody else.** Your own devices, and a server you own and run yourself ([Without a host](#without-a-host)).
 
 Sioul draws one line through what you keep ([Yours, and your patients'](#yours-and-your-patients)): **your notes, papers and letters are yours**, about you alone, and stay ordinary files that Nextcloud Notes, an Obsidian vault and any file manager open; **a client's file is the one place for a client or a patient**, sealed on your devices and between them.
@@ -47,6 +47,54 @@ Write a patient's words in their client's file, never in a note, a paper or a le
 
 Where you work, check the law.
 
+## Choosing where it is hosted: where to begin {#where-to-begin}
+
+!!! warning "Checked on 4 December 2026: where to begin, not advice"
+    What follows was read on 4 December 2026, in the Agence du numérique en santé's [list of certified hosts](https://esante.gouv.fr/produits-services/cybersecurite/hds/liste-des-hebergeurs-certifies) and on each provider's own pages. Certificates, what they cover, plans and contracts change. This is where to begin your own search, not advice and not an endorsement: Sioul guarantees nothing about any provider. Check the official list and each provider's own page at the time you read this, and the contract you sign.
+
+**Why it matters.** In France, whoever keeps your patients' data on their servers must be certified for it, and the Agency holds that « le chiffrement n'a pas d'impact sur l'obligation de certification » (FAQ updated 21 April 2026): data sealed by Sioul at a provider still call for a certified provider ([The rule, in France](#the-rule-in-france)). Sealing still counts: a breach then reveals nothing readable, and the GDPR spares telling each patient of a breach of data made unintelligible (art. 34, 3, a; [What sealing still does](#what-sealing-still-does)).
+
+**Nothing hosted at a provider.** Agendas, task lists and address books kept on your devices only (marked with a disk, [Several agendas](agenda.md#several-agendas)) and your clients' files travel between your devices sealed. When that sharing goes through a peer-to-peer sync such as Syncthing, or through a server you own and run yourself, no provider holds them, and no certification is asked ([Without a host](#without-a-host)).
+
+**At a provider.** "On the list" is the Agency's list as captured on 4 December 2026, by its exact entry; the other columns give each provider's own words.
+
+| Provider | On the list | What the certificate covers, by its own page | Plan and contract | Access from outside the EEA, by its own statement | Its sync app on computers | Pages to check |
+|---|---|---|---|---|---|---|
+| Google (Workspace, Drive) | Yes: "GOOGLE LLC WORKSPACE", activities 1–5 | Google Workspace "when used by enterprise customers", Drive and Calendar among its products; no backup activity (6) | Workspace Business Standard or above for data stored in Europe (Business Starter has no data regions); the HDS addendum with Google Cloud France SARL, through Google's sales. Not a personal Google account | Yes, under the EU–U.S. Data Privacy Framework. Risk of access under a foreign law: "No" | Windows, macOS; none on Linux | [HDS page](https://cloud.google.com/security/compliance/hds), [statement of guarantees](https://services.google.com/fh/files/misc/hds2_representation_of_guarantees.pdf) |
+| Microsoft (Microsoft 365, OneDrive) | Yes: "MICROSOFT CORPORATION", activities 1, 2, 3, 4, 6 (its own page names all six: check the certificate) | Microsoft 365's "Core Online Services" provisioned from France and European Union geographies; Azure | A business Microsoft 365, with the HDS terms through Microsoft's licensing contact. A personal OneDrive is not among those services (inferred, not stated) | Its statement, on Microsoft's Service Trust Portal, could not be read without signing in (see under the table) | Windows, macOS; none on Linux | [HDS page](https://learn.microsoft.com/en-us/compliance/regulatory/offering-hds-france), [Regional Resources for France](https://servicetrust.microsoft.com/ViewPage/RegionalFrance) |
+| Amazon (AWS) | Yes: "AMAZON WEB SERVICES INC", activities 1–6 | The services under its ISO 27001 certificate, with data at rest in its six EEA regions. WorkDocs, its drive, closed on 25 April 2025 | An AWS account, with its data processing addendum and HDS addendum (AWS EMEA SARL) | Yes, under the Data Privacy Framework or standard contractual clauses. Risk under a foreign law: "No" | None: storage (S3) through another program, such as rclone | [HDS page](https://aws.amazon.com/compliance/hds/), [statement of guarantees](https://d1.awsstatic.com/onedam/marketing-channels/website/aws/en_US/whitepapers/compliance/AWS-HDS_v2_Certification.pdf) |
+| Box | Yes: "BOX, INC.", activities 1, 2, 3, 4, 6 | Box's platform, run on AWS and Google Cloud; storage in Europe through Box Zones | A business account: an updated agreement with Box, and a zone in Europe set by its administrator | Yes. Risk under a foreign law: "Yes; Box is headquartered in the United States" | Windows, macOS (Box Drive); none on Linux | [Trust Center](https://www.box.com/trust): certificate and statement of guarantees |
+| OVHcloud | Yes: "OVH GROUPE", activities 1–6 | Product by product (dedicated servers, Public Cloud, Object Storage and others), each with its own table | Servers or storage on a business account, its health data option switched on ([below](#choosing-a-nextcloud-host)) | « Non, aucun accès aux données depuis un pays tiers à l'Espace Économique Européen ». Foreign law: « Non » | None of its own: Nextcloud on its servers | [Statement of guarantees](https://docs.ovhcloud.com/fr/guides/account-and-service-management/account-information/hds-garanties) |
+| Scaleway | Yes: "SCALEWAY", activities 1–5 | Instances and Block Storage, activities 1 to 4 (its certificate in BSI's directory, read on 3 December 2026) | A contract for health data, servers in its Paris region ([below](#choosing-a-nextcloud-host)) | Its HDS page could not be read on 4 December 2026 | None of its own: Nextcloud on its servers | [HDS page](https://www.scaleway.com/en/security-and-compliance/hds/), [certificate](https://www.bsigroup.com/en-GB/products-and-services/assessment-and-certification/validation-and-verification/client-directory-certificate/HDS%20809731) |
+| Apple (iCloud) | No | — | — | — | Windows (iCloud for Windows), macOS; none on Linux | The list |
+| Dropbox | No | — | — | — | Linux, Windows, macOS | The list |
+| Infomaniak (kDrive) | No | — | — | — | Linux, Windows, macOS | The list |
+| Proton (Drive) | No | — | — | — | Windows, macOS; on Linux, a command line only | The list |
+| pCloud | No | — | — | — | Linux, Windows, macOS | The list |
+| Murena | No | — | — | — | Nextcloud's apps and eDrive; Sioul reaches it over WebDAV | The list |
+| Hetzner (Storage Share) | No | — | — | — | Not checked | The list |
+| IONOS | No | — | — | — | Not checked | The list |
+
+**Not on the list**, on 4 December 2026, under any name or brand searched: Apple, Dropbox, Infomaniak, Proton, pCloud, Murena, Hetzner and IONOS; a web search found no HDS certificate of theirs that day. In France, by the Agency's FAQ, your patients' data do not go there, sealed or not.
+
+**Nextcloud offers.** The list names companies, not products: a certified Nextcloud is found by the company that runs it. AZNetwork, Bretagne Telecom, Aqua Ray and Leviia, behind the Nextcloud offers [below](#choosing-a-nextcloud-host), were on it on 4 December 2026.
+
+**Each answer is the provider's own.** A statement of guarantees is a declaration, not a check. They can differ: Box answers that its subprocessors AWS and Google Cloud are exposed to a foreign law, where AWS and Google each answer "No" for themselves.
+
+**Microsoft and a foreign law.** Before the French Senate's inquiry commission on public procurement, on 10 June 2025, under oath, Microsoft France's director of public and legal affairs was asked whether data entrusted to Microsoft would never be handed to the U.S. government on an injunction without the French authorities' consent. The answer: « Non, je ne peux pas le garantir, mais, encore une fois, cela ne s'est encore jamais produit ».
+
+**How Sioul uses any of them.** Sioul has no connector for any drive, by design. On each device, a sync app (the provider's own, or another program that keeps a folder in step) keeps a plain folder, and Sioul seals what it writes there ([How it works](sharing.md#how-it-works)). WebDAV, an open protocol, is the one exception: with a Nextcloud, Sioul reaches the server itself. Nothing in Sioul changes from one drive to another. A certificate covers a drive only under the plan and the contract it names: the same app signed in to a personal account is not covered. On a phone, keep the folder on the device, not online only ([On Android](sharing.md#on-a-phone)).
+
+??? info "Sources, read on 4 December 2026"
+    - Agence du numérique en santé, list of certified hosts, <https://esante.gouv.fr/produits-services/cybersecurite/hds/liste-des-hebergeurs-certifies>: 413 hosts, all HDS 2.0, read whole on 4 December 2026. Each provider was searched by every name and brand above.
+    - Google: its HDS page, <https://cloud.google.com/security/compliance/hds>; its statement of guarantees (June 2025), <https://services.google.com/fh/files/misc/hds2_representation_of_guarantees.pdf>; Workspace's data regions (updated 3 December 2026), <https://knowledge.workspace.google.com/admin/compliance/choose-a-geographic-location-for-your-data>.
+    - Microsoft: its HDS page (6 August 2026), <https://learn.microsoft.com/en-us/compliance/regulatory/offering-hds-france>; its Service Trust Portal, not readable without signing in. The French Senate's record of 10 June 2025, <https://senat.fr/compte-rendu-commissions/20250609/ce_commande_publique.html>.
+    - Amazon: its HDS page, <https://aws.amazon.com/compliance/hds/>; its statement of guarantees (August 2026), <https://d1.awsstatic.com/onedam/marketing-channels/website/aws/en_US/whitepapers/compliance/AWS-HDS_v2_Certification.pdf>; its services in full shutdown, <https://docs.aws.amazon.com/general/latest/gr/full_shutdown_services.html>.
+    - Box: its Trust Center, <https://www.box.com/trust>, and the statement of guarantees it links (13 March 2026); "Box Achieves Health Data Hosting (HDS) Certification in France" (5 July 2023), <https://blog.box.com/box-achieves-health-data-hosting-hds-certification-france>; Box Zones, <https://www.box.com/en-gb/zones>.
+    - OVHcloud: its statement of guarantees (24 February 2025), <https://docs.ovhcloud.com/fr/guides/account-and-service-management/account-information/hds-garanties>.
+    - Scaleway: its HDS page, not readable on 4 December 2026; its certificate as read on 3 December 2026 (sources at the end of this page).
+    - The sync apps, from each provider's help pages, through a web search's summaries: <https://support.google.com/drive/answer/2375082>, <https://help.dropbox.com/installs/dropbox-desktop-app-for-linux>, <https://support.apple.com/103232>, <https://www.infomaniak.com/en/support/faq/617/install-kdrive-on-linux>, <https://proton.me/drive/download>, <https://www.pcloud.com/download-free-online-cloud-file-storage.html>; Box's and Microsoft's answers on their community forums on Linux.
+
 ## Choosing a Nextcloud host {#choosing-a-nextcloud-host}
 
 !!! warning "A pointer, not a guarantee"
@@ -59,7 +107,7 @@ Two kinds of offer fit, both at a host certified for what it does for you:
 
 Some companies sell a Nextcloud that they run on another company's certified servers. The law foresees it: your contract with them repeats the clauses of their contract with the certified host ([The rule, in France](#the-rule-in-france)). Ask which of the two is certified for running your Nextcloud and for its backups, and get it in writing.
 
-What does not fit: a Nextcloud at a host that is not certified, wherever its servers are; a sync app's cloud (Dropbox, Google Drive, OneDrive) carrying Sioul's folder or your notes.
+What does not fit: a Nextcloud at a host that is not certified, wherever its servers are; a sync app's cloud carrying Sioul's folder or your notes, unless its provider is certified for that drive under the plan and contract you have, which a personal account is not ([Where to begin](#where-to-begin)).
 
 ### Before you sign {#before-you-sign}
 
@@ -72,7 +120,7 @@ What does not fit: a Nextcloud at a host that is not certified, wherever its ser
 Sioul checks none of this for you ([What Sioul will not do for you](#what-sioul-will-not-do-for-you)).
 
 ??? note "What some hosts said of themselves, read on 3 December 2026"
-    A pointer only, like the rest of this section: what each host's own pages, terms and certificate said on 3 December 2026. The Agency's list was not read for this page, and no contract was. Sioul guarantees nothing about these hosts; check the list, the certificate and the contract yourself before you sign. Leaving a host out says nothing of it.
+    A pointer only, like the rest of this section: what each host's own pages, terms and certificate said on 3 December 2026. The Agency's list was not read for this table, and no contract was; on 4 December 2026 the list named AZNetwork, Bretagne Telecom, Aqua Ray and Leviia, and no entry under the names Medical Cloud or Axess. Sioul guarantees nothing about these hosts; check the list, the certificate and the contract yourself before you sign. Leaving a host out says nothing of it.
 
     | Host | What its pages say | Before you sign |
     |---|---|---|
