@@ -72,8 +72,10 @@ pub struct Prescription {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
     /// Its scanned paper, by its id in the wallet (`papers::Paper::id`): its
-    /// form chooses it, its line opens it. "" none. An older Sioul (0.1.0)
-    /// passes over it, and drops it when it saves this file again.
+    /// form chooses it, its line opens it. "" none. It stays on the device
+    /// that tied it (the sharing's `HEALTH_RULES`): a Sioul before it
+    /// (0.1.0, c16b0c4f) writes this file without it at every dose marked,
+    /// and its prescriptions, sent whole, would untie it everywhere.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub paper: String,
 }

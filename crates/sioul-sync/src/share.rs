@@ -330,7 +330,12 @@ static CONFIG_RULES_2: Rules = Rules {
     next: None,
 };
 static HEALTH_RULES: Rules = Rules {
-    keyed: &[keyed("prescription", &["id"]), keyed("medicine", &["id"])],
+    // A prescription's scanned paper (`Prescription::paper`) stays on the
+    // device that tied it: a Sioul before it (c16b0c4f, 0.1.0) writes the
+    // health file without the field at every dose marked, and its
+    // prescriptions, sent whole, would untie it on every device. Kept when
+    // another device's prescription replaces this one's.
+    keyed: &[Keyed { list: "prescription", by: &["id"], local: &["paper"], also: &[], ids: false }, keyed("medicine", &["id"])],
     whole: &[],
     // An older Sioul's folder of a watch's files (until 8 October 2026), a
     // path on its own computer: never carried, as before.

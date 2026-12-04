@@ -1872,3 +1872,72 @@ fn the_sharing_never_takes_every_medicine_out() {
     assert_eq!(held(&phone), 1, "asked: the change spreads");
     let _ = std::fs::remove_dir_all(&base);
 }
+
+/// A prescription's scanned paper (`Prescription::paper`) and a Sioul before
+/// it (c16b0c4f, 0.1.0) in the same sharing: that Sioul writes the health
+/// file whole from the fields it knows at every dose marked, so its
+/// prescriptions come without the paper. The tie stays on the device that
+/// made it: never sent, and kept when the other device's prescription,
+/// changed there, replaces this one's (review of batch-12-04c, B1).
+#[test]
+fn a_prescription_s_paper_survives_an_older_sioul_s_save() {
+    use serde::{Deserialize, Serialize};
+    use sioul_core::health::{Health, Medicine, Prescription, Schedule};
+    // The health file as c16b0c4f reads and writes it: every table this
+    // build writes but a prescription's `paper`.
+    #[derive(Serialize, Deserialize)]
+    struct Older {
+        #[serde(rename = "prescription", default)]
+        prescriptions: Vec<OlderPrescription>,
+        #[serde(flatten)]
+        rest: toml::Table,
+    }
+    #[derive(Serialize, Deserialize)]
+    struct OlderPrescription {
+        id: String,
+        title: String,
+        #[serde(default)]
+        prescriber: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        until: Option<toml::Value>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        refill_days: Option<u32>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        last_refill: Option<toml::Value>,
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        note: String,
+    }
+    let base = scratch("paper-older");
+    let folder = base.join("Sioul");
+    let key = quick_key(&folder, "four words make a passphrase").unwrap();
+    let (desk, phone) = (Computer::new(&base, "desk"), Computer::new(&base, "phone"));
+    let medicine = Medicine { id: "lumiel".into(), name: "Lumiel".into(), dose: "1 tablet".into(), schedule: Schedule::Day { times: vec!["08:00".into()], amounts: Default::default() }, prescription: Some("thyroid".into()), until: None, paused: false, generic: String::new(), strength: String::new(), since: None };
+    let prescription = Prescription { id: "thyroid".into(), title: "Thyroid".into(), refill_days: Some(30), paper: "scan-1".into(), ..Prescription::default() };
+    Health { prescriptions: vec![prescription], medicines: vec![medicine], ..Health::default() }.save(&desk.path("data/health.toml")).unwrap();
+    desk.exchange(&folder, &key, NOW);
+    phone.exchange(&folder, &key, NOW + MINUTE);
+    let there = Health::read(&phone.path("data/health.toml")).unwrap();
+    assert_eq!((there.prescriptions.len(), there.prescriptions[0].paper.as_str()), (1, ""), "the prescription travels, its paper stays on the desk");
+    // The older Sioul saves its file from what it knows, a change of its own in it.
+    let path = phone.path("data/health.toml");
+    let mut older: Older = toml::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+    older.prescriptions[0].last_refill = Some(toml::Value::String("2026-12-01".into()));
+    sioul_core::health::write_witnessed(&path, toml::to_string(&older).unwrap().as_bytes()).unwrap();
+    phone.exchange(&folder, &key, NOW + 2 * MINUTE);
+    let outcome = desk.exchange(&folder, &key, NOW + 3 * MINUTE);
+    assert!(outcome.problems.is_empty(), "{outcome:?}");
+    let desk_health = Health::read(&desk.path("data/health.toml")).unwrap();
+    assert_eq!(desk_health.prescriptions[0].last_refill.map(|d| d.to_string()).as_deref(), Some("2026-12-01"), "the phone's change came");
+    assert_eq!(desk_health.prescriptions[0].paper, "scan-1", "its paper kept");
+    // Untied on the desk: nothing to send, the phone's copy the same.
+    Health::change(&desk.path("data/health.toml"), |h| {
+        h.prescriptions[0].paper.clear();
+        Ok(())
+    })
+    .unwrap();
+    desk.exchange(&folder, &key, NOW + 4 * MINUTE);
+    phone.exchange(&folder, &key, NOW + 5 * MINUTE);
+    assert!(Health::read(&desk.path("data/health.toml")).unwrap().prescriptions[0].paper.is_empty());
+    assert_eq!(Health::read(&phone.path("data/health.toml")).unwrap().prescriptions[0].last_refill.map(|d| d.to_string()).as_deref(), Some("2026-12-01"));
+    let _ = std::fs::remove_dir_all(&base);
+}
