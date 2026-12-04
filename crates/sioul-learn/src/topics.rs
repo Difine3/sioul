@@ -288,6 +288,10 @@ pub struct Reading {
     /// preset of `presets::DAY_ONE` messages or more would start as a topic.
     pub presets: BTreeMap<String, sioul_core::topics::presets::Counted>,
     pub preset_named: u64,
+    /// Messages a preset would take by their sender's domain were the sender
+    /// verified, which Sioul's checks do not verify, by preset id: never
+    /// named for it (forged mail must not take a topic), counted to check.
+    pub unproven: BTreeMap<String, u64>,
 }
 
 /// What was read: every message kept here once, its seeds, what was left out.
@@ -577,6 +581,12 @@ pub fn read(dirs: &Dirs, trusted: &BTreeMap<String, Vec<String>>, sources: &Sour
             let verified = verified_domain.as_deref();
             let list = list_id.clone();
             let is_list = card.is_list || first.line.is_list;
+            if verified.is_none()
+                && judged != Trust::Forged
+                && let Some((p, _)) = matcher.find(card.sender_domain(), None, false)
+            {
+                *reading.unproven.entry(matcher.presets[p].id.clone()).or_default() += 1;
+            }
             let found = matcher.find(verified, list.as_deref(), is_list).or_else(|| matcher.find_subject(verified, &card.subject).map(|p| (p, sioul_core::topics::presets::By::Subject)));
             if let Some((p, by)) = found {
                 let preset = &matcher.presets[p];
