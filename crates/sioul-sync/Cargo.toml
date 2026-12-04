@@ -139,7 +139,8 @@ jni = "0.21"
 # The engine's tests write their small modules in WebAssembly's text form (extensions/tests.rs).
 wat = "1"
 # Your addresses for one test's thread alone (`agenda::own_addresses_here`): a meeting you organize, its deletion refused (dav.rs).
-sioul-core = { path = "../sioul-core", features = ["test-hooks"] }
+# And the guard of the tests' folders (`config::stand_in_guard`): no test reaches the person's profile.
+sioul-core = { path = "../sioul-core", features = ["test-hooks", "stand-in-guard"] }
 # The phone's backend tested against a stand-in card (securitykey/phone_tests.rs).
 sequoia-openpgp.workspace = true
 # X25519 lent to the stand-in card's Curve25519 key (phone_tests.rs): in the lock already (Sequoia's RustCrypto side).

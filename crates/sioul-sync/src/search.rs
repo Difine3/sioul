@@ -434,6 +434,10 @@ mod tests {
             let login = format!("search-{}-{}@example.org", std::process::id(), jiff::Timestamp::now().as_second());
             let root = std::env::temp_dir().join(format!("sioul-search-greenmail-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
+            // Marked as made for tests: the guard of the tests' folders accepts no other (config::stand_in_guard).
+            for folder in ["state", "data"] {
+                sioul_core::config::mark_stand_in(&root.join(folder)).unwrap();
+            }
             // SAFETY: a test of its own, before any thread of it starts.
             unsafe {
                 std::env::set_var("XDG_STATE_HOME", root.join("state"));
@@ -528,6 +532,10 @@ mod tests {
             let login = format!("find-{}-{stamp}@example.org", std::process::id());
             let root = std::env::temp_dir().join(format!("sioul-find-greenmail-{}", std::process::id()));
             let _ = std::fs::remove_dir_all(&root);
+            // Marked as made for tests: the guard of the tests' folders accepts no other (config::stand_in_guard).
+            for folder in ["state", "data", "cache"] {
+                sioul_core::config::mark_stand_in(&root.join(folder)).unwrap();
+            }
             // SAFETY: a test of its own, run alone, before any thread of it starts.
             unsafe {
                 std::env::set_var("XDG_STATE_HOME", root.join("state"));

@@ -97,3 +97,12 @@ test-hooks = []
 # Never enabled in Sioul's builds; it leaves the mark SIOUL_TEST_STORE_KEY in
 # a binary, which tools/check-test-marks.sh refuses in anything about to ship.
 test-store-key = []
+# The guard of the tests' folders (`config::stand_in_guard`) in the test
+# programs of the crates built on this one (sioul-sync's, sioul-app's and
+# sioul-cli's [dev-dependencies] turn it on): in a program cargo built to run
+# tests, no path of Sioul's four folders is given unless all four are
+# stand-ins made for tests, so that a test that forgot to ask stops before
+# it reads or writes the person's own. Never enabled in Sioul's builds; a
+# program built beside the tests (`target/debug/sioul`, started by a test
+# with folders of its own) is not guarded.
+stand-in-guard = []

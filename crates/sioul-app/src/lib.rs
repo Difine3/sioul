@@ -927,3 +927,38 @@ fn after_store() {
     // 1e8551e, F5).
     std::thread::spawn(pim::tidy_meetings);
 }
+
+/// The guard of the tests' folders holds in this crate's test programs too
+/// (sioul-core's feature `stand-in-guard`, `config::stand_in_guard`; review
+/// of rules-crud, A): run in folders not made for tests, a test that asks for
+/// Sioul's folders stops before it is given one, and nothing is written.
+#[cfg(test)]
+mod guard_tests {
+    /// Run alone by the test below, in folders not made for tests: never on its own.
+    #[test]
+    #[ignore = "run by a_test_without_stand_ins_stops_before_any_folder, in folders of its own"]
+    fn asks_for_a_folder() {
+        let state = sioul_core::config::state_dir();
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::write(state.join("written"), "a test wrote here").unwrap();
+    }
+
+    #[test]
+    fn a_test_without_stand_ins_stops_before_any_folder() {
+        let root = std::env::temp_dir().join(format!("sioul-guard-app-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let mut command = std::process::Command::new(std::env::current_exe().unwrap());
+        command.args(["--ignored", "--exact", "guard_tests::asks_for_a_folder"]);
+        for (variable, folder) in [("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache")] {
+            std::fs::create_dir_all(root.join(folder)).unwrap();
+            command.env(variable, root.join(folder));
+        }
+        let ran = command.output().unwrap();
+        let said = format!("{}{}", String::from_utf8_lossy(&ran.stdout), String::from_utf8_lossy(&ran.stderr));
+        assert!(!ran.status.success() && said.contains("1 failed"), "{said}");
+        assert!(said.contains("run it with folders of its own"), "the guard's words: {said}");
+        let left: Vec<_> = ["config", "data", "state", "cache"].iter().flat_map(|f| std::fs::read_dir(root.join(f)).unwrap()).collect();
+        assert!(left.is_empty(), "nothing written: {left:?}");
+        let _ = std::fs::remove_dir_all(&root);
+    }
+}

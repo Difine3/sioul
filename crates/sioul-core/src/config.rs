@@ -3679,12 +3679,13 @@ fn xdg(variable: &str, fallback: &str) -> PathBuf {
     xdg_with(variable, fallback, |name| std::env::var_os(name))
 }
 
-/// `xdg` on the variables `var` reads. In this crate's own tests, Sioul's
-/// folders are given only when all four are stand-ins (`stand_in_guard`):
-/// every reader and writer asks for them here first, the door included, so
-/// a test run without them stops before it touches anything.
+/// `xdg` on the variables `var` reads. In this crate's own tests, and in the
+/// test programs of the crates built on it (the feature `stand-in-guard`),
+/// Sioul's folders are given only when all four are stand-ins
+/// (`stand_in_guard`): every reader and writer asks for them here first, the
+/// door included, so a test run without them stops before it touches anything.
 fn xdg_with(variable: &str, fallback: &str, var: impl Fn(&str) -> Option<std::ffi::OsString>) -> PathBuf {
-    #[cfg(test)]
+    #[cfg(any(test, feature = "stand-in-guard"))]
     stand_in_guard::refuse_unless(&var);
     if let Some(value) = var(variable).filter(|v| !v.is_empty()) {
         return PathBuf::from(value);
@@ -3981,25 +3982,56 @@ fn expand_home_on(path: &str, home: Option<PathBuf>, windows: bool) -> PathBuf {
 /// Sioul's four folders is asked for through `xdg_with`, which asks here
 /// first: unless the four variables name stand-in folders (`stand_ins_by`),
 /// the test stops with `STAND_INS_ONLY` before it reads or writes anything,
-/// whether or not it called `stand_ins_only` itself. The check uses the
-/// system's own calls, since the door asks for these folders on every path
-/// (`sealed::files`), and remembers each set of the four found to be
-/// stand-ins, as the door asks often.
-#[cfg(test)]
+/// whether or not it called `stand_ins_only` itself. The check reads through
+/// the door (`stand_ins`), which asks for these folders on every path
+/// (`sealed::files`): its own asks while this thread checks are let through. It
+/// remembers each set of the four found to be stand-ins, as the door asks
+/// often. The same in the test programs of the
+/// crates built on this one (sioul-sync, sioul-app, sioul-cli turn the
+/// feature `stand-in-guard` on for their tests; review of rules-crud, A: the
+/// guard covered sioul-core's own tests alone): there it holds in a program
+/// cargo built to run tests (in its `deps` folder), never in a program built
+/// beside them, which a test starts with folders of its own.
+#[cfg(any(test, feature = "stand-in-guard"))]
 pub(crate) mod stand_in_guard {
     use std::ffi::OsString;
-    use std::sync::{Mutex, PoisonError};
+    use std::sync::{Mutex, OnceLock, PoisonError};
 
     /// The sets of the four variables found to be stand-ins.
     static FOUND: Mutex<Vec<Vec<Option<OsString>>>> = Mutex::new(Vec::new());
 
+    std::thread_local! {
+        /// This thread is checking a set: the door's own asks for the folders meanwhile pass.
+        static CHECKING: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    }
+
+    /// Whether this program runs tests: this crate's own, or one cargo built
+    /// to run a crate's tests (`target/<profile>/deps/<name>-<hash>`); a
+    /// program built beside them (`target/<profile>/sioul`) is not one.
+    fn armed() -> bool {
+        static ARMED: OnceLock<bool> = OnceLock::new();
+        cfg!(test) || *ARMED.get_or_init(|| std::env::current_exe().ok().is_some_and(|exe| in_deps(&exe)))
+    }
+
+    /// Whether `program` lies in a folder named `deps`, where cargo builds the tests' programs.
+    pub(crate) fn in_deps(program: &std::path::Path) -> bool {
+        program.parent().and_then(std::path::Path::file_name).is_some_and(|folder| folder == "deps")
+    }
+
     /// Stops the test unless the four variables `var` reads name stand-in folders.
     pub(crate) fn refuse_unless(var: &impl Fn(&str) -> Option<OsString>) {
+        if !armed() || CHECKING.get() {
+            return;
+        }
         let set: Vec<Option<OsString>> = super::XDG_FOLDERS.iter().map(|(variable, _)| var(variable)).collect();
         if FOUND.lock().unwrap_or_else(PoisonError::into_inner).contains(&set) {
             return;
         }
-        let stand_ins = super::stand_ins_by(var, |mark| std::fs::symlink_metadata(mark).is_ok_and(|m| m.is_file()), |path| std::fs::canonicalize(path));
+        // Read through the door, as `stand_in_folders` reads: the door's own asks for the four
+        // folders, while this thread checks, are let through (they read; nothing is written).
+        CHECKING.set(true);
+        let stand_ins = super::stand_ins(var);
+        CHECKING.set(false);
         assert!(stand_ins, "{}", super::STAND_INS_ONLY);
         FOUND.lock().unwrap_or_else(PoisonError::into_inner).push(set);
     }
@@ -4217,6 +4249,10 @@ mod tests {
         }
         assert_eq!(xdg_with("XDG_DATA_HOME", "~/.local/share", all), root.join("XDG_DATA_HOME"), "stand-ins: given");
         let _ = std::fs::remove_dir_all(&root);
+        // In the crates built on this one, the test programs cargo builds are guarded, not the programs beside them.
+        assert!(stand_in_guard::in_deps(Path::new("/work/target/debug/deps/sioul_sync-4080d82e9535666c")));
+        assert!(!stand_in_guard::in_deps(Path::new("/work/target/debug/sioul")));
+        assert!(stand_in_guard::in_deps(&std::env::current_exe().unwrap()), "this very test program");
     }
 
     /// A message found by the path the system resolves (macOS's /var is
