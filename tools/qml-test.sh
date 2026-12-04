@@ -38,6 +38,9 @@
 # its `import "../../qml"` finds that copy. A page that gives a property, or
 # names a type, that the phone's files lack is refused there as on the phone,
 # where the computer's files hide it (the Notes page, 3 to 26 November 2026).
+# Such a test may read the set's files as text (XMLHttpRequest on file:, which
+# Qt allows with QML_XHR_ALLOW_FILE_READ): tst_onewindow.qml checks that no
+# file but main.qml declares a window.
 #
 # Qt 6's runner: Fedora names it qmltestrunner-qt6, and its bare qmltestrunner
 # is Qt 5's, which cannot read these files ("Library import requires a
@@ -163,7 +166,7 @@ on_phone_set() {
     cp "$file" "$run/tests/qml/"
     status=0
     env -u DISPLAY -u WAYLAND_DISPLAY QT_QPA_PLATFORM=offscreen QT_QUICK_BACKEND=software QT_FORCE_STDERR_LOGGING=1 \
-        TZ=Europe/Paris "$runner" -import "$tests/stand-ins" -input "$run/tests/qml/$(basename "$file")" "${@:2}" || status=$?
+        QML_XHR_ALLOW_FILE_READ=1 TZ=Europe/Paris "$runner" -import "$tests/stand-ins" -input "$run/tests/qml/$(basename "$file")" "${@:2}" || status=$?
     rm -rf "$run"
     return $status
 }

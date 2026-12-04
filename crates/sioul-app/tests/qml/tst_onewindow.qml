@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright © 2026 Aurélien Pierre
+
+// One window on a phone (qml-test: android, docs/android.md, "One window").
+// On 4 December 2026 Sioul crashed on a phone, left from the recent apps
+// while drafts were open in windows of their own: Qt for Android, telling
+// each of its windows that the application changed state, called a window
+// that was already gone. A phone's Sioul
+// therefore has one window, the main one, and what a computer opens in a
+// window of its own (a draft, the focus session, a routine played) covers or
+// floats over its pages instead.
+//
+// Here, on the window's QML as the phone's build has it: no file but main.qml
+// declares a window (Window, ApplicationWindow, SioulWindow, qualified or
+// not, in its code or in QML it makes from a string; SioulWindow.qml itself
+// is the type main.qml is made of), and the three parts that a computer shows in
+// windows are made inside the window that holds them. A draft closed twice
+// (by Back, then by its own Send) is saved and said once.
+
+import QtQuick
+import QtQuick.Controls.Basic
+import QtTest
+import Qt.labs.folderlistmodel
+import "../../qml"
+
+Item {
+    id: root
+
+    width: 412
+    height: 860
+
+    Theme {
+        id: testTheme
+    }
+
+    // The calls the three parts make as they are made and closed; made up.
+    QtObject {
+        id: mock
+
+        signal keysChanged
+        signal draftFilesArrived(string id, string line, bool problem)
+
+        property var calls: []
+
+        function draft(id) {
+            return JSON.stringify({ id: id, account: "a", accounts: [{ id: "a", label: "Mail" }], to: "", cc: "", bcc: "", subject: "", body: "", title: "New message", below: "", sign: false, encrypt: false, attachments: [], forwarded: [], protection: { can_sign: false, can_encrypt: false, missing: [] } })
+        }
+        function text(key) {
+            return key
+        }
+        function textWith(key, name, value) {
+            return key + " " + value
+        }
+        function completions(query) {
+            return "[]"
+        }
+        function saveDraft(edit) {
+            mock.calls = mock.calls.concat(["save " + JSON.parse(edit).id])
+            return "saved"
+        }
+        function securityKeyNotNow(id) {
+            mock.calls = mock.calls.concat(["key not now " + id])
+        }
+        function draftClosed(id) {
+            mock.calls = mock.calls.concat(["closed " + id])
+        }
+        function movementMinutes() {
+            return 0
+        }
+    }
+
+    // Every QML file of the set, as the phone's module holds it.
+    FolderListModel {
+        id: files
+
+        folder: Qt.resolvedUrl("../../qml")
+        nameFilters: ["*.qml"]
+        showDirs: false
+    }
+
+    TestCase {
+        name: "OneWindow"
+        when: windowShown
+
+        // A file's text (qml-test.sh allows reading files for the phone's set).
+        function read(url) {
+            const request = new XMLHttpRequest()
+            request.open("GET", url, false)
+            request.send()
+            return request.responseText
+        }
+        // Its code: comments left out.
+        function code(text) {
+            return text.replace(/\/\*[\s\S]*?\*\//g, "").replace(/\/\/.*$/gm, "")
+        }
+        function made(name, properties) {
+            const kind = Qt.createComponent(Qt.resolvedUrl("../../qml/" + name))
+            verify(kind.status === Component.Ready, name + ": " + kind.errorString())
+            const object = kind.createObject(root, properties)
+            verify(object !== null, name + " made")
+            return object
+        }
+
+        function test_no_file_but_main_declares_a_window() {
+            tryVerify(() => files.status === FolderListModel.Ready && files.count > 200, 5000, "the folder listed")
+            const windows = /(^|[^\w.])(\w+\.)?(Window|ApplicationWindow|SioulWindow)\s*\{/gm
+            const found = []
+            let readable = 0
+            for (let i = 0; i < files.count; i++) {
+                const name = files.get(i, "fileName")
+                const text = code(read(files.get(i, "fileUrl")))
+                if (text.trim() !== "")
+                    readable += 1
+                const declared = (text.match(windows) || []).length
+                const allowed = name === "main.qml" || name === "SioulWindow.qml" ? 1 : 0
+                if (declared !== allowed)
+                    found.push(name + " declares " + declared)
+            }
+            compare(readable, files.count, "every file read")
+            verify(found.length === 0, found.join(" | "))
+        }
+
+        function test_what_a_computer_shows_in_windows_is_made_in_the_window_that_holds_it() {
+            const parts = [["Compose.qml", { sioul: mock, theme: testTheme, draftId: "d1" }], ["FocusPanel.qml", { sioul: mock, theme: testTheme, inside: true }], ["RoutinePanel.qml", { sioul: mock, theme: testTheme, inside: true }]]
+            for (const [name, properties] of parts) {
+                const part = made(name, properties)
+                compare(part.Window.window, root.Window.window, name + " drawn in the window that holds it")
+                part.destroy()
+            }
+        }
+
+        function test_a_draft_closed_twice_is_saved_and_said_once() {
+            mock.calls = []
+            const compose = made("Compose.qml", { sioul: mock, theme: testTheme, draftId: "d2", width: 412, height: 860 })
+            let finished = []
+            compose.finished.connect(id => finished.push(id))
+            compose.close()
+            compose.close()
+            compare(finished, ["d2"])
+            compare(mock.calls.filter(c => c === "closed d2").length, 1)
+            verify(mock.calls.indexOf("save d2") >= 0, "what was typed saved")
+            compose.destroy()
+        }
+    }
+}

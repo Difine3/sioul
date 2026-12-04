@@ -18,6 +18,7 @@ fn main() {
         "qml/PorchPage.qml",
         "qml/MailPage.qml",
         "qml/Reader.qml",
+        "qml/Compose.qml",
         "qml/ComposeWindow.qml",
         "qml/BudgetsPage.qml",
         "qml/AccountsPage.qml",
@@ -101,6 +102,7 @@ fn main() {
         "qml/HowWasIt.qml",
         "qml/CaptureField.qml",
         "qml/RelatedList.qml",
+        "qml/FocusPanel.qml",
         "qml/FocusWindow.qml",
         "qml/NotesPage.qml",
         "qml/NoteOutline.qml",
@@ -227,6 +229,7 @@ fn main() {
         "qml/WhoseFields.qml",
         "qml/NewAgendaForm.qml",
         "qml/RoutinesDialog.qml",
+        "qml/RoutinePanel.qml",
         "qml/RoutinePlayer.qml",
         "qml/ContractDialog.qml",
         "qml/ContractsSection.qml",
@@ -321,7 +324,10 @@ fn main() {
     // tests that name "qml-test: android" (each file of qml/android/ in place of its
     // namesake, which must declare the same properties: tst_pdf.qml, tst_androidset.qml).
     // The screen before the window (storegate.rs): a phone keeps its files as they are (no sealed store there yet), so it never shows.
-    let desktop_only = ["qml/SitesPage.qml", "qml/SitesWeb.qml", "qml/SiteDownloads.qml", "qml/SitePopup.qml", "qml/WebAuthDialog.qml", "qml/PdfView.qml", "qml/SignInWindow.qml", "qml/SignInSite.qml", "qml/ColourEffect.qml", "qml/StoreGateWindow.qml", "qml/BookmarksPage.qml", "qml/BookmarkView.qml"];
+    // A phone has one window, the main one (docs/android.md, "One window"; tst_onewindow.qml): a draft,
+    // the focus session and a routine played show in it (Compose.qml, FocusPanel.qml, RoutinePanel.qml),
+    // never in the windows a computer gives them.
+    let desktop_only = ["qml/ComposeWindow.qml", "qml/FocusWindow.qml", "qml/RoutinePlayer.qml", "qml/SitesPage.qml", "qml/SitesWeb.qml", "qml/SiteDownloads.qml", "qml/SitePopup.qml", "qml/WebAuthDialog.qml", "qml/PdfView.qml", "qml/SignInWindow.qml", "qml/SignInSite.qml", "qml/ColourEffect.qml", "qml/StoreGateWindow.qml", "qml/BookmarksPage.qml", "qml/BookmarkView.qml"];
     // The system tray (qml-desktop/Tray.qml), on desktops only, in a folder of its own: the
     // phone's build reads qml/ for the modules to carry (android/CMakeLists.txt,
     // QT_QML_ROOT_PATH), and Qt.labs.platform would bring Qt Widgets along.

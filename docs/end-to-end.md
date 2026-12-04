@@ -12,7 +12,7 @@ The path, in one table:
 | The rule and the file | `crates/sioul-core/src/stopped.rs` | `Stopped`: `load`, `keep`, `default_path`; the test `a_line_left_then_done` |
 | The window's Rust | `crates/sioul-app/src/work.rs` | `stopped` (the line as JSON, in words), `set_stopped` (leaves it, then shows the pages again) |
 | The bridge | `crates/sioul-app/src/backend.rs` | the invokables `stopped` and `set_stopped` |
-| The pages | `crates/sioul-app/qml/StoppedCard.qml`, `Interruption.qml`, `NewMenu.qml`, `FocusWindow.qml`, `main.qml` | the card, the dialog, the menu's entry, the focus window's line |
+| The pages | `crates/sioul-app/qml/StoppedCard.qml`, `Interruption.qml`, `NewMenu.qml`, `FocusPanel.qml` (in `FocusWindow.qml` on a computer), `main.qml` | the card, the dialog, the menu's entry, the focus window's line |
 | The words | `crates/sioul-core/locales/en/sioul.ftl`, `fr/sioul.ftl` | `stopped-at`, `stopped-done`, `stopped-title`, `stopped-hint`, `new-stopped`, `stopped-note`, `task-stopped` |
 | Your other devices | `crates/sioul-sync/src/share.rs` | `state/stopped.toml` in the part "time" |
 | The design note | `docs/tasks.md` | "Places", "Where you stopped" |
@@ -159,7 +159,7 @@ function keepLine() {
 - **the pause to move's notification**, on Linux: its button, worded by `stopped-note` (`crates/sioul-app/src/health.rs`), brings the window up on the same dialog (the kind `"stopped"` in `main.qml`);
 - **a meal's, a nap's or the night's question**, which opens the same dialog with its block (`askNeed(key)`).
 
-**`crates/sioul-app/qml/FocusWindow.qml`** has its own field for the line when you take a pause during a session (`takeBreak`, then `setStopped` in `backFromMoving`), and shows the session's line under the task (`task-stopped`).
+**`crates/sioul-app/qml/FocusPanel.qml`** (the focus window on a computer, over the pages on a phone) has its own field for the line when you take a pause during a session (`takeBreak`, then `setStopped` in `backFromMoving`), and shows the session's line under the task (`task-stopped`).
 
 **`crates/sioul-app/build.rs`** lists `qml/StoppedCard.qml` and `qml/Interruption.qml` among the module's files: a QML file missing from that list is not in the window ([cxx-qt.md](cxx-qt.md#buildrs-what-the-module-holds)).
 

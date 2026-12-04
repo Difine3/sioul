@@ -104,7 +104,7 @@ A task can also say **what it takes**, in its panel: *light*, *the usual*, *heav
 
 Starting is the hard part, so it is helped. **Start** offers **Just two minutes** first, then 15, 25 or 45 minutes, or **Without an end**. It is on Now, on a task's card, and in a task's menu (a right click or a long press) in **List**, **Board** and **Gantt**, for any task, at any hour. A task with steps is started on its steps, one at a time.
 
-The focus window stays on top while you work elsewhere. A disc drains, in a neutral colour, without ticking and without sound. On Linux and on Android, a notification also shows the time running, with **Pause** and **Stop** ([Time](time.md#where-time-comes-from)).
+The focus window stays on top while you work elsewhere (on a phone, it floats over the page at its bottom right corner). A disc drains, in a neutral colour, without ticking and without sound. On Linux and on Android, a notification also shows the time running, with **Pause** and **Stop** ([Time](time.md#where-time-comes-from)).
 
 - While it runs: **Pause** (**Go on** once paused), **Five more minutes** when the session has an end, and **Stop**.
 - Two minutes before the end: "Two minutes left: time to find a stopping point."
@@ -349,7 +349,7 @@ A **routine** is a sequence you go through often, in the same order: getting rea
 
 **Routines**, at the top of the Tasks page, lists them; a new one is written one step a line, with its minutes: "10 min Open the Porch", "Make tea 5".
 
-A routine plays in a small window on top: the step, its time draining in a neutral colour, "Then: …", and the routine as dots. **Done**, **Open** (what the step opens), **+5 min**, **Skip**, **Pause**, **Stop**. None of it is counted.
+A routine plays in a small window on top (on a phone, over the page, at its bottom right corner): the step, its time draining in a neutral colour, "Then: …", and the routine as dots. **Done**, **Open** (what the step opens), **+5 min**, **Skip**, **Pause**, **Stop**. None of it is counted.
 
 When a step's time is up, the next one starts by itself only if the routine says so. Otherwise it waits, and asks without a sound: "Its time is up: done, or a few more minutes?"
 

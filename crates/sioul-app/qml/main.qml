@@ -157,8 +157,16 @@ SioulWindow {
     // title bar's left end on a computer, else at the places' foot.
     readonly property var namesButton: window.ownTitleBar ? (titleBar.item ? (titleBar.item as TitleBar).namesButton : null) : (places.shown ? places.shown.namesButton : null)
 
-    // The writing windows open, one per draft.
+    // The drafts open, one per draft: a window each on a computer
+    // (ComposeWindow.qml), over the pages on a phone (Compose.qml, the last
+    // opened in front).
     property var drafts: []
+    // One window, the main one: a phone (and the phone's pictures). A draft,
+    // the focus session and a routine played show in it rather than in
+    // windows of their own: Qt for Android called a window already gone as
+    // Sioul was left from the recent apps with drafts open (docs/android.md,
+    // "One window"; tst_onewindow.qml).
+    readonly property bool oneWindow: Qt.platform.os === "android" || window.phoneGrab
     // Month and day names in Sioul's language, not the system's.
     readonly property var sioulLocale: Qt.locale(sioul.text("qt-locale"))
     // A phone, or a window as narrow: the places pulled over the pages from the left.
@@ -305,10 +313,13 @@ SioulWindow {
 
     // Android's Back (and a mouse's), under whatever popup is open, which closes first
     // on its own (it holds the focus: SafePopup.qml): the places put away, else the card
-    // or what the page opened closed, else back to the Porch. False on the Porch with
-    // nothing open: Android's own Back then (Sioul goes to the background).
+    // or what the page opened closed, else back to the Porch. A draft open over the pages
+    // (a phone's) closes first, saved. False on the Porch with nothing open: Android's
+    // own Back then (Sioul goes to the background).
     function backTaken() {
-        if (window.placesOpen)
+        if (window.oneWindow && window.drafts.length > 0)
+            window.drafts[window.drafts.length - 1].close()
+        else if (window.placesOpen)
             window.placesOpen = false
         else if (window.canGoBack || cardHost.open)
             window.goBack()
@@ -1138,14 +1149,30 @@ SioulWindow {
         tasksPage.showProject(id, mode)
     }
 
-    // A draft's window; brought forward when it is already open.
+    // A draft opened: in its window on a computer, over the pages on a phone;
+    // brought forward when it is already open.
     function openDraft(id) {
         for (const open of window.drafts) {
             if (open.draftId === id) {
-                open.raise()
-                open.requestActivate()
+                window.bringDraft(open)
                 return
             }
+        }
+        if (window.oneWindow) {
+            if (window.composer === null)
+                window.composer = Qt.createComponent("Compose.qml")
+            const shown = window.composer.createObject(draftLayer, { draftId: id, sioul: sioul, theme: theme, width: Qt.binding(() => draftLayer.width), height: Qt.binding(() => draftLayer.height) })
+            window.drafts = window.drafts.concat([shown])
+            window.bringDraft(shown)
+            shown.finished.connect(() => {
+                shown.visible = false
+                window.drafts = window.drafts.filter(w => w !== shown)
+                window.stackDrafts()
+                if (window.drafts.length === 0)
+                    frame.forceActiveFocus()
+                Qt.callLater(() => shown.destroy())
+            })
+            return
         }
         if (window.composer === null)
             window.composer = Qt.createComponent("ComposeWindow.qml")
@@ -1157,6 +1184,25 @@ SioulWindow {
         opened.finished.connect(() => {
             window.drafts = window.drafts.filter(w => w !== opened)
             Qt.callLater(() => opened.destroy())
+        })
+    }
+
+    // A draft brought forward: its window raised; on a phone, put on top of the others.
+    function bringDraft(open) {
+        if (!window.oneWindow) {
+            open.raise()
+            open.requestActivate()
+            return
+        }
+        window.drafts = window.drafts.filter(w => w !== open).concat([open])
+        window.stackDrafts()
+    }
+
+    // A phone's drafts in the order they were brought forward, the last on top and its keys working.
+    function stackDrafts() {
+        window.drafts.forEach((shown, index) => {
+            shown.z = index
+            shown.front = index === window.drafts.length - 1
         })
     }
 
@@ -1334,10 +1380,9 @@ SioulWindow {
         }
         for (const open of window.drafts)
             open.close()
-        if (window.focusWindow) {
-            window.focusWindow.quitting = true
-            window.focusWindow.close()
-        }
+        // The focus session's window goes, the session stays on disk.
+        if (window.focusWindow && !window.oneWindow)
+            window.focusWindow.leave()
         // What was typed in an invoice's editor, written before Sioul quits (the review of phase 3, F11).
         if (window.budgetsPage)
             window.budgetsPage.flushInvoices()
@@ -1346,51 +1391,69 @@ SioulWindow {
             Qt.quit()
     }
 
-    // The window to write in (ComposeWindow.qml): read the first time a draft opens.
+    // What a draft is written in (ComposeWindow.qml, a phone's Compose.qml): read the first time a draft opens.
     property Component composer: null
 
-    // A routine played, in its own small window on top of the others: made
-    // the first time one is played.
+    // A routine played, in its own small window on top of the others; on a
+    // phone over the pages, at their bottom right corner (RoutinePanel.qml):
+    // made the first time one is played.
     Loader {
         id: routinePlayerLoader
 
-        active: false
-        sourceComponent: RoutinePlayer {
-            transientParent: null
-            sioul: sioul
-            theme: theme
-            onOpenThing: what => {
-                if (what === "porch")
-                    window.page = 0
-                else if (what.startsWith("sioul:task/"))
-                    window.openTask(decodeURIComponent(what.slice("sioul:task/".length)))
-                window.bringBack()
-            }
+        z: 30
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: 40
+        anchors.bottomMargin: 60
+    }
+    Connections {
+        target: routinePlayerLoader.item
+        ignoreUnknownSignals: true
+
+        function onOpenThing(what) {
+            if (what === "porch")
+                window.page = 0
+            else if (what.startsWith("sioul:task/"))
+                window.openTask(decodeURIComponent(what.slice("sioul:task/".length)))
+            window.bringBack()
         }
     }
     readonly property var routinePlayer: routinePlayerLoader.item
 
     function playRoutine(routine) {
-        routinePlayerLoader.active = true
+        if (routinePlayerLoader.item === null)
+            routinePlayerLoader.setSource(window.oneWindow ? "RoutinePanel.qml" : "RoutinePlayer.qml", window.oneWindow ? { sioul: sioul, theme: theme, inside: true } : { sioul: sioul, theme: theme, transientParent: null })
         window.routinePlayer.play(routine)
     }
 
-    // The focus session, in its own small window on top of the others: made
-    // while a session runs.
+    // The focus session, in its own small window on top of the others; on a
+    // phone over the pages, at their bottom right corner (FocusPanel.qml):
+    // made while a session runs.
     Loader {
         id: focusWindowLoader
 
+        z: 30
+        anchors.right: parent.right
+        anchors.bottom: parent.bottom
+        anchors.rightMargin: 40
+        anchors.bottomMargin: 60
         active: sioul.focusSession !== ""
-        sourceComponent: FocusWindow {
-            transientParent: null
-            sioul: sioul
-            theme: theme
-            session: sioul.focusSession ? JSON.parse(sioul.focusSession) : null
-            onCloseDay: {
-                window.page = 1
-                window.tasksPage.stopForToday()
-                window.bringBack()
-            }
+        Component.onCompleted: focusWindowLoader.setSource(window.oneWindow ? "FocusPanel.qml" : "FocusWindow.qml", window.oneWindow ? { sioul: sioul, theme: theme, inside: true } : { sioul: sioul, theme: theme, transientParent: null })
+    }
+    Binding {
+        target: focusWindowLoader.item
+        property: "session"
+        value: sioul.focusSession ? JSON.parse(sioul.focusSession) : null
+        when: focusWindowLoader.item !== null
+    }
+    Connections {
+        target: focusWindowLoader.item
+        ignoreUnknownSignals: true
+
+        function onCloseDay() {
+            window.page = 1
+            window.tasksPage.stopForToday()
+            window.bringBack()
         }
     }
     readonly property var focusWindow: focusWindowLoader.item
@@ -7721,7 +7784,7 @@ SioulWindow {
                     return
                 window.drafts[0].grab(grabber.folder + "/" + name + ".png")
                 if (window.phoneGrab)
-                    grabber.overflow(name, window.drafts[0].contentItem)
+                    grabber.overflow(name, window.oneWindow ? window.drafts[0] : window.drafts[0].contentItem)
             }
 
             function closeDrafts() {
@@ -7896,7 +7959,7 @@ SioulWindow {
     // a field being typed into) leaves it to the frame's keys below.
     Shortcut {
         sequence: "Back"
-        enabled: window.placesOpen || window.canGoBack || cardHost.open || window.page !== 0
+        enabled: window.oneWindow && window.drafts.length > 0 || window.placesOpen || window.canGoBack || cardHost.open || window.page !== 0
         onActivated: window.backTaken()
     }
     // Escape: the card open first (a computer's; a phone's Back above).
@@ -8266,6 +8329,17 @@ SioulWindow {
                     }
                 }
             }
+        }
+
+        // A phone's drafts (Compose.qml), over the pages and their bars, the
+        // last brought forward on top (`openDraft`); under the pause's screen.
+        Item {
+            id: draftLayer
+
+            anchors.fill: parent
+            anchors.topMargin: titleBar.height
+            z: 5
+            visible: window.oneWindow && window.drafts.length > 0
         }
 
         // On a computer, the window's own title bar (TitleBar.qml): the status
