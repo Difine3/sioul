@@ -271,6 +271,21 @@ Item {
             verify(find(shown, "readerActions").visible && find(shown, "readerHeader").visible, "its actions and its header")
         }
 
+        // The Reader's Topic… ticks a topic given, never a guess said "maybe": a click on a
+        // ticked topic takes it off (B81), so a guess ticked there would be taken off by the
+        // click meant to give it (review of rules-crud, S3).
+        function test_the_reader_ticks_no_guess() {
+            const shown = createTemporaryObject(readerComponent, root)
+            shown.item = { topic: "Impôts", topic_id: "tax", topic_why: "maybe" }
+            compare(shown.sureTopic, "", "a guess is not ticked")
+            shown.item = { topic: "Impôts", topic_id: "tax", topic_why: "yours" }
+            compare(shown.sureTopic, "tax", "given by you: ticked")
+            shown.item = { topic: "", topic_id: "", topic_why: "" }
+            compare(shown.sureTopic, "")
+            shown.item = null
+            compare(shown.sureTopic, "")
+        }
+
         // A note's link to a message, however spelled, opens the message's file.
         function test_a_note_s_mail_link_opens_its_message_however_spelled() {
             const page = createTemporaryObject(notesComponent, root)

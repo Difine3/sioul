@@ -42,6 +42,10 @@ Panel {
         const said = why === "folder" || why === "category" ? reader.sioul.textWith("topic-why-" + why, "name", reader.item.topic_from || "") : why ? reader.sioul.text("topic-why-" + why) : ""
         return said ? reader.item.topic + "  ·  " + said : reader.item.topic
     }
+    // The topic its menu ticks: the one given (by you, a rule, a folder, a category or the
+    // model sure of it), never a guess said "maybe", which a click there would take off
+    // (B81) instead of giving; as the mailbox's menu reads it (MailPage.qml, `sharedTopic`).
+    readonly property string sureTopic: reader.item && reader.item.topic_why !== "maybe" ? (reader.item.topic_id || "") : ""
     // What the window's one opener found (`window.openMail`, openmail.rs), when
     // the message was asked for from elsewhere: {state, place, reused}; null
     // for one opened from its list. Until a copy is found, the reader's place
@@ -794,7 +798,7 @@ Panel {
                                 flat: true
                                 font.pixelSize: 13
                                 text: reader.sioul.text("topic-menu")
-                                onClicked: readerTopics.openAt(topicButton, JSON.stringify([reader.item && reader.item.keys ? reader.item.keys.split("\n") : [reader.key]]), reader.key, reader.item ? (reader.item.topic_id || "") : "")
+                                onClicked: readerTopics.openAt(topicButton, JSON.stringify([reader.item && reader.item.keys ? reader.item.keys.split("\n") : [reader.key]]), reader.key, reader.sureTopic)
                             }
                             TopicMenu {
                                 id: readerTopics
