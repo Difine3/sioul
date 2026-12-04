@@ -14,7 +14,10 @@ Offline, it checks that:
     or the domains its mail comes from): such mail is matched through its
     site's category, never listed again;
   - each site category and type a topic takes exists in the site presets;
-  - each List-Id pattern is "*" or a well-formed identifier, with a source.
+  - each List-Id pattern is "*" or a well-formed identifier, with a source;
+  - each subject's words are trimmed lowercase, in one of the languages,
+    with a source, and not twice in one topic; each name a topic adopts is
+    a word.
 
 Exits with 1 when something is wrong, so it can run in CI.
 
@@ -108,7 +111,22 @@ def check(topics, sites):
                 problems.append(f"{where}: the List-Id pattern {pattern!r} is not well formed")
             if not entry.get("source", "").startswith("https://"):
                 problems.append(f"{where}: the List-Id pattern {pattern!r} has no https source")
-        if not any(rules.get(k) for k in ("site_tags", "site_types", "domains", "lists")):
+        phrases = set()
+        for entry in rules.get("subjects", []):
+            words = entry.get("words", "")
+            if not words.strip() or words != words.strip().lower():
+                problems.append(f"{where}: the subject words {words!r} are not trimmed lowercase words")
+            if entry.get("language") not in LANGUAGES:
+                problems.append(f"{where}: the subject words {words!r} have no language of {', '.join(LANGUAGES)}")
+            if not entry.get("source", "").strip():
+                problems.append(f"{where}: the subject words {words!r} say no source")
+            if words in phrases:
+                problems.append(f"{where}: the subject words {words!r} come twice")
+            phrases.add(words)
+        for word in topic.get("adopts", []):
+            if not isinstance(word, str) or not word.strip():
+                problems.append(f"{where}: an empty name in 'adopts'")
+        if not any(rules.get(k) for k in ("site_tags", "site_types", "domains", "lists", "subjects")):
             problems.append(f"{where}: it has no rule")
     # Domains under one another, in two topics: the longer would never be reached apart.
     for domain, tid in seen.items():

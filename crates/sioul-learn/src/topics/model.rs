@@ -128,6 +128,7 @@ fn facts(m: &Mail) -> rules::Facts<'_> {
         verified_domain: m.verified_domain.as_deref(),
         list_id: m.list_id.as_deref(),
         is_list: m.is_list,
+        subject: Some(&m.subject),
     }
 }
 

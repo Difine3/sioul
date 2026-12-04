@@ -26,11 +26,13 @@ seeds = { folders = ["Chorale"], categories = ["Chorale"] }
 
 ## Topic presets
 
-Sioul ships topics to start with, in `presets/topics.json`: Bank, Taxes, Health, Insurance, Housing, Phone and internet, School and childcare, Administration, Orders and deliveries, Travel and transport, Online services, Social networks and Newsletters. Each has its name in English, French, German, Spanish and Italian, its area, whether agents start closed (Health does), and its rules:
+Sioul ships topics to start with, in `presets/topics.json`: Bank, Taxes, Health, Insurance, Housing, Phone and internet, School and childcare, Administration, Sign-in and security, Orders and deliveries, Travel and transport, Online services, Social networks and Newsletters. Each has its name in English, French, German, Spanish and Italian, its area, whether agents start closed (Health does), and its rules:
 
 - **the site presets' categories and types it takes** (`presets/sites.json`: a bank's site is Bank's, a social network's is Social networks'); a site of several categories goes to the earliest topic in the file that takes one of them, so that the tax office, an administration of taxes, is Taxes';
 - **sender domains** beyond the site presets, each with a public source; a domain of the site presets is never listed again;
 - **List-Id patterns**, `*` for any list or newsletter (Newsletters).
+- **subject words** (since 4 December 2026, the owner's answer B82): whole words of a message's subject, capitals and accents aside, per language ("code de vérification", "verification code", "your order", "colis"), read last, only for a proven sender's mail that no other rule names (`Matcher::find_subject`, `By::Subject`, the reader's "by its subject, its sender proven"). Sign-in and security (codes, password resets, new sign-ins; closed to AI agents when it starts) and Orders and deliveries hold them. Measured on a real mailbox's 246 unnamed messages: 47 named, 11 of 11 codes and about 31 of 36 orders right by a reading of their subjects; words that also name other things (an invoice, a bare "livre") are left out. An older Sioul ignores them.
+- **names it adopts** (`adopts`): a topic of yours started without a preset whose name holds one of them (a "Login & Passwords" holds "login") takes the preset's rules, its name, area and switch kept (`Matcher::topic_for`), as long as no topic was started from that preset. Nothing is written: it is read so each time.
 
 A preset's rules hold only for a sender Sioul's checks verify, so forged mail never takes its topic. They come after your own words and your topics' folders and categories: its own domains and List-Id patterns first, then a site's category, then any list, so that a bank's newsletter is the bank's.
 

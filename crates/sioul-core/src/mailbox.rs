@@ -557,7 +557,7 @@ fn topic_of(world: &World, card: &Card, copies: &[Copy], address: &Address, from
     let folders: Vec<String> = copies.iter().filter_map(|c| addresses[c.address].folders.iter().find(|f| f.name == c.folder).map(|f| f.display.clone())).collect();
     let categories = sender.as_deref().map(|a| world.senders.contacts.of_address(a)).unwrap_or_default();
     let verified = (!from_own && judged == Trust::Verified).then(|| card.sender_domain()).flatten();
-    let facts = crate::topics::rules::Facts { id: id.as_deref(), sender: sender.as_deref(), conversation: &conversation, folders: &folders, categories: &categories, verified_domain: verified, list_id: None, is_list: card.is_list };
+    let facts = crate::topics::rules::Facts { id: id.as_deref(), sender: sender.as_deref(), conversation: &conversation, folders: &folders, categories: &categories, verified_domain: verified, list_id: None, is_list: card.is_list, subject: Some(&card.subject) };
     let judged = id.as_deref().and_then(|id| world.topic_judged.of(id));
     crate::topics::rules::with_model(&world.topics, &world.topics_said, &facts, Some(&world.topic_presets), judged)
 }
@@ -574,6 +574,7 @@ pub(crate) fn why_word(why: &crate::topics::rules::Why) -> &'static str {
         Why::Preset(crate::topics::presets::By::Domain) => "preset",
         Why::Preset(crate::topics::presets::By::Site) => "site",
         Why::Preset(crate::topics::presets::By::List) => "list",
+        Why::Preset(crate::topics::presets::By::Subject) => "subject",
         Why::Model(crate::topics::table::Band::Maybe) => "maybe",
         Why::Model(_) => "model",
     }

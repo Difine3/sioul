@@ -250,7 +250,7 @@ fn seeded_lines(s: &Session, seeded: &Seeded, least: usize) -> Vec<String> {
         lines.push(s.say("topics-presets", &[("least", sioul_core::topics::presets::DAY_ONE.to_string())]));
         for (id, counted) in matched {
             let name = presets.get(id).map_or_else(|| id.clone(), |p| sioul_core::topics::presets::name_in(p, &language));
-            let mut line = s.say("topics-preset", &[("name", name), ("id", id.clone()), ("total", n(counted.total())), ("domain", n(counted.by_domain)), ("site", n(counted.by_site)), ("list", n(counted.by_list))]);
+            let mut line = s.say("topics-preset", &[("name", name), ("id", id.clone()), ("total", n(counted.total())), ("domain", n(counted.by_domain)), ("site", n(counted.by_site)), ("list", n(counted.by_list)), ("subject", n(counted.by_subject))]);
             if counted.total() >= sioul_core::topics::presets::DAY_ONE {
                 line = format!("{line} {}", s.tr.text("topics-preset-starts", None));
             }

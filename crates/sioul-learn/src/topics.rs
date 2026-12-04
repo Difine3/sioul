@@ -576,7 +576,9 @@ pub fn read(dirs: &Dirs, trusted: &BTreeMap<String, Vec<String>>, sources: &Sour
         {
             let verified = verified_domain.as_deref();
             let list = list_id.clone();
-            if let Some((p, by)) = matcher.find(verified, list.as_deref(), card.is_list || first.line.is_list) {
+            let is_list = card.is_list || first.line.is_list;
+            let found = matcher.find(verified, list.as_deref(), is_list).or_else(|| matcher.find_subject(verified, &card.subject).map(|p| (p, sioul_core::topics::presets::By::Subject)));
+            if let Some((p, by)) = found {
                 let preset = &matcher.presets[p];
                 reading.presets.entry(preset.id.clone()).or_default().add(by);
                 preset_of = Some(preset.id.clone());
@@ -812,7 +814,7 @@ pub fn read_corpus(dirs: &Dirs, trusted: &BTreeMap<String, Vec<String>>, sources
         let i = mail.len();
         if let Some(matcher) = &sources.presets
             && !m.yours
-            && let Some((p, by)) = matcher.find(m.verified_domain.as_deref(), m.list_id.as_deref(), m.is_list)
+            && let Some((p, by)) = matcher.find(m.verified_domain.as_deref(), m.list_id.as_deref(), m.is_list).or_else(|| matcher.find_subject(m.verified_domain.as_deref(), &m.subject).map(|p| (p, sioul_core::topics::presets::By::Subject)))
         {
             let preset = &matcher.presets[p];
             reading.presets.entry(preset.id.clone()).or_default().add(by);

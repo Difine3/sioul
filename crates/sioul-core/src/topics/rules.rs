@@ -69,6 +69,8 @@ pub struct Facts<'a> {
     /// Its List-Id when known, and whether it is a list or a newsletter.
     pub list_id: Option<&'a str>,
     pub is_list: bool,
+    /// Its subject, for the presets' subject words (read for a proven sender only).
+    pub subject: Option<&'a str>,
 }
 
 fn same(a: &str, b: &str) -> bool {
@@ -106,10 +108,13 @@ pub fn topic_of(topics: &[Topic], said: &Said, facts: &Facts, presets: Option<&s
             return Some(Tagged { topic: t, why: Why::Category(category.clone()) });
         }
     }
-    let (p, by) = presets?.find(facts.verified_domain, facts.list_id, facts.is_list)?;
-    let id = &presets?.presets[p].id;
-    let topic = topics.iter().position(|t| t.preset.as_deref() == Some(id.as_str()))?;
-    (!never(topic)).then_some(Tagged { topic, why: Why::Preset(by) })
+    let presets = presets?;
+    let started = |(p, by): (usize, super::presets::By)| presets.topic_for(topics, p).filter(|&t| !never(t)).map(|topic| Tagged { topic, why: Why::Preset(by) });
+    // A sender's own rules first; the subject's words last, only for mail they leave unnamed.
+    presets.find(facts.verified_domain, facts.list_id, facts.is_list).and_then(started).or_else(|| {
+        let p = presets.find_subject(facts.verified_domain, facts.subject?)?;
+        started((p, super::presets::By::Subject))
+    })
 }
 
 /// A message's topic with the model's word last (docs/topics.md, "The
@@ -190,7 +195,7 @@ impl Lookup {
         let folders = [folder.to_string()];
         let categories = sender.as_deref().map(|a| self.contacts.contacts.of_address(a)).unwrap_or_default();
         let verified = (!own && judged == Trust::Verified).then(|| card.sender_domain()).flatten();
-        let facts = Facts { id: id.as_deref(), sender: sender.as_deref(), conversation: &conversation, folders: &folders, categories: &categories, verified_domain: verified, list_id: None, is_list: card.is_list };
+        let facts = Facts { id: id.as_deref(), sender: sender.as_deref(), conversation: &conversation, folders: &folders, categories: &categories, verified_domain: verified, list_id: None, is_list: card.is_list, subject: Some(&card.subject) };
         let judgment = id.as_deref().and_then(|id| self.judged.of(id));
         let tagged = with_model(&self.topics, &self.said, &facts, Some(&self.presets), judgment)?;
         Some((&self.topics[tagged.topic], tagged.why))
@@ -350,6 +355,43 @@ mod tests {
         // Newsletters is not started: a list takes no topic.
         let list = Facts { id: Some("n@shop.example"), sender: Some("news@shop.example"), verified_domain: Some("shop.example"), is_list: true, ..Facts::default() };
         assert_eq!(topic_of(&topics, &said(&[]), &list, Some(&matcher)), None);
+    }
+
+    /// Subject words (B82, 4 December 2026): last, for a proven sender no
+    /// other rule names, whole words, capitals and accents aside; a topic of
+    /// yours named like a preset's `adopts` takes its rules, its name kept;
+    /// the shipped presets hold both.
+    #[test]
+    fn subject_words_name_codes_and_orders() {
+        use super::super::presets::{By, Matcher, TopicPresets};
+        let presets: TopicPresets = serde_json::from_str(r#"{"checked": "2026-12-04", "topics": [
+            {"id": "bank", "name": {"en": "Bank"}, "area": "admin", "rules": {"domains": [{"domain": "bank.example", "source": "https://bank.example/"}]}},
+            {"id": "sign-in", "name": {"en": "Sign-in and security"}, "area": "admin", "adopts": ["login", "mot de passe"], "rules": {"subjects": [{"words": "code de vérification", "language": "fr", "source": "s"}, {"words": "verification code", "language": "en", "source": "s"}]}},
+            {"id": "orders", "name": {"en": "Orders"}, "area": "admin", "rules": {"subjects": [{"words": "order", "language": "en", "source": "s"}, {"words": "commande", "language": "fr", "source": "s"}]}}]}"#).unwrap();
+        let matcher = Matcher::new(&presets, &crate::presets::Presets::default());
+        let topics = vec![
+            Topic { id: "banque".into(), name: "Banque".into(), preset: Some("bank".into()), ..Topic::default() },
+            Topic { id: "login-passwords".into(), name: "Login & Passwords".into(), ..Topic::default() },
+            Topic { id: "orders".into(), name: "Orders".into(), preset: Some("orders".into()), ..Topic::default() },
+        ];
+        let with = |domain: Option<&'static str>, subject: &'static str| Facts { id: Some("m@x.example"), verified_domain: domain, subject: Some(subject), ..Facts::default() };
+        let of = |facts: &Facts| topic_of(&topics, &said(&[]), facts, Some(&matcher));
+        assert_eq!(of(&with(Some("shop.example"), "Votre CODE DE VERIFICATION : 123456")), Some(Tagged { topic: 1, why: Why::Preset(By::Subject) }), "adopted, its name kept");
+        assert_eq!(of(&with(Some("shop.example"), "Your order #1234 has shipped")), Some(Tagged { topic: 2, why: Why::Preset(By::Subject) }));
+        assert_eq!(of(&with(Some("shop.example"), "Commande n° 55 confirmée")), Some(Tagged { topic: 2, why: Why::Preset(By::Subject) }));
+        assert_eq!(of(&with(Some("shop.example"), "We have reordered the shelves")), None, "whole words only");
+        assert_eq!(of(&with(None, "Your verification code")), None, "unproven: nothing");
+        assert_eq!(of(&with(Some("bank.example"), "Your verification code")), Some(Tagged { topic: 0, why: Why::Preset(By::Domain) }), "a sender's own rule first");
+        // Started from the preset, a topic holds it; one of yours named otherwise adopts nothing.
+        let started = vec![Topic { id: "x".into(), name: "Codes".into(), preset: Some("sign-in".into()), ..Topic::default() }, Topic { id: "y".into(), name: "Login".into(), ..Topic::default() }];
+        assert_eq!(matcher.topic_for(&started, 1), Some(0));
+        assert_eq!(matcher.topic_for(&[Topic { id: "z".into(), name: "Loginator".into(), ..Topic::default() }], 1), None);
+        // The shipped presets: Sign-in and security adopts a "Login & Passwords", Orders reads subjects.
+        let shipped = Matcher::new(&super::super::presets::built_in(), &crate::presets::Presets::default());
+        let sign_in = shipped.presets.iter().position(|p| p.id == "sign-in").unwrap();
+        assert_eq!(shipped.topic_for(&topics, sign_in), Some(1));
+        assert_eq!(shipped.find_subject(Some("x.example"), "Réinitialisation de votre mot de passe"), Some(sign_in));
+        assert_eq!(shipped.presets[shipped.find_subject(Some("x.example"), "Votre colis est en route").unwrap()].id, "orders");
     }
 
     #[test]

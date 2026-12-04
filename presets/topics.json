@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "checked": "2026-11-05",
+  "checked": "2026-12-04",
   "about": "Topics Sioul offers to start sorting mail by (docs/topics.md, \"Topic presets\"): each by the site presets' categories and types (presets/sites.json), the sender domains beyond them, and mailing lists. Its rules hold only for a sender Sioul's checks prove. Edit freely: it needs no building. Check it with tools/check-topic-presets.py. A copy in ~/.local/share/sioul/presets/topics.json is used when its 'checked' date is newer than the one built in. A domain of the site presets is matched through its site's category, never listed again here; each domain here has a source; no domain is in two topics. The earlier a topic in this list, the surer it is taken when a site has several categories.",
   "topics": [
     {
@@ -231,6 +231,289 @@
       }
     },
     {
+      "id": "sign-in",
+      "name": {
+        "en": "Sign-in and security",
+        "fr": "Connexion et sécurité",
+        "de": "Anmeldung und Sicherheit",
+        "es": "Acceso y seguridad",
+        "it": "Accesso e sicurezza"
+      },
+      "area": "admin",
+      "agents": false,
+      "adopts": [
+        "login",
+        "log-in",
+        "sign-in",
+        "password",
+        "passwords",
+        "security",
+        "connexion",
+        "mot de passe",
+        "mots de passe",
+        "identifiants",
+        "sécurité",
+        "anmeldung",
+        "passwort",
+        "contraseña",
+        "sicurezza"
+      ],
+      "rules": {
+        "subjects": [
+          {
+            "words": "verification code",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "security code",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "sign-in code",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "sign in code",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "login code",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "one-time code",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "one-time password",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "password reset",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "reset your password",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "new password",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "verify your email",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "verify your e-mail",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "verify your account",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "confirm your email",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "confirm your e-mail address",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "new sign-in",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "new login",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "two-factor",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "2-step verification",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "api key",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "code de vérification",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "code de validation",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "code de sécurité",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "code de connexion",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "code de confirmation",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "code à usage unique",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "mot de passe",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "réinitialisation",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "réinitialiser",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "vérifiez votre adresse",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "vérifiez votre compte",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "vérifiez votre e-mail",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "confirmez votre adresse",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "confirmez votre e-mail",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "nouvelle connexion",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "connexion à votre compte",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "double authentification",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "authentification à deux facteurs",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "bestätigungscode",
+            "language": "de",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "sicherheitscode",
+            "language": "de",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "passwort zurücksetzen",
+            "language": "de",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "neue anmeldung",
+            "language": "de",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "código de verificación",
+            "language": "es",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "código de seguridad",
+            "language": "es",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "restablecer tu contraseña",
+            "language": "es",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "nuevo inicio de sesión",
+            "language": "es",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "codice di verifica",
+            "language": "it",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "codice di sicurezza",
+            "language": "it",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "reimposta la password",
+            "language": "it",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "nuovo accesso",
+            "language": "it",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          }
+        ]
+      }
+    },
+    {
       "id": "orders",
       "name": {
         "en": "Orders and deliveries",
@@ -298,6 +581,193 @@
           {
             "domain": "dhl.com",
             "source": "https://www.dhl.com/"
+          }
+        ],
+        "subjects": [
+          {
+            "words": "your order",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "order confirmation",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "order confirmed",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "order #",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "has shipped",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "shipped",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "shipment",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "out for delivery",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "delivered",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "delivery",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "your parcel",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "parcel",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "your package",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "receipt",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "payment receipt",
+            "language": "en",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "commande",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "colis",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "livraison",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "livré",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "expédié",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "expédiée",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "expédition",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "votre reçu",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "reçu de paiement",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "accusé de réception de votre commande",
+            "language": "fr",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "bestellung",
+            "language": "de",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "paket",
+            "language": "de",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "lieferung",
+            "language": "de",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "versandbestätigung",
+            "language": "de",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "pedido",
+            "language": "es",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "paquete",
+            "language": "es",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "envío",
+            "language": "es",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "entrega",
+            "language": "es",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "ordine",
+            "language": "it",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "pacco",
+            "language": "it",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "spedizione",
+            "language": "it",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
+          },
+          {
+            "words": "consegna",
+            "language": "it",
+            "source": "the usual subject of such mail (measured on a real mailbox, 4 December 2026: the subject carries nearly all of a notification's topic)"
           }
         ]
       }

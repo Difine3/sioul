@@ -60,6 +60,11 @@ pub struct Preset {
     pub agents: bool,
     #[serde(default)]
     pub rules: Rules,
+    /// Words a topic of yours may already be named by ("login", "mot de
+    /// passe"): such a topic, started without a preset, takes this preset's
+    /// rules, its name kept (`Matcher::topic_for`).
+    #[serde(default)]
+    pub adopts: Vec<String>,
 }
 
 fn yes() -> bool {
@@ -81,6 +86,21 @@ pub struct Rules {
     /// List-Id patterns ("*": any mailing list or newsletter), each with its source.
     #[serde(default)]
     pub lists: Vec<Pattern>,
+    /// Words of a message's subject ("code de vérification", "your order"),
+    /// whole words, capitals and accents aside, each with its language and
+    /// source; read last, for a proven sender no other rule names (an older
+    /// Sioul ignores them).
+    #[serde(default)]
+    pub subjects: Vec<Phrase>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Phrase {
+    pub words: String,
+    #[serde(default)]
+    pub language: String,
+    #[serde(default)]
+    pub source: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
@@ -135,6 +155,8 @@ pub enum By {
     Site,
     /// A mailing list or newsletter, any.
     List,
+    /// Words of its subject (`Rules::subjects`), its sender proven.
+    Subject,
 }
 
 /// The presets' rules made into lookups (see the module).
@@ -145,6 +167,21 @@ pub struct Matcher {
     sites: HashMap<String, usize>,
     lists: Vec<(String, usize)>,
     any_list: Option<usize>,
+    subjects: Vec<(String, usize)>,
+}
+
+/// Lowercase, accents taken off: how subjects and their words are compared.
+fn folded(text: &str) -> String {
+    crate::text::fold(text).into_iter().flat_map(char::to_lowercase).collect()
+}
+
+/// Whether `words` (folded) stand in `text` (folded) as whole words.
+fn has_words(text: &str, words: &str) -> bool {
+    if words.is_empty() {
+        return false;
+    }
+    let edge = |c: Option<char>| c.is_none_or(|c| !c.is_alphanumeric());
+    text.match_indices(words).any(|(at, _)| edge(text[..at].chars().next_back()) && edge(text[at + words.len()..].chars().next()))
 }
 
 /// A domain and its parents, the domain first, never a bare top-level one.
@@ -161,6 +198,9 @@ impl Matcher {
         for (p, preset) in matcher.presets.iter().enumerate() {
             for d in &preset.rules.domains {
                 matcher.domains.entry(d.domain.trim().to_lowercase()).or_insert(p);
+            }
+            for phrase in &preset.rules.subjects {
+                matcher.subjects.push((folded(phrase.words.trim()), p));
             }
             for l in &preset.rules.lists {
                 match l.pattern.trim() {
@@ -205,6 +245,27 @@ impl Matcher {
             return Some((p, By::Site));
         }
         (is_list || list_id.is_some()).then_some(self.any_list).flatten().map(|p| (p, By::List))
+    }
+
+    /// The preset whose subject words a message's subject holds, for a
+    /// proven sender only (`domain`, verified: forged mail takes no topic);
+    /// the earliest preset in the file when several match.
+    pub fn find_subject(&self, domain: Option<&str>, subject: &str) -> Option<usize> {
+        domain?;
+        let subject = folded(subject);
+        self.subjects.iter().filter(|(words, _)| has_words(&subject, words)).map(|(_, p)| *p).min()
+    }
+
+    /// The topic of yours that holds preset `p`'s rules: the one started from
+    /// it, else one of yours started without a preset whose name holds one of
+    /// its `adopts` words (your "Login & Passwords" takes "Sign-in and
+    /// security"), its name kept; none while another topic holds that preset.
+    pub fn topic_for(&self, topics: &[super::Topic], p: usize) -> Option<usize> {
+        let preset = self.presets.get(p)?;
+        if let Some(t) = topics.iter().position(|t| t.preset.as_deref() == Some(preset.id.as_str())) {
+            return Some(t);
+        }
+        topics.iter().position(|t| t.preset.is_none() && preset.adopts.iter().any(|w| has_words(&folded(&t.name), &folded(w.trim()))))
     }
 
     /// A preset by its id.
@@ -257,11 +318,12 @@ pub struct Counted {
     pub by_domain: u64,
     pub by_site: u64,
     pub by_list: u64,
+    pub by_subject: u64,
 }
 
 impl Counted {
     pub fn total(&self) -> u64 {
-        self.by_domain + self.by_site + self.by_list
+        self.by_domain + self.by_site + self.by_list + self.by_subject
     }
 
     pub fn add(&mut self, by: By) {
@@ -269,6 +331,7 @@ impl Counted {
             By::Domain => self.by_domain += 1,
             By::Site => self.by_site += 1,
             By::List => self.by_list += 1,
+            By::Subject => self.by_subject += 1,
         }
     }
 }
@@ -319,7 +382,7 @@ pub fn judge(matcher: &Matcher, card: &crate::card::Card, trusted: &[String]) ->
         let id = inside.trim().to_lowercase();
         (!id.is_empty()).then_some(id)
     });
-    matcher.find(domain, list.as_deref(), card.is_list)
+    matcher.find(domain, list.as_deref(), card.is_list).or_else(|| matcher.find_subject(domain, &card.subject).map(|p| (p, By::Subject)))
 }
 
 /// Day one (see the module): the presets that take at least `DAY_ONE` of
@@ -408,9 +471,9 @@ mod tests {
         std::fs::write(&path, "language = \"fr\"\n\n[[topic]]\nid = \"taxes\"\nname = \"Mes impôts\"\npreset = \"taxes\"\n").unwrap();
         let m = Matcher::new(&topics(), &sites());
         let counts = BTreeMap::from([
-            ("bank".to_string(), Counted { by_domain: 2, by_site: 3, by_list: 0 }),
-            ("taxes".to_string(), Counted { by_domain: 0, by_site: 9, by_list: 0 }),
-            ("newsletters".to_string(), Counted { by_domain: 0, by_site: 0, by_list: 4 }),
+            ("bank".to_string(), Counted { by_domain: 2, by_site: 3, by_list: 0, by_subject: 0 }),
+            ("taxes".to_string(), Counted { by_domain: 0, by_site: 9, by_list: 0, by_subject: 0 }),
+            ("newsletters".to_string(), Counted { by_domain: 0, by_site: 0, by_list: 4, by_subject: 0 }),
         ]);
         let started = day_one(&path, &counts, &m, "fr", "2026-11-05").unwrap();
         assert_eq!(started.iter().map(|t| t.name.as_str()).collect::<Vec<_>>(), vec!["Banque"]);
