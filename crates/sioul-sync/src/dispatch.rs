@@ -271,7 +271,7 @@ mod tests {
 
     /// A device as kept here: heard at `heard`, its entry saying `areas`.
     pub(crate) fn seen(id: &str, heard: i64, areas: u32) -> PeerSeen {
-        let session = Session { started: heard - 600, closed: 0, working: true, exported: heard, imported: heard, doses: true, left: false, phone: false };
+        let session = Session { started: heard - 600, closed: 0, working: true, exported: heard, imported: heard, doses: true, left: false, phone: false, tablet: false };
         PeerSeen { peer: Peer { id: id.into(), name: id.into(), heard, seen: heard, said: Some(session), ..Peer::default() }, entry: Some(Entry { id: id.into(), working: true, exported: heard, areas, ..Entry::default() }), ..PeerSeen::default() }
     }
 

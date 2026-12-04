@@ -95,7 +95,7 @@ final class WakeAlarms
     static final int TRY_STOP_CODE = 0x5719;
     static final int TRY_LATER_CODE = 0x571A;
     /** The system's alarms, opened from its next-alarm card (alarmsShown). */
-    private static final int ALARMS_CODE = 0x571B;
+    private static final int ALARMS_CODE = 0x571D;
     // A waking another device rings: its silent showing here.
     private static final int QUIET_CODE = 0x571B;
 

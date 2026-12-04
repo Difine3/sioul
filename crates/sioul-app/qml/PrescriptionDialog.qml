@@ -8,7 +8,8 @@
 // strength (beside it on a computer; folded under it on a phone, a tap away),
 // its dose and its takes, each
 // take its time and its own amount when it differs (TakesEditor.qml). Add a
-// medicine adds a row; a row taken out takes its medicine out on saving,
+// medicine adds a row; its scanned paper chosen among the wallet's (Papers),
+// the Health papers first (TODO 32); a row taken out takes its medicine out on saving,
 // said in the row with "Keep it" until then. A medicine taken every few days
 // or hours says when, its schedule changed in its own form. Saved whole, or
 // not at all (`health::apply_prescription`). The prescription itself taken
@@ -31,6 +32,9 @@ SafeDialog {
     // A row just added: its name field takes the focus once it is made.
     property bool focusNew: false
     readonly property var dateLocale: Qt.locale(form.sioul.text("qt-locale"))
+    // The papers to tie it to, {id, title}: none first, then the wallet's,
+    // its Health family first; a paper tied that is not found here kept as it is.
+    property var papers: []
 
     // Saved or taken out: the page reads its prescriptions again.
     signal saved
@@ -45,6 +49,17 @@ SafeDialog {
         refillDays.value = prescription && prescription.refill_days ? prescription.refill_days : 0
         lastRefill.date = prescription && prescription.last_refill ? prescription.last_refill : ""
         note.text = prescription ? prescription.note || "" : ""
+        const tied = prescription ? prescription.paper || "" : ""
+        const choices = [{ id: "", title: form.sioul.text("health-paper-none") }]
+        const wallet = JSON.parse(form.sioul.papers())
+        const families = (wallet.families || []).slice().sort((a, b) => (a.id === "health" ? 0 : 1) - (b.id === "health" ? 0 : 1))
+        for (const family of families)
+            for (const p of family.papers)
+                choices.push({ id: p.id, title: p.title + "  ·  " + p.kind_label })
+        if (tied !== "" && !choices.some(c => c.id === tied))
+            choices.push({ id: tied, title: form.sioul.text("health-paper-not-here") })
+        form.papers = choices
+        paperChoice.currentIndex = Math.max(0, choices.findIndex(c => c.id === tied))
         medicines.clear()
         for (const m of (prescription && prescription.medicines ? prescription.medicines : []))
             medicines.append({ medicineId: m.id, name: m.name, generic: m.generic || "", strength: m.strength || "", dose: m.usual !== undefined ? m.usual : m.dose || "", every: m.schedule.every, when: m.when || "", removed: false, takes: JSON.stringify(m.takes || []) })
@@ -66,7 +81,8 @@ SafeDialog {
             const m = medicines.get(i)
             rowsNow.push({ id: m.medicineId, name: m.name, generic: m.generic, strength: m.strength, dose: m.dose, takes: m.every === "day" ? JSON.parse(m.takes) : [], removed: m.removed })
         }
-        const edit = { title: what.text, prescriber: prescriber.text, until: validUntil.date, refill_days: refillDays.value, last_refill: lastRefill.date, note: note.text, medicines: rowsNow }
+        const paper = paperChoice.currentIndex >= 0 && paperChoice.currentIndex < form.papers.length ? form.papers[paperChoice.currentIndex].id : ""
+        const edit = { title: what.text, prescriber: prescriber.text, until: validUntil.date, refill_days: refillDays.value, last_refill: lastRefill.date, note: note.text, paper: paper, medicines: rowsNow }
         const answer = JSON.parse(form.sioul.savePrescription(form.prescriptionId, JSON.stringify(edit)))
         if (answer.error) {
             form.problem = answer.error
@@ -171,6 +187,18 @@ SafeDialog {
                     id: note
 
                     Layout.fillWidth: true
+                }
+                Label {
+                    text: form.sioul.text("health-field-paper")
+                    color: form.theme.muted
+                }
+                PlainComboBox {
+                    id: paperChoice
+
+                    objectName: "prescriptionPaper"
+                    Layout.fillWidth: true
+                    model: form.papers.map(p => form.theme.plain(p.title))
+                    Accessible.name: form.sioul.text("health-field-paper")
                 }
             }
 

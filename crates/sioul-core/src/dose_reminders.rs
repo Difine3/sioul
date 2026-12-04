@@ -268,12 +268,12 @@ pub fn others(key: &str, since: i64, at: i64, me: &str, me_phone: bool, entries:
         return Others::Reminded;
     }
     let counted: Vec<&crate::health::Peer> = peers.iter().filter(|p| p.id != me && counts(p, at) && p.said.as_ref().is_none_or(|s| s.doses)).collect();
-    // Named for the words: "the phone" only when one phone counts.
-    let phones = counted.iter().filter(|p| p.said.as_ref().is_some_and(|s| s.phone)).count() + usize::from(me_phone);
+    // Named for the words: "the phone" only when one phone counts; a tablet by its name (`Said::tablet`).
+    let phones = counted.iter().filter(|p| p.said.as_ref().is_some_and(crate::health::Said::carried)).count() + usize::from(me_phone);
     let mut doubts = Vec::new();
     for peer in counted {
         let phone = peer.said.as_ref().is_some_and(|s| s.phone);
-        let device = Named { id: peer.id.clone(), name: peer.name.clone(), phone: phone && phones == 1 };
+        let device = Named { id: peer.id.clone(), name: peer.name.clone(), phone: peer.said.as_ref().is_some_and(crate::health::Said::carried) && phones == 1 };
         let margin = SKEW + peer.ahead.max(0);
         // Its entry set aside, its clock far ahead of this one's: its times say nothing here, its promise neither.
         if peer.set_aside {
@@ -317,7 +317,7 @@ mod tests {
         Peer {
             name: id.into(),
             id: id.into(),
-            said: Some(Said { started: DUE - 3_600, closed: if working { 0 } else { DUE - 600 }, working, exported, imported: exported, doses: true, left: false, phone: false }),
+            said: Some(Said { started: DUE - 3_600, closed: if working { 0 } else { DUE - 600 }, working, exported, imported: exported, doses: true, left: false, phone: false, tablet: false }),
             complete: true,
             seen: exported,
             heard: exported,

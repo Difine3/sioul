@@ -29,6 +29,8 @@ ColumnLayout {
     // A form to open: a medicine's, a prescription's (null: a new one).
     signal openMedicine(var medicine)
     signal openPrescription(var prescription)
+    // A prescription's scanned paper, its file (TODO 32).
+    signal openPaper(string file)
     // A prescription's medicines fetched at the pharmacy today.
     signal fetched(string id)
     // Shown read-only to a doctor or a pharmacist: a prescription's (its id), or all taken now ("").
@@ -171,6 +173,15 @@ ColumnLayout {
                         font.features: { "tnum": 1 }
                         color: section.theme.muted
                     }
+                }
+                // Its scanned paper (Papers), opened from here when its file is on this device.
+                Button {
+                    visible: (prescription.modelData.paper_title || "") !== ""
+                    enabled: (prescription.modelData.paper_file || "") !== ""
+                    flat: true
+                    implicitWidth: implicitContentWidth + leftPadding + rightPadding
+                    text: section.theme.plain(section.sioul.textWith("health-paper-open", "title", prescription.modelData.paper_title || ""))
+                    onClicked: section.openPaper(prescription.modelData.paper_file)
                 }
                 // This prescription, for a doctor or a pharmacist to read: a line
                 // of its own, under its words, however narrow the section.

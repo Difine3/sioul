@@ -1027,6 +1027,14 @@ pub fn forget(extension: &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The extension's notes forgotten, only in folders made for tests: a
+    /// run without them refuses before anything is removed (batch-12-03's
+    /// review, M2; it shadows `super::forget` in these tests).
+    fn forget(extension: &str) {
+        crate::config::stand_ins_only();
+        super::forget(extension);
+    }
     use crate::extensions::{card_file, person_mark, reply::refresh_reply};
 
     /// For a set whose people are clients (docs/clients.md): the category is

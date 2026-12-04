@@ -13,7 +13,7 @@ use sioul_core::tasks::{Link, TaskEdit};
 use std::path::Path;
 use std::sync::Arc;
 
-fn wallet() -> Result<Wallet, String> {
+pub(crate) fn wallet() -> Result<Wallet, String> {
     let places = load_config().places().ok_or_else(|| tr().text("papers-no-store", None))?;
     Wallet::load_at(&places)
 }

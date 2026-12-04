@@ -487,6 +487,8 @@ Item {
         prescriptions: page.prescriptions
         onOpenMedicine: medicine => page.editMedicine(medicine)
         onOpenPrescription: prescription => page.editPrescription(prescription)
+        // A program never, its folder instead (main.qml, `openFile`), as Papers opens it.
+        onOpenPaper: file => page.window.openFile(page.theme.fileUrl(file))
         onFetched: id => page.fetched(id)
         onShowProfessional: id => page.showProfessional(id)
     }

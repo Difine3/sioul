@@ -25,8 +25,10 @@
 //!
 //! A tablet acts as a computer for what follows the person. Android's
 //! background rules still apply to it (the service, its wakes, the battery):
-//! they are the system's, not the kind's. Nor do the doses read this kind:
-//! they read the system's (`sioul_sync::devices::Entry::kind`).
+//! they are the system's, not the kind's. The doses' alarms do not read this
+//! kind either: they follow the system's (`sioul_sync::devices::Entry::kind`,
+//! `health::Said::phone`); only their words do, a tablet named as a computer
+//! (`health::Said::tablet`).
 
 /// Android's smallest screen width, in density-independent pixels, from
 /// which a device is a tablet (Android's `sw600dp` resources).

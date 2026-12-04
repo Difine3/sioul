@@ -342,7 +342,7 @@ fn others(peers: &[Peer], kept: &Peers, at: i64, live: bool, computer: bool, clo
         .map(|peer| {
             let seen = kept.peers.get(&peer.id);
             let entry = seen.and_then(|s| s.entry.as_ref()).filter(|_| peer.said.is_some());
-            let named = Named { id: peer.id.clone(), name: peer.name.clone(), phone: peer.said.as_ref().is_some_and(|s| s.phone) };
+            let named = Named { id: peer.id.clone(), name: peer.name.clone(), phone: peer.said.as_ref().is_some_and(sioul_core::health::Said::carried) };
             let system = entry.and_then(|e| android_named(e, words)).unwrap_or_else(|| device_start(&named, words));
             let off = peer.off;
             let counted = sioul_core::health::counts(&Peer { off: false, ..peer.clone() }, at);
@@ -768,7 +768,7 @@ mod tests {
         let peer = |id: &str, phone: bool, seen: i64| Peer {
             id: id.into(),
             name: id.into(),
-            said: Some(Session { started: seen - 60, closed: seen, working: false, exported: seen, imported: seen, doses: true, left: false, phone }),
+            said: Some(Session { started: seen - 60, closed: seen, working: false, exported: seen, imported: seen, doses: true, left: false, phone, tablet: false }),
             complete: true,
             seen,
             heard: seen,

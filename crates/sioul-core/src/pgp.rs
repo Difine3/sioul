@@ -11,7 +11,12 @@
 //!   asked at each message; or on a security key, which signs and opens itself
 //!   after its PIN ([`crate::securitykey`]), Sioul keeping only its public
 //!   certificate. Keys come from an import (a file, GnuPG's export), are made
-//!   here, or are a security key's.
+//!   here, or are a security key's. On a sealed profile, a copy of a key's
+//!   passphrase is kept beside it too, `<fingerprint>.passphrase`, sealed
+//!   with the rest of the store ([`keep_passphrase_copy`]): a computer whose
+//!   keyring is lost, its store opened again by a way back, still opens its
+//!   mail. A profile in clear keeps none (a passphrase never lies in clear
+//!   beside its key).
 //! - **Others' keys** live in `…/pgp/others/`: imported, found in their
 //!   messages (Autocrypt), or looked up on request.
 //! - **Signing and opening** take Sequoia's own `Signer` and `Decryptor`
@@ -1090,6 +1095,43 @@ fn save_revocation_at(root: &std::path::Path, fingerprint: &str, folder: &std::p
     Ok(path)
 }
 
+/// Where a copy of a key's passphrase is kept, beside the key.
+fn passphrase_copy_path_in(root: &std::path::Path, fingerprint: &str) -> PathBuf {
+    root.join("own").join(format!("{}.passphrase", fingerprint.chars().filter(char::is_ascii_hexdigit).collect::<String>()))
+}
+
+/// A copy of the passphrase of your key `fingerprint`, kept beside it when
+/// the profile is sealed (it is then sealed with the key, by the store's own
+/// key): `Ok(true)` kept, `Ok(false)` not, the profile being in clear.
+/// The keyring keeps the passphrase as before; this copy is what a way back
+/// brings back with the store when that keyring is lost (security-manual, 2).
+pub fn keep_passphrase_copy(fingerprint: &str, passphrase: &str) -> Result<bool, String> {
+    keep_passphrase_copy_in(&pgp_dir(), fingerprint, passphrase)
+}
+
+pub(crate) fn keep_passphrase_copy_in(root: &std::path::Path, fingerprint: &str, passphrase: &str) -> Result<bool, String> {
+    let path = passphrase_copy_path_in(root, fingerprint);
+    if !crate::files::is_sealed(&path) {
+        return Ok(false);
+    }
+    crate::files::create_dir_all(root.join("own")).map_err(|e| e.to_string())?;
+    crate::files::write(&path, passphrase).map(|()| true).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// The copy of a key's passphrase kept beside it (`keep_passphrase_copy`):
+/// none in a profile in clear, nor when none was kept.
+pub fn passphrase_copy(fingerprint: &str) -> Option<String> {
+    passphrase_copy_in(&pgp_dir(), fingerprint)
+}
+
+pub(crate) fn passphrase_copy_in(root: &std::path::Path, fingerprint: &str) -> Option<String> {
+    let path = passphrase_copy_path_in(root, fingerprint);
+    if !crate::files::is_sealed(&path) {
+        return None;
+    }
+    crate::files::read_to_string(&path).ok().filter(|p| !p.is_empty())
+}
+
 /// A key's public part, armored, to give to others.
 pub fn export_public(fingerprint: &str) -> Option<String> {
     let keys = Keys::load();
@@ -1117,6 +1159,11 @@ pub(crate) fn remove_in(root: &std::path::Path, fingerprint: &str) -> Result<(),
             let revocation = dir.join(format!("{fingerprint}.rev"));
             if revocation.present() {
                 crate::files::rename(&revocation, aside.join(format!("{fingerprint}.rev"))).map_err(|e| e.to_string())?;
+            }
+            // Its passphrase's copy goes with it, as the keyring's entry stays.
+            let passphrase = passphrase_copy_path_in(root, fingerprint);
+            if passphrase.present() {
+                crate::files::rename(&passphrase, aside.join(format!("{fingerprint}.passphrase"))).map_err(|e| e.to_string())?;
             }
         } else {
             crate::files::remove_file(&path).map_err(|e| e.to_string())?;
@@ -1946,6 +1993,34 @@ pub fn autocrypt_header(cert: &Cert, address: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The security manual's finding 2 (3 December 2026): a key made in
+    /// Sioul died with the keyring. Its passphrase is now copied beside it,
+    /// sealed by the store, so that a way back that reopens the store opens
+    /// the key too; never in a profile in clear, where it would lie beside
+    /// the key it opens. Removing the key sets the copy aside with it.
+    #[test]
+    fn a_key_s_passphrase_is_copied_beside_it_only_when_sealed() {
+        let base = std::env::temp_dir().join(format!("sioul-pgp-passphrase-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        let plain = base.join("plain").join("pgp");
+        assert_eq!(keep_passphrase_copy_in(&plain, "ABCD01", "long words"), Ok(false));
+        assert!(!plain.join("own").exists(), "nothing written in clear");
+        assert_eq!(passphrase_copy_in(&plain, "ABCD01"), None);
+        let store = std::sync::Arc::new(crate::sealed::Store::create(&crate::sealed::Folders::under(&base.join("sealed")), &crate::sealed::RootKey::test(), crate::sealed::Options::default()).unwrap());
+        let _mounted = crate::sealed::files::mount(store);
+        let root = base.join("sealed").join("data").join("pgp");
+        assert_eq!(keep_passphrase_copy_in(&root, "ABCD01", "long words"), Ok(true));
+        assert_eq!(passphrase_copy_in(&root, "ABCD01").as_deref(), Some("long words"));
+        assert!(!std::fs::read_dir(base.join("sealed")).unwrap().filter_map(Result::ok).any(|e| e.file_name() == "data" && e.path().join("pgp").join("own").join("ABCD01.passphrase").exists()), "sealed, never a plain file");
+        // Removed with its key, kept aside with it.
+        crate::files::write(root.join("own").join("ABCD01.asc"), "key").unwrap();
+        remove_in(&root, "ABCD01").unwrap();
+        assert_eq!(passphrase_copy_in(&root, "ABCD01"), None);
+        assert_eq!(crate::files::read_to_string(root.join("removed").join("ABCD01.passphrase")).unwrap(), "long words");
+        drop(_mounted);
+        let _ = std::fs::remove_dir_all(&base);
+    }
 
     fn temporary() -> PathBuf {
         let dir = std::env::temp_dir().join(format!("sioul-pgp-{}-{}", std::process::id(), std::thread::current().name().unwrap_or("t").replace("::", "-")));

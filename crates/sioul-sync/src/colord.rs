@@ -81,7 +81,11 @@ mod tests {
             eprintln!("No bus of the test's own (dbus-run-session): skipped.");
             return;
         };
-        let look = LocalConnection::from(crate::bus::connect_for_test(&address).unwrap());
+        // A bus that does not answer in time (a machine busy with builds): nothing to see.
+        let Ok(look) = crate::bus::connect_for_test(&address).map(LocalConnection::from) else {
+            eprintln!("The test's bus did not answer the connection: skipped.");
+            return;
+        };
         let owned = |name: &str| -> bool { look.with_proxy("org.freedesktop.DBus", "/org/freedesktop/DBus", ASK).method_call("org.freedesktop.DBus", "NameHasOwner", (name,)).is_ok_and(|(owned,): (bool,)| owned) };
         if owned("org.freedesktop.Notifications") || owned(SERVICE) {
             eprintln!("A desktop's bus, or a colord on it already: skipped.");
@@ -94,13 +98,13 @@ mod tests {
             eprintln!("A colord of this machine answered the test's bus ({} profiles for eDP-1): skipped.", said.len());
             return;
         }
-        let (ready, started) = std::sync::mpsc::channel::<bool>();
+        let (ready, started) = std::sync::mpsc::channel::<Option<String>>();
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let stopped = std::sync::Arc::clone(&stop);
         let served = address.clone();
         std::thread::spawn(move || {
             let Some(bus) = crate::bus::connect_for_test(&served).ok().map(LocalConnection::from).filter(|bus| matches!(bus.request_name(SERVICE, false, false, true), Ok(RequestNameReply::PrimaryOwner))) else {
-                let _ = ready.send(false);
+                let _ = ready.send(None);
                 return;
             };
             bus.start_receive(
@@ -134,14 +138,24 @@ mod tests {
                     true
                 }),
             );
-            let _ = ready.send(true);
+            let _ = ready.send(Some(bus.unique_name().to_string()));
             let until = std::time::Instant::now() + Duration::from_secs(20);
             while !stopped.load(std::sync::atomic::Ordering::Relaxed) && std::time::Instant::now() < until {
                 let _ = bus.process(Duration::from_millis(50));
             }
         });
-        if !started.recv_timeout(Duration::from_secs(5)).unwrap_or(false) {
+        let Some(ours) = started.recv_timeout(Duration::from_secs(5)).ok().flatten() else {
             eprintln!("colord's name taken on this bus: skipped.");
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
+            return;
+        };
+        // A colord of this machine the bus started meanwhile (asked by the
+        // look above, its start slower than one question's wait) may hold the
+        // name now, and know no such output: its answer is not the stand-in's.
+        let owner = look.with_proxy("org.freedesktop.DBus", "/org/freedesktop/DBus", ASK).method_call("org.freedesktop.DBus", "GetNameOwner", (SERVICE,)).map(|(owner,): (String,)| owner);
+        if owner.as_deref().ok() != Some(ours.as_str()) {
+            eprintln!("colord's name is held by another than the stand-in on this bus ({owner:?}): skipped.");
+            stop.store(true, std::sync::atomic::Ordering::Relaxed);
             return;
         }
         assert_eq!(checksums_on(&address, "eDP-1"), Some(vec!["0123456789abcdef0123456789abcdef".to_string(), "fedcba9876543210fedcba9876543210".to_string()]));

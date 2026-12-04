@@ -657,19 +657,37 @@ fn may_hand_kept(problem: Option<&str>) -> bool {
     problem != Some(ProblemKind::SignIn.word())
 }
 
+/// The connector's token was asked of the keyring and it did not answer:
+/// not asked again until Sioul starts again (`invite_now`).
+static KEYRING_UNANSWERED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// Whether the move waits for this device: the GitHub extension not enabled
 /// here, and Sioul's own connector on here (the shared switch, or this
 /// device's keyring still keeping its token: the move is each device's own,
 /// since each kept its token in its own keyring), once the signed list
 /// offers the extension. A keyring that does not answer (a locked one) is
-/// never taken for an empty one: the next look asks it again. Reads the
+/// never taken for an empty one, nor asked again in this session. Reads the
 /// keyring, the record and the settings: never on the window's thread.
 fn invite_now() -> Option<bool> {
     let enabled = state::load(&state::path()).get(sioul_core::github::EXTENSION).is_some_and(|i| i.enabled);
     if enabled {
         return Some(false);
     }
-    let here = load_config().github.enabled || connector_token().ok()?.is_some();
+    // A keyring that did not answer once is not asked again in this session
+    // (a Secret Service may ask to unlock it at each look: the GitHub
+    // review of 3 December 2026, M5); the invitation then waits for the next start.
+    let here = load_config().github.enabled || {
+        if KEYRING_UNANSWERED.load(std::sync::atomic::Ordering::Relaxed) {
+            return None;
+        }
+        match connector_token() {
+            Ok(token) => token.is_some(),
+            Err(_) => {
+                KEYRING_UNANSWERED.store(true, std::sync::atomic::Ordering::Relaxed);
+                return None;
+            }
+        }
+    };
     if !here {
         return Some(false);
     }

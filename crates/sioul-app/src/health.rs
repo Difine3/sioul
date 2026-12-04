@@ -465,6 +465,22 @@ struct PrescriptionRow {
     fetched_today: bool,
     /// The medicines tied to it, in the order they were added: its form's rows.
     medicines: Vec<MedicineRow>,
+    /// Its scanned paper's name in the wallet (`Prescription::paper`); "" none,
+    /// or a paper no longer there.
+    paper_title: String,
+    /// Its paper's file, to open; "" none, or not on this device.
+    paper_file: String,
+}
+
+/// A prescription's scanned paper, from the wallet (TODO 32): its name and
+/// its file when it is on this device; empty when none is tied, or the
+/// paper is gone, or the wallet is not readable here.
+fn paper_of(p: &Prescription, wallet: Option<&sioul_core::papers::Wallet>) -> (String, String) {
+    let Some(paper) = wallet.filter(|_| !p.paper.is_empty()).and_then(|w| w.papers.iter().find(|paper| paper.id == p.paper).map(|paper| (w, paper))) else {
+        return (String::new(), String::new());
+    };
+    let file = paper.0.file_path(paper.1).filter(|f| f.present_file()).map(|f| f.display().to_string()).unwrap_or_default();
+    (paper.1.title.clone(), file)
 }
 
 /// The medicines, in the order they were added (a row keeps its place).
@@ -528,6 +544,8 @@ fn covered(health: &Health, p: &Prescription) -> Vec<String> {
 /// The prescriptions, in the order they were added, as the page lists them.
 fn prescription_rows(health: &Health, today: Date) -> Vec<PrescriptionRow> {
     let errands = health.errands();
+    // Read only when a prescription names a paper.
+    let wallet = health.prescriptions.iter().any(|p| !p.paper.is_empty()).then(crate::papers::wallet).and_then(Result::ok);
     health
         .prescriptions
         .iter()
@@ -535,7 +553,10 @@ fn prescription_rows(health: &Health, today: Date) -> Vec<PrescriptionRow> {
             let precise = tied(health, p).any(|m| !m.generic.trim().is_empty() || !m.strength.trim().is_empty());
             let lines = if precise { tied(health, p).map(|m| medicine_row(m, today).line).collect() } else { Vec::new() };
             let covers = if precise { Vec::new() } else { covered(health, p) };
+            let (paper_title, paper_file) = paper_of(p, wallet.as_ref());
             PrescriptionRow {
+                paper_title,
+                paper_file,
                 lines,
                 next: coming(&errands, p, today)
                     .into_iter()
@@ -1419,6 +1440,9 @@ struct PrescriptionEdit {
     last_refill: String,
     #[serde(default)]
     note: String,
+    /// Its scanned paper's id in the wallet, "" none; not given: it stays as it is.
+    #[serde(default)]
+    paper: Option<String>,
     /// Its medicines, row by row; none given: they stay as they are.
     #[serde(default)]
     medicines: Option<Vec<PrescribedEdit>>,
@@ -1505,6 +1529,10 @@ fn apply_prescription(health: &mut Health, id: &str, edit: PrescriptionEdit, wor
         refill_days: Some(edit.refill_days).filter(|d| *d > 0),
         last_refill: edit.last_refill.trim().parse().ok(),
         note: edit.note.trim().to_string(),
+        paper: match &edit.paper {
+            Some(paper) => paper.trim().to_string(),
+            None => health.prescriptions.iter().find(|p| p.id == id).map(|p| p.paper.clone()).unwrap_or_default(),
+        },
     };
     match health.prescriptions.iter_mut().find(|p| p.id == id) {
         Some(slot) => *slot = prescription,
@@ -2288,7 +2316,9 @@ pub(crate) fn alarm_decide(key: &str) -> String {
     let me = this_device();
     // A computer's "closed" taken as its word only after this alarm's own pull went through (C1).
     let pulled = missed.is_none() && PULLED.load(std::sync::atomic::Ordering::Relaxed);
-    let first = match sioul_core::dose_reminders::others(key, since, stamp, &me, true, told_now.as_ref(), &knowledge.peers, pulled) {
+    // This device among the phones that decide "the phone" only when carried (a tablet named as a computer).
+    let carried = crate::devicekind::kind() == sioul_core::device_kind::DeviceKind::Phone;
+    let first = match sioul_core::dose_reminders::others(key, since, stamp, &me, carried, told_now.as_ref(), &knowledge.peers, pulled) {
         Others::Reminded => {
             let again = if stamp < due + SHOWN_WATCH { stamp + SHOWN_EVERY } else { 0 };
             return answer(false, "", "", again);
@@ -3586,13 +3616,13 @@ fn device_start(device: &Named, words: &Translator) -> String {
 /// phone" when it is the one phone, else its name; one not known, "another
 /// device of yours".
 fn named_by(knowledge: &Knowledge, id: &str) -> Named {
-    let phones = knowledge.peers.iter().filter(|p| p.said.as_ref().is_some_and(|s| s.phone)).count();
-    knowledge.peers.iter().find(|p| p.id == id).map_or_else(|| Named { id: id.to_string(), name: String::new(), phone: false }, |p| Named { id: p.id.clone(), name: p.name.clone(), phone: p.said.as_ref().is_some_and(|s| s.phone) && phones == 1 })
+    let phones = knowledge.peers.iter().filter(|p| p.said.as_ref().is_some_and(sioul_core::health::Said::carried)).count();
+    knowledge.peers.iter().find(|p| p.id == id).map_or_else(|| Named { id: id.to_string(), name: String::new(), phone: false }, |p| Named { id: p.id.clone(), name: p.name.clone(), phone: p.said.as_ref().is_some_and(sioul_core::health::Said::carried) && phones == 1 })
 }
 
 /// A device as a doubt names it, from what is known of it.
 fn named_of(peer: &Peer) -> Named {
-    Named { id: peer.id.clone(), name: peer.name.clone(), phone: peer.said.as_ref().is_some_and(|s| s.phone) }
+    Named { id: peer.id.clone(), name: peer.name.clone(), phone: peer.said.as_ref().is_some_and(sioul_core::health::Said::carried) }
 }
 
 /// Answers that differ, each said, the earliest first: "Marked taken on the
@@ -6563,6 +6593,23 @@ mod tests {
         let plain: PrescriptionEdit = serde_json::from_value(serde_json::json!({ "title": "Thyroid and iron", "refill_days": 30 })).unwrap();
         apply_prescription(&mut health, &id, plain, &english).unwrap();
         assert_eq!(health.medicines, kept.medicines);
+        // Its scanned paper (TODO 32): chosen, kept by a form that does not say, untied by "".
+        let paper = |paper: Option<&str>| -> PrescriptionEdit { serde_json::from_value(serde_json::json!({ "title": "Thyroid and iron", "paper": paper })).unwrap() };
+        apply_prescription(&mut health, &id, paper(Some(" scan-1 ")), &english).unwrap();
+        assert_eq!(health.prescriptions[0].paper, "scan-1");
+        apply_prescription(&mut health, &id, paper(None), &english).unwrap();
+        assert_eq!(health.prescriptions[0].paper, "scan-1", "a form that does not say leaves it");
+        let written = toml::to_string(&health).unwrap();
+        assert!(written.contains("paper = \"scan-1\""), "{written}");
+        apply_prescription(&mut health, &id, paper(Some("")), &english).unwrap();
+        assert!(health.prescriptions[0].paper.is_empty() && !toml::to_string(&health).unwrap().contains("paper ="), "untied, nothing written");
+        // Shown with its name, its file only when there; none for a paper gone.
+        let mut wallet = sioul_core::papers::Wallet::default();
+        wallet.papers.push(sioul_core::papers::Paper { id: "scan-1".into(), title: "Prescription, Dr Martin".into(), ..Default::default() });
+        let tied = Prescription { paper: "scan-1".into(), ..Prescription::default() };
+        assert_eq!(paper_of(&tied, Some(&wallet)), ("Prescription, Dr Martin".to_string(), String::new()), "no file: its name, nothing to open");
+        assert_eq!(paper_of(&Prescription { paper: "gone".into(), ..Prescription::default() }, Some(&wallet)), (String::new(), String::new()));
+        assert_eq!(paper_of(&tied, None), (String::new(), String::new()));
         // A medicine every few hours, in a row: its name and dose change, its schedule stays.
         let hours: MedicineEdit = serde_json::from_value(serde_json::json!({ "name": "Antibiotic", "dose": "500 mg", "every": "hours", "hours": 8, "from": "2026-10-08T08:00", "prescription": id })).unwrap();
         let antibiotic = apply_medicine(&mut health, "", hours, &now, &english).unwrap();
@@ -6887,7 +6934,7 @@ mod tests {
         let desk = |exported: i64, working: bool| Peer {
             name: "desk".into(),
             id: "desk-id".into(),
-            said: Some(Said { started: due - 10_800, closed: if working { 0 } else { exported }, working, exported, imported: exported, doses: true, left: false, phone: false }),
+            said: Some(Said { started: due - 10_800, closed: if working { 0 } else { exported }, working, exported, imported: exported, doses: true, left: false, phone: false, tablet: false }),
             complete: true,
             seen: exported + 5,
             heard: exported,
@@ -7006,7 +7053,7 @@ mod tests {
         let closed_desk = |claimed: i64| Peer {
             name: "desk".into(),
             id: "desk-id".into(),
-            said: Some(Said { started: due - 36_000, closed: due - 32_400, working: false, exported: due - 32_400, imported: due - 32_400, doses: true, left: false, phone: false }),
+            said: Some(Said { started: due - 36_000, closed: due - 32_400, working: false, exported: due - 32_400, imported: due - 32_400, doses: true, left: false, phone: false, tablet: false }),
             complete: true,
             seen: due - 32_400,
             heard: due - 32_400,
@@ -7018,7 +7065,7 @@ mod tests {
         let phone = Peer {
             name: "phone".into(),
             id: "phone-id".into(),
-            said: Some(Said { started: due - 7_200, closed: due - 3_600, working: false, exported: due - 3_600, imported: due - 3_600, doses: true, left: false, phone: true }),
+            said: Some(Said { started: due - 7_200, closed: due - 3_600, working: false, exported: due - 3_600, imported: due - 3_600, doses: true, left: false, phone: true, tablet: false }),
             complete: true,
             seen: due - 3_600,
             heard: due - 3_600,
@@ -7090,7 +7137,7 @@ mod tests {
         let phone = |seen: i64, off: bool, forgotten: bool| Peer {
             name: "phone".into(),
             id: "phone-id".into(),
-            said: Some(Said { started: seen - 600, closed: seen, working: false, exported: seen, imported: seen, doses: true, left: false, phone: true }),
+            said: Some(Said { started: seen - 600, closed: seen, working: false, exported: seen, imported: seen, doses: true, left: false, phone: true, tablet: false }),
             complete: true,
             seen,
             heard: seen,
@@ -7133,7 +7180,7 @@ mod tests {
         let laptop = Peer {
             name: "laptop".into(),
             id: "laptop-id".into(),
-            said: Some(Said { started: due - 36_000, closed: due - 32_400, working: false, exported: due - 32_400, imported: due - 32_400, doses: true, left: false, phone: false }),
+            said: Some(Said { started: due - 36_000, closed: due - 32_400, working: false, exported: due - 32_400, imported: due - 32_400, doses: true, left: false, phone: false, tablet: false }),
             complete: true,
             seen: due - 32_400,
             heard: due - 32_400,
@@ -7170,7 +7217,7 @@ mod tests {
         let phone = |seen: i64| Peer {
             name: "phone".into(),
             id: "phone-id".into(),
-            said: Some(Said { started: seen - 600, closed: seen, working: false, exported: seen, imported: seen, doses: true, left: false, phone: true }),
+            said: Some(Said { started: seen - 600, closed: seen, working: false, exported: seen, imported: seen, doses: true, left: false, phone: true, tablet: false }),
             complete: true,
             seen,
             heard: seen,
@@ -7497,7 +7544,7 @@ mod tests {
         let desk = Peer {
             name: "desk".into(),
             id: "desk-id".into(),
-            said: Some(sioul_core::health::Said { started: opened, closed: 0, working: true, exported: due + 570, imported: due + 570, doses: true, left: false, phone: false }),
+            said: Some(sioul_core::health::Said { started: opened, closed: 0, working: true, exported: due + 570, imported: due + 570, doses: true, left: false, phone: false, tablet: false }),
             complete: true,
             seen: due + 575,
             heard: due + 570,
@@ -7685,7 +7732,7 @@ mod tests {
         let phone = Peer {
             name: "phone".into(),
             id: "phone-id".into(),
-            said: Some(Said { started: bed - 7_200, closed: bed - 1_800, working: false, exported: bed - 1_800, imported: bed - 1_800, doses: true, left: false, phone: true }),
+            said: Some(Said { started: bed - 7_200, closed: bed - 1_800, working: false, exported: bed - 1_800, imported: bed - 1_800, doses: true, left: false, phone: true, tablet: false }),
             complete: true,
             seen: bed - 1_800,
             heard: bed - 1_800,
@@ -7971,7 +8018,7 @@ mod tests {
         let desk = Peer {
             name: "desk".into(),
             id: "desk-id".into(),
-            said: Some(Said { started: bed - 3_600, closed: 0, working: true, exported: woke + 540, imported: woke + 540, doses: true, left: false, phone: false }),
+            said: Some(Said { started: bed - 3_600, closed: 0, working: true, exported: woke + 540, imported: woke + 540, doses: true, left: false, phone: false, tablet: false }),
             complete: true,
             seen: woke + 540,
             heard: woke + 540,

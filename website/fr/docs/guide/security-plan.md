@@ -118,7 +118,7 @@ Un incendie, un vol, un déménagement qui tourne mal : vos ordinateurs et vos
 
 ### Un trousseau perdu sur un ordinateur {#a-keyring-lost}
 
-Un système réinstallé ou un trousseau remis à zéro perd la clé qui ouvre ce que Sioul y garde. Sioul le dit avant que sa fenêtre s’ouvre, et propose vos moyens de retour : la phrase de passe gardée, le code de récupération, votre clé de sécurité avec son code PIN. Sans aucun, **Repartir de vos serveurs et de vos autres appareils** met les fichiers scellés de côté et repart. Votre clé OpenPGP créée dans Sioul sur cet ordinateur est perdue avec le trousseau, puisque sa phrase de passe y vivait.
+Un système réinstallé ou un trousseau remis à zéro perd la clé qui ouvre ce que Sioul y garde. Sioul le dit avant que sa fenêtre s’ouvre, et propose vos moyens de retour : la phrase de passe gardée, le code de récupération, votre clé de sécurité avec son code PIN. Sans aucun, **Repartir de vos serveurs et de vos autres appareils** met les fichiers scellés de côté et repart. Votre clé OpenPGP créée dans Sioul sur cet ordinateur revient avec un moyen de retour : Sioul garde une copie de sa phrase de passe à côté de la clé, scellée avec tout le reste, si bien que le moyen de retour l’ouvre aussi. Avec **Repartir**, elle est perdue, puisque la clé elle-même est parmi les fichiers mis de côté.
 
 ## Les habitudes qui le font tenir {#habits}
 

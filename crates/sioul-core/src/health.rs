@@ -71,6 +71,11 @@ pub struct Prescription {
     pub last_refill: Option<Date>,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub note: String,
+    /// Its scanned paper, by its id in the wallet (`papers::Paper::id`): its
+    /// form chooses it, its line opens it. "" none. An older Sioul (0.1.0)
+    /// passes over it, and drops it when it saves this file again.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub paper: String,
 }
 
 /// A medicine to take, and when.
@@ -798,8 +803,26 @@ pub struct Said {
     pub doses: bool,
     /// It stopped sharing: it counts no more.
     pub left: bool,
-    /// A phone, said "the phone"; else a computer, said by its name.
+    /// Its system rings the doses' alarms (Android), so that it may be
+    /// opened by its own alarm after a dose (`ALARM_AFTER`); else a computer.
+    /// Said "the phone" unless `tablet`.
     pub phone: bool,
+    /// Its kind says it is not carried (Settings ▸ This device: a tablet, by
+    /// its screen's width or as set, or a computer), though its system rings
+    /// the doses' alarms: named by its name, as a computer is, never "the
+    /// phone", and never counted among the phones that decide that word. Its
+    /// alarm is still counted (`phone`): Android rings it whatever the kind,
+    /// and a device that may be opened by it must never be taken as known
+    /// closed before then. Unsaid (false) from an older Sioul: as before.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub tablet: bool,
+}
+
+impl Said {
+    /// Carried: a phone whose kind says so, the one said "the phone".
+    pub fn carried(&self) -> bool {
+        self.phone && !self.tablet
+    }
 }
 
 /// A device a doubt names: its id (for "This device is off"), its name, a phone or not.
@@ -877,15 +900,16 @@ pub const SILENT_DAYS: i64 = 7;
 
 /// How many phones count among `peers` at `now` (`counts`).
 fn phones_counted(peers: &[Peer], now: i64) -> usize {
-    peers.iter().filter(|p| counts(p, now) && p.said.as_ref().is_some_and(|s| s.phone)).count()
+    peers.iter().filter(|p| counts(p, now) && p.said.as_ref().is_some_and(Said::carried)).count()
 }
 
 /// A device as a doubt names it: "the phone" only when it is the one phone
-/// among `phones` counted; two or more, each by its name. Words only: what
-/// a phone does (its alarm) is read from `Said::phone` itself (review of
-/// battery part C, the fifth review's C1).
+/// among `phones` counted; two or more, each by its name; a tablet always by
+/// its name (`Said::tablet`). Words only: what a phone does (its alarm) is
+/// read from `Said::phone` itself (review of battery part C, the fifth
+/// review's C1).
 fn named(peer: &Peer, phones: usize) -> Named {
-    Named { id: peer.id.clone(), name: peer.name.clone(), phone: peer.said.as_ref().is_some_and(|s| s.phone) && phones == 1 }
+    Named { id: peer.id.clone(), name: peer.name.clone(), phone: peer.said.as_ref().is_some_and(Said::carried) && phones == 1 }
 }
 
 /// Whether `peer` counts for the doses at `now`: not said off by you, still
@@ -1927,6 +1951,31 @@ mod tests {
         assert_eq!(doubts_now(DUE, DUE + 700, None, &[tablet(Said { started: DUE - 600, closed: DUE + 600, exported: DUE + 595, ..Said::default() })]).len(), 1);
     }
 
+    /// TODO 30, decided on 26 November 2026: a tablet counts as a computer
+    /// for the doses unless its kind is set to phone. In the words: named by
+    /// its name, and never one of the phones that decide "the phone", so the
+    /// one phone beside it is still "the phone". Its alarm still counts: the
+    /// system rings it whatever the kind, so a tablet put away is known closed
+    /// only once its alarm's opening could have been heard, as a phone's.
+    #[test]
+    fn a_tablet_is_named_as_a_computer_and_its_alarm_still_counts() {
+        let busy = Said { started: DUE - 3_600, working: true, exported: DUE - 900, ..Said::default() };
+        let tablet = Peer { name: "tablet".into(), id: "tablet-id".into(), said: Some(Said { tablet: true, ..phone(busy.clone(), DUE - 880).said.unwrap() }), ..phone(busy.clone(), DUE - 880) };
+        let doubts = doubts_now(DUE, DUE + 60, None, &[tablet.clone(), phone(busy.clone(), DUE - 880)]);
+        let names: Vec<Named> = doubts.iter().filter_map(|d| match d {
+            Doubt::Working { device, .. } => Some(device.clone()),
+            _ => None,
+        }).collect();
+        assert_eq!(names, vec![Named { id: "tablet-id".into(), name: "tablet".into(), phone: false }, the_phone()], "the phone still \"the phone\" beside a tablet");
+        // Put away before the dose, its opening measured: unknown until its alarm's opening could be heard.
+        let away = Said { started: DUE - 7_200, closed: DUE - 3_600, working: false, exported: DUE - 3_605, imported: DUE - 3_605, ..Said::default() };
+        let put_away = |tablet: bool| Peer { wake: Some(30), said: Some(Said { tablet, ..phone(away.clone(), DUE - 3_500).said.unwrap() }), ..phone(away.clone(), DUE - 3_500) };
+        for at in [DUE + 60, DUE + ALARM_AFTER + 10] {
+            assert_eq!(doubts_now(DUE, at, None, &[put_away(true)]).is_empty(), doubts_now(DUE, at, None, &[put_away(false)]).is_empty(), "the same as a phone at {at}");
+        }
+        assert!(!doubts_now(DUE, DUE + ALARM_AFTER + 10, None, &[put_away(true)]).is_empty(), "its alarm may have opened it");
+    }
+
     #[test]
     fn each_device_said_apart() {
         // The desktop closed, the phone in use and behind, an older laptop never heard in full: two doubts, each named.
@@ -1990,7 +2039,7 @@ mod tests {
         let apart = Peer {
             name: "desk".into(),
             id: "desk-id".into(),
-            said: Some(Said { started: due - 600, closed: due + 3_600, working: false, exported: due + 3_600, imported: due + 3_600, doses: false, left: false, phone: false }),
+            said: Some(Said { started: due - 600, closed: due + 3_600, working: false, exported: due + 3_600, imported: due + 3_600, doses: false, left: false, phone: false, tablet: false }),
             complete: true,
             seen: due + 3_600,
             heard: due + 3_600,
@@ -2001,7 +2050,7 @@ mod tests {
         let phone = Peer {
             name: "phone".into(),
             id: "phone-id".into(),
-            said: Some(Said { started: due - 30_000, closed: due - 23_400, working: false, exported: due - 23_400, imported: due - 23_400, doses: true, left: false, phone: true }),
+            said: Some(Said { started: due - 30_000, closed: due - 23_400, working: false, exported: due - 23_400, imported: due - 23_400, doses: true, left: false, phone: true, tablet: false }),
             complete: true,
             seen: due - 23_400,
             heard: due - 23_400,

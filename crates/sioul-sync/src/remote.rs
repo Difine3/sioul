@@ -1030,6 +1030,14 @@ fn read_listing(mut reader: impl std::io::Read, url: &str) -> Result<(Listing, u
                     continue;
                 }
                 let Some(name) = path.strip_prefix(&me).and_then(|rest| rest.strip_prefix('/')).filter(|n| !n.is_empty() && !n.contains('/')) else { continue };
+                // A child whose answer failed (its response's status, or no
+                // resource type among what it found) cannot be told a file
+                // from a folder: no listing at all, never a folder read as a
+                // file whose contents then look gone (the notes' review of
+                // 30 November 2026, M12).
+                if response.status.is_some_and(|status| !(200..300).contains(&status)) || response.prop(DAV, "resourcetype").is_none() {
+                    return Err(SyncError::Server(format!("PROPFIND: the answer for {name} failed ({})", response.status.map_or_else(|| "no resource type".to_string(), |s| s.to_string()))));
+                }
                 let size = response.text(DAV, "getcontentlength").and_then(|t| t.parse().ok()).unwrap_or(0);
                 listing.items.insert(name.to_string(), Item { dir: response.is(DAV, "collection"), etag, size, checksum: sums.get(&path).cloned().unwrap_or_default(), modified: None });
             }
@@ -9548,6 +9556,13 @@ mod tests {
         // The folder's own answer missing: what it holds cannot be told whole (L-1).
         let without = fake::multistatus(&entry("/dav/blobs/a", "<d:resourcetype/>"));
         assert!(read_listing(&without[..], "https://example.org/dav/blobs/").is_err());
+        // A child whose propstat failed, its resource type unsaid: no listing, never a file (notes' review, M12).
+        let failed = "<d:response><d:href>/dav/blobs/sub/</d:href><d:propstat><d:prop><d:resourcetype/><d:getetag/></d:prop><d:status>HTTP/1.1 403 Forbidden</d:status></d:propstat></d:response>";
+        let one_failed = fake::multistatus(&format!("{}{failed}", entry("/dav/blobs/", "<d:resourcetype><d:collection/></d:resourcetype>")));
+        assert!(read_listing(&one_failed[..], "https://example.org/dav/blobs/").is_err());
+        let refused = "<d:response><d:href>/dav/blobs/b</d:href><d:status>HTTP/1.1 500 Internal Server Error</d:status></d:response>";
+        let response_failed = fake::multistatus(&format!("{}{refused}", entry("/dav/blobs/", "<d:resourcetype><d:collection/></d:resourcetype>")));
+        assert!(read_listing(&response_failed[..], "https://example.org/dav/blobs/").is_err());
     }
 
     /// L-1 (review of 18 October 2026): a listing of `blobs/` that leaves

@@ -3348,6 +3348,20 @@ mod tests {
         use sioul_core::attention::{Kind as Row, Level, Output, Step};
         use sioul_core::notice::{Decision, Kind, Moment, Notice, address};
         let _alone = crate::bus::NOTIFICATION_SERVER.lock().unwrap_or_else(|e| e.into_inner());
+        // A bus that starts this machine's own notification server when the
+        // name is free (a plain dbus-run-session on a desktop: Plasma's)
+        // would answer in the stand-in's place once it goes: nothing to see
+        // there (batch-12-03's review, M6; CI's buses start none).
+        if let Some(address) = crate::bus::session_address()
+            && let Ok(look) = crate::bus::connect_for_test(&address).map(dbus::blocking::LocalConnection::from)
+            && look
+                .with_proxy("org.freedesktop.DBus", "/org/freedesktop/DBus", Duration::from_secs(2))
+                .method_call("org.freedesktop.DBus", "ListActivatableNames", ())
+                .is_ok_and(|(names,): (Vec<String>,)| names.iter().any(|n| n == "org.freedesktop.Notifications"))
+        {
+            eprintln!("This bus starts a notification server of the machine's own when the name is free: skipped.");
+            return;
+        }
         let Some(first) = NoticeServer::start() else {
             eprintln!("No bus of the test's own (dbus-run-session), or a notification server on it already: skipped.");
             return;

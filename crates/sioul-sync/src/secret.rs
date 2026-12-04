@@ -384,15 +384,37 @@ pub fn pgp_passphrase(fingerprint: &str) -> Option<String> {
     if cfg!(test) || testing() {
         return None;
     }
-    // None while the keyring does not answer too: the message stays closed
-    // for now, opened at its next reading; nothing is asked nor forgotten.
+    // None while the keyring does not answer too, and no sealed copy is
+    // kept: the message stays closed for now, opened at its next reading;
+    // nothing is asked nor forgotten. A keyring lost or empty, the copy
+    // sealed beside the key in the store opens it (`pgp::passphrase_copy`).
     match read_password(&passphrase_user(fingerprint)) {
-        Ok(passphrase) => Some(passphrase),
-        Err(keyring::Error::NoEntry) => None,
-        Err(e) => {
-            eprintln!("sioul: the keyring did not give an OpenPGP key's passphrase now ({e}): asked again at the next reading");
-            None
+        Ok(passphrase) => {
+            copy_once(fingerprint, &passphrase);
+            Some(passphrase)
         }
+        Err(keyring::Error::NoEntry) => sioul_core::pgp::passphrase_copy(fingerprint),
+        Err(e) => {
+            let copy = sioul_core::pgp::passphrase_copy(fingerprint);
+            if copy.is_none() {
+                eprintln!("sioul: the keyring did not give an OpenPGP key's passphrase now ({e}): asked again at the next reading");
+            }
+            copy
+        }
+    }
+}
+
+/// A key made or imported before its passphrase was copied beside it: the
+/// copy kept at its first reading from the keyring, once per process, on a
+/// sealed profile (`pgp::keep_passphrase_copy`); one there already is left.
+fn copy_once(fingerprint: &str, passphrase: &str) {
+    static COPIED: std::sync::Mutex<std::collections::BTreeSet<String>> = std::sync::Mutex::new(std::collections::BTreeSet::new());
+    let Ok(mut copied) = COPIED.lock() else { return };
+    if !copied.insert(fingerprint.to_string()) {
+        return;
+    }
+    if sioul_core::pgp::passphrase_copy(fingerprint).as_deref() != Some(passphrase) {
+        let _ = sioul_core::pgp::keep_passphrase_copy(fingerprint, passphrase);
     }
 }
 
@@ -410,6 +432,10 @@ pub fn test_passphrase() -> Option<String> {
 pub fn save_pgp_passphrase(fingerprint: &str, passphrase: &str) -> Result<(), SyncError> {
     if testing() {
         return Ok(());
+    }
+    // Its copy, sealed beside the key on a sealed profile: a lost keyring no longer loses the key.
+    if let Err(e) = sioul_core::pgp::keep_passphrase_copy(fingerprint, passphrase) {
+        eprintln!("sioul: the copy of an OpenPGP key's passphrase was not kept beside it ({e}); the keyring keeps it");
     }
     let (entry, passphrase) = (passphrase_entry(fingerprint)?, passphrase.to_string());
     guarded_write(move || entry.set_password(&passphrase).map_err(|e| SyncError::Keyring(e.to_string())))

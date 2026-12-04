@@ -3722,6 +3722,11 @@ health-field-refill-days = The pharmacy gives
 health-days-at-a-time = days at a time
 health-field-last-refill = Last fetched
 health-field-note = Note
+# A prescription's scanned paper, chosen among Papers.
+health-field-paper = Its scanned paper
+health-paper-none = None
+health-paper-not-here = A paper not found on this device, kept as it is
+health-paper-open = Open its paper: { $title }
 focus-move = Time to move and stretch for a few minutes. The session waits here.
 focus-move-back = Back to it
 focus-move-ask = Time to move and stretch for a few minutes? The session goes on until you pause it.

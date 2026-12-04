@@ -118,7 +118,7 @@ A fire, a theft, a move gone wrong: your computers and phones are gone, your sec
 
 ### A keyring lost on one computer {#a-keyring-lost}
 
-A reinstalled system or a reset keyring loses the key that opens what Sioul keeps there. Sioul says so before its window opens and offers your ways back: the passphrase you kept, the recovery code, your security key with its PIN. Without any, **Start again from your servers and your other devices** sets the sealed files aside and starts again. Your OpenPGP key made in Sioul on that computer is lost with the keyring, since its passphrase lived there.
+A reinstalled system or a reset keyring loses the key that opens what Sioul keeps there. Sioul says so before its window opens and offers your ways back: the passphrase you kept, the recovery code, your security key with its PIN. Without any, **Start again from your servers and your other devices** sets the sealed files aside and starts again. Your OpenPGP key made in Sioul on that computer comes back with a way back: Sioul keeps a copy of its passphrase beside the key, sealed with everything else, so the store's way back opens it too. With **Start again** it is lost, since the key itself is among the files set aside.
 
 ## Habits that keep it working {#habits}
 

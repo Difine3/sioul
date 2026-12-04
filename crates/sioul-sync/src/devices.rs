@@ -518,7 +518,10 @@ impl Entry {
 
     /// What the doses read of it (`sioul_core::health::Said`).
     pub fn said(&self) -> sioul_core::health::Said {
-        sioul_core::health::Said { started: self.started, closed: self.closed, working: self.working, exported: self.exported, imported: self.imported, doses: self.doses, left: self.left, phone: self.kind == PHONE }
+        // Android rings the doses' alarms whatever the kind (`phone`); a tablet,
+        // or an Android set as a computer, is named as a computer (`tablet`).
+        let phone = self.kind == PHONE;
+        sioul_core::health::Said { started: self.started, closed: self.closed, working: self.working, exported: self.exported, imported: self.imported, doses: self.doses, left: self.left, phone, tablet: phone && self.form_or_kind() != PHONE }
     }
 }
 
@@ -964,7 +967,8 @@ mod tests {
         .unwrap();
         let read = all(&folder, &KEY).0.remove(0);
         assert_eq!((read.kind.as_str(), read.form.as_str(), read.form_or_kind()), (PHONE, TABLET, TABLET));
-        assert!(read.said().phone, "the doses read Android's kind, unchanged");
+        assert!(read.said().phone, "the doses read Android's kind, unchanged: its alarm rings");
+        assert!(read.said().tablet && !read.said().carried(), "named as a computer, never \"the phone\" (TODO 30)");
         let older = serde_json::json!({ "id": id, "kind": "phone", "started": 1_000, "working": true });
         std::fs::write(file_of(&folder, &id), crate::share::seal(&KEY, &bound(&id), older.to_string().as_bytes())).unwrap();
         assert_eq!(all(&folder, &KEY).0[0].form_or_kind(), PHONE, "an older Sioul's: its kind");
