@@ -33,6 +33,74 @@ archived = false       # kept with its history, out of the page's lists
 - **Written key by key** (`supplies::change`), under the file's lock, which the sharing takes too: a key changed keeps its place and its spaces, an empty text takes it out, every other key, supply and comment stays; what is written must read back as the list, else nothing is.
 - **Never deleted while it has a history**: **Archive** on its card; **Bring it back** in the archived fold.
 
+## Products and items
+
+Since 5 December 2026 (format 2 of the list), a supply is a **product**, what is the same for every box of it, and its **items**, each lot or box that came in.
+
+```toml
+version = 2              # the list's format; none: 1
+
+[[supply]]
+id = "envelopes"
+name = "Envelopes C5"
+ean = "4006381333931"    # EAN, UPC or GTIN: 8, 12, 13 or 14 digits, its check digit right
+sku = ""                 # a code of your own
+packaging = "Box of 100"
+reference = "ENV-C5-100" # the supplier's
+buy = "9.50"             # a unit's buying price before VAT
+buy_vat = "11.40"        # with VAT
+sell = ""
+link = "https://…"       # the supplier's page, a QR code's address
+note = ""                # a QR code's text, or yours
+picture = "data:image/jpeg;base64,…"  # a lookup's small picture, on your press
+fields.colour = "Kraft"  # your own fields ("Fields" below)
+
+[[supply.item]]          # what is known of one item; how many it holds is worked out
+id = "…"                 # the id its movement lines carry (`item`)
+in = "2026-12-05"        # the day it came in; unsaid: its first line's
+expiry = "2027-06-30"    # use by, or best before
+batch = "L2412"
+order = "CMD-1234"       # a number, or a page
+order_mail = "mid:…"     # the order's or the invoice's mail
+opening = 1796457600     # only the item a supply kept before items became (below)
+```
+
+- **How many each item holds is never stored**: the movements say it (`supplies::lots`). A movement line may name its item (`item = "<id>"`): what came in as it, a count that put it right. A line that names none (a task's use, an older Sioul's line) is shared out: something received is an item of its own, its id the line's; something used is taken from the item that expires first, then the oldest (first expired, first out); a count of the whole product takes what it lowers the same way and gives what it raises to the newest item. **Counting an item again** writes a count of the whole product, the others as they stand, about that item: an older Sioul reads the product's new total, this one the item's. So the product's total (`stock_of`) is the same on every Sioul, older ones included, and the items share it out.
+- **The product** shows its total and its **nearest expiry** among the items that hold something ("9 left · use by 31 January"). Running low, the task to resupply and the tasks' uses stay the product's.
+- **Received…** asks how many came in, with the item's expiry and batch when known (a code fills them); each item's card row opens its details: its day in, its expiry, its batch, its order, its order's mail (chosen among your mail with "Link to…" in its choosing mode, nothing tied), and **Count** for that item alone. The used up are folded.
+- **The move to format 2** (`supplies::migrate`, at the window's first upkeep): each supply that has any movement and no item gets its **opening item**, which holds what came in, with no item named, up to that moment: its count and what was received, as one item. Its day in is the day of its latest count, else of its first line; its id is made from the supply's (`opening_id`), so that two devices moving the same list make the same item. Keys are added, none changed or removed; `version = 2` is written at the top.
+- **An older Sioul** (0.1.0 to 0.1.x) reads the list as before: it passes over `version`, the new fields and `[[supply.item]]`, and writes its own changes key by key, so it keeps them, and the sharing carries each supply whole with them (`share_lists_tests::products_and_their_items_survive_an_older_sioul_s_change`). Until it is updated it shows each product with its total, which is right, and no item, expiry, EAN or new field; its "Received…" makes a line with no item, which a newer device shows as an item of its own; its tasks' uses are taken from the items that expire first.
+
+## Fields
+
+- **Shown first** (chosen 5 December 2026 in the person's place): the name, the EAN with its three buttons, the category, the packaging, the unit, "Low at" and what it is for. **Behind "More"**: the buying price before and with VAT, the reselling price, "Usually bought by", the supplier's reference, your own code (SKU), the link, the note, the project its tasks to resupply go to, and your own fields. A new supply's form asks the same, with its first count.
+- **Your own fields**, the clients' records' field types reused ([clients.md](clients.md#the-templates)): `[supplies.field.<id>]` in the configuration (`name`, `type`: line, text, number, amount, day, choice, yes-no; `place`; `since`; `removed`; a choice's `choice.<id>`), `fields_version` raised at each change, a field removed hidden with its values kept (`clients::template::add_supply_field` and its kin). A supply's values are `fields.<id>` in its table, written key by key; an empty text takes the value out. **Add a field to every supply…** sits under "More" on a supply's card, where the fields show.
+
+## Codes
+
+A barcode or a QR code fills what it holds ([research.md](research.md), finding 90). **ZXing-C++** reads it everywhere, one library (`cpp/codereader.cpp`, a QML element `CodeReader`; version 3.2.1 kept in `third_party/zxing-cpp/`, its readers alone, by `tools/vendor-zxing.sh`, compiled by `build.rs` with the compiler of the window's own C++, so no CMake and no system package on any of the four systems or in CI). What the text says is Rust's (`sioul_core::barcodes`), with no network:
+
+| Code | Fills |
+|---|---|
+| EAN-13, EAN-8, UPC-A, UPC-E | the EAN alone; 02 and 20–29 are a shop's own codes (by weight, a shop's labels), 978 and 979 books: kept, never looked up |
+| GS1-128, GS1 DataMatrix, GS1 DataBar Expanded (`(01)…(17)…(10)…`) | the EAN (01, or 02 for a case's contents), the item's expiry (17 use by, then 7003, then 15 best before; a day of 00 is the month's last; the century the nearest), its batch (10), its count (37, 30), its net weight in kilograms (310n), which becomes the count when the unit is kg or g |
+| GS1 Digital Link QR (`https://<any domain>/01/<gtin>/10/<batch>?17=<yymmdd>`) | the same, from the address alone; the address offered as the link |
+| any other QR code | a web address offered as the product's link, a text as its note |
+
+**Never by a code**: the name, the prices, the order's mail.
+
+- **On a computer**: **Read a code** (on the page, and beside a supply's EAN) opens a card where an image is **opened**, **dropped** or **pasted** (Ctrl+V: a screenshot of a supplier's page); it is read once, every effort made (`tryHarder`, rotations, inverted). Nothing found: one line, nothing filled.
+- **On a phone**: the same card shows the camera (`CodeCamera.qml`, made only while the card is open), Android's permission asked by this press alone. The back camera's frames are read on a thread of their own, a frame dropped while the last is read, the luminance read where it is; the first code read closes the card. **The torch** shows when the phone has one, off at first; **the zoom** opens at ×2: Qt 6.11 on Android focuses continuously by itself, with no macro mode and no tap to focus, so a small code is read from 15–20 cm, zoomed in. A camera refused gets one calm line and **Open an image**, never a push towards Android's settings; the camera is listed among the phone's permissions in Settings ▸ Devices.
+- **What a code then does** (`supplies::code_read`, a GS1 code chosen first when several were read, it says more): from the page, the product with that EAN opens, else a new product's form with the EAN filled (and its count, expiry and batch for its first item). On a product's card, an empty EAN is filled at once; **Add an item** opens "Received…" with what the code said; another product with that EAN is offered (**Open "…"**); a link or a text is offered as its link or its note. Nothing else is written without a press.
+
+## Look it up
+
+**Look it up**, beside the EAN, only on the person's press (decided 4 December 2026): one call to Open Food Facts' v3 address with `product_type=all`, which sends it on to the sister base that holds the code (Open Beauty Facts, Open Pet Food Facts, Open Products Facts; `sioul_sync::products`). It fills what is empty: the name (its brand before it), the packaging (the base's quantity) and a small picture (200 pixels, kept in the list as a `data:` address, so that nothing is asked again to show it); nothing typed is replaced. Its help says what is sent: the EAN alone, with Sioul's name and version and the device's IP address, which Open Food Facts keeps 3 years ("IP, Log", its privacy policy, read 4 December 2026). Shop codes and books are never sent. No offline copy of the bases (decided 4 December 2026). The data is the Open Database License's, each product's contents the Database Contents License's: "Found on Open Food Facts" is said where it filled.
+
+## Compare prices
+
+**Compare prices**, beside the EAN, only on the person's press (decided 4 December 2026): the browser opens a web search for the EAN. The address is a template with `{ean}`, **Settings ▸ Supplies** ▸ "Compare prices with" (`supplies.compare`); unsaid, Google Shopping, `https://www.google.com/search?tbm=shop&q={ean}` (checked 5 December 2026). No API, no connector: a link.
+
 ## The movements
 
 Each device writes its own file alone, `sioul-supplies-moves/<device>.toml` beside the list (its id in the sharing, made safe as a file name; a device that never shared has an id too, from the same place, `share::Here`), and reads every device's file. So two devices never write one file.
@@ -108,3 +176,6 @@ In the part **Projects and money** of the sharing ([database.md](database.md)), 
 - Named sets ("gift card kit"), the buying price as a sale's cost and a resupply as an expense in the books, one task per supplier for several low supplies, fields read from a mail, a card printed from a template, shops' orders: each on its own word.
 - A repeating task's turn done among several changed together (Search's batch) is not counted: only the window's tick, `sioul tasks done` and the agents' tools write a turn's use, since the task comes back open and keeps nothing of it.
 - No product was researched for a comparison: the guide's page has no table of other programs.
+- An item's serial number (GS1 21) is not kept: a box of medicine carries one, but a supply's item is a lot, not a box.
+- A code in a PDF (an invoice) is not read: Qt PDF would have to draw the page first.
+- The tie of an item to its order's mail is a field of the item, not a tie of `links.toml`: the mail's page does not list the item.
