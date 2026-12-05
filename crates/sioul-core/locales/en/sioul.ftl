@@ -4096,6 +4096,7 @@ new-note = A note
 new-movement = A budget movement
 new-time = Time spent
 new-project = A project
+new-rule = A rule
 ui-parameters = Settings
 settings-tab-look = Display
 settings-tab-hours = Hours

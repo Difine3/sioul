@@ -3,8 +3,9 @@
 
 // Something new, of any kind, from anywhere: a message, a task, an event, a
 // contact, a note, a budget movement, a paper, a paper letter's scan, time
-// spent, a project. One button and one key (Ctrl+N) for all of them; each
-// opens where that kind lives. A phone reads no scans: no paper letter there.
+// spent, a project, a rule. One button and one key (Ctrl+N) for all of them;
+// each opens where that kind lives, a rule its new card over the page where
+// you are (RuleEditor.qml). A phone reads no scans: no paper letter there.
 
 pragma ComponentBehavior: Bound
 
@@ -31,6 +32,8 @@ SioulMenu {
         { kind: "letter", words: "new-letter", icon: "mail-read" },
         { kind: "time", words: "new-time", icon: "chronometer-start" },
         { kind: "project", words: "new-project", icon: "folder-new" },
+        // "When this happens, do that" (docs/rules.md): its new card, wherever you are.
+        { kind: "rule", words: "new-rule", icon: "run-build" },
         // One line on where you stopped, for when you are back.
         { kind: "stopped", words: "new-stopped", icon: "bookmarks-organize" }
     ]

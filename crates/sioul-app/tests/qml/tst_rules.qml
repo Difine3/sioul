@@ -189,6 +189,23 @@ Item {
         }
     }
 
+    // New ▾ (NewMenu.qml) on a stand-in window that records what it is asked to make.
+    QtObject {
+        id: fakeWindow
+
+        function newThing(kind) {
+            mock.calls.push({ what: "newThing", kind: kind })
+        }
+    }
+    Component {
+        id: newMenuComponent
+
+        NewMenu {
+            sioul: mock
+            window: fakeWindow
+        }
+    }
+
     Flickable {
         id: flick
 
@@ -890,6 +907,24 @@ Item {
             form.close()
             tab.width = Qt.binding(() => root.width)
             waitForRendering(tab)
+        }
+            // New ▾ offers a rule beside the other kinds; chosen, the window opens a new rule's card.
+        function test_new_offers_a_rule() {
+            const menu = createTemporaryObject(newMenuComponent, root)
+            verify(menu !== null)
+            menu.open()
+            tryVerify(() => menu.opened)
+            let rule = null
+            for (let i = 0; i < menu.count; i++) {
+                const item = menu.itemAt(i)
+                if (item && item.text === "new-rule")
+                    rule = item
+            }
+            verify(rule !== null, "A rule, among the kinds")
+            compare(rule.icon.name, "run-build")
+            rule.triggered()
+            compare(calls("newThing").map(c => c.kind).join(","), "rule")
+            menu.close()
         }
     }
 }

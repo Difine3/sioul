@@ -533,6 +533,9 @@ SioulWindow {
                 if (window.lettersPage)
                     window.lettersPage.addScan()
             })
+        } else if (kind === "rule") {
+            // A new rule's card over the page where you are: what happens first (docs/rules.md).
+            ruleEditor.now().edit(null)
         } else if (kind === "stopped") {
             window.askNeed("")
         }
@@ -1586,7 +1589,8 @@ SioulWindow {
         }
     }
 
-    // A rule made from a message (RuleEditor.qml): made the first time it is asked for.
+    // A rule made from a message, or a new one from New ▾ ▸ A rule (RuleEditor.qml): made the first
+    // time it is asked for.
     Later {
         id: ruleEditor
 
