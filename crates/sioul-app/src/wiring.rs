@@ -1002,15 +1002,16 @@ pub(crate) fn set_on(qt: &QtThread, shared: &Shared, id: &str, on: bool) {
 /// newer Sioul wrote cannot be put back here (the list never writes what it
 /// does not know): the view asks before it calls this.
 pub(crate) fn remove(qt: &QtThread, shared: &Arc<Shared>, id: &str) {
-    let removed = Rules::change(&store::path(), |list| {
+    let removed = Rules::change(&store::path(), |list| take_out(list, &[id.to_string()]).pop().or_else(|| {
+        // A newer Sioul's rule: removed for good (the view asked first), never put back here.
         let rule = list.get(id).cloned();
         list.remove(id);
-        rule
-    });
+        rule.map(|rule| (0, rule))
+    }));
     match removed {
         Err(e) => crate::backend::tell(qt, shared, worded(&e)),
         Ok(None) => {}
-        Ok(Some(rule)) => {
+        Ok(Some((at, rule))) => {
             let config = load_config();
             let projects = project_store(&config);
             let list = rules().unwrap_or_default();
@@ -1022,14 +1023,8 @@ pub(crate) fn remove(qt: &QtThread, shared: &Arc<Shared>, id: &str) {
             // A rule converted from a route, the last one doing its work: the route goes too, so that
             // its mail stops reaching the project, as the rule's removal says (one act, one Undo).
             let retired = retire_route(&config, &rule, &list);
-            crate::mail::offer_back(qt, shared, say("rules-removed", &[("sentence", sentence)]), move |_, _| {
-                if let Some((file, project, routes)) = &retired
-                    && let Err(e) = sioul_core::projects::set_routes(file, project, routes)
-                {
-                    return e;
-                }
-                Rules::change(&store::path(), |list| list.put(rule.clone(), now())).and_then(|r| r).err().map(|e| worded(&e)).unwrap_or_default()
-            });
+            let gone = vec![(at, rule)];
+            crate::mail::offer_back(qt, shared, say("rules-removed", &[("sentence", sentence)]), move |_, _| put_back(&gone, retired.as_slice()));
         }
     }
 }
@@ -1048,21 +1043,13 @@ pub(crate) fn remove_many(qt: &QtThread, shared: &Arc<Shared>, ids: &[String]) {
     let config = load_config();
     let list = rules().unwrap_or_default();
     let mut retired = Vec::new();
-    for rule in &gone {
+    for (_, rule) in &gone {
         if let Some(route) = retire_route(&config, rule, &list) {
             retired.push(route);
         }
     }
     let said = say("rules-removed-many", &[("count", gone.len().to_string())]);
-    crate::mail::offer_back(qt, shared, said, move |_, _| {
-        // Last taken out, first put back: two rules of one project each kept its routes as they were before it.
-        for (file, project, routes) in retired.iter().rev() {
-            if let Err(e) = sioul_core::projects::set_routes(file, project, routes) {
-                return e;
-            }
-        }
-        Rules::change(&store::path(), |list| gone.iter().try_for_each(|rule| list.put(rule.clone(), now()).map(|_| ()))).and_then(|r| r).err().map(|e| worded(&e)).unwrap_or_default()
-    });
+    crate::mail::offer_back(qt, shared, said, move |_, _| put_back(&gone, &retired));
 }
 
 /// Several rules copied at once (a selection's Duplicate): each copy a new
@@ -1088,18 +1075,44 @@ pub(crate) fn duplicate_many(qt: &QtThread, shared: &Arc<Shared>, ids: &[String]
     });
 }
 
-/// The rules of `ids` taken out of the list, as they were: none a newer
-/// Sioul wrote (its own row removes it, asked first), and no preset's row,
-/// which is no rule of the list.
-fn take_out(list: &mut Rules, ids: &[String]) -> Vec<Rule> {
-    let mut gone = Vec::new();
-    for id in ids {
-        if let Some(rule) = list.get(id).filter(|r| r.unknown.is_empty()).cloned() {
-            list.remove(id);
-            gone.push(rule);
-        }
+/// The rules of `ids` taken out of the list, as they were, each with its
+/// place in the list before (first place first), for an Undo that puts it
+/// back there (`put_back`): none a newer Sioul wrote (its own row removes
+/// it, asked first), and no preset's row, which is no rule of the list.
+fn take_out(list: &mut Rules, ids: &[String]) -> Vec<(usize, Rule)> {
+    let mut gone: Vec<(usize, Rule)> = list.rules.iter().enumerate().filter(|(_, r)| r.unknown.is_empty() && ids.contains(&r.id)).map(|(at, r)| (at, r.clone())).collect();
+    gone.dedup_by(|a, b| a.1.id == b.1.id);
+    for (_, rule) in &gone {
+        list.remove(&rule.id);
     }
     gone
+}
+
+/// The rules `take_out` took, put back at their places (first place first,
+/// so that each lands where it was among the others; after the last when
+/// fewer are left), each a rule of yours again through `Rules::put`; the
+/// routes their removal retired put back first, each alone at its place,
+/// last taken first. One Undo; what went wrong, in words, or "".
+fn put_back(gone: &[(usize, Rule)], retired: &[(std::path::PathBuf, sioul_core::projects::TakenRoute)]) -> String {
+    for (file, taken) in retired.iter().rev() {
+        if let Err(e) = sioul_core::projects::put_route_back(file, taken) {
+            return e;
+        }
+    }
+    Rules::change(&store::path(), |list| put_back_in(list, gone, now())).and_then(|r| r).err().map(|e| worded(&e)).unwrap_or_default()
+}
+
+/// `put_back`'s change of the list (pure, tested).
+fn put_back_in(list: &mut Rules, gone: &[(usize, Rule)], now: i64) -> Result<(), String> {
+    for (at, rule) in gone {
+        let there = list.get(&rule.id).is_some();
+        let id = list.put(rule.clone(), now)?;
+        if !there && let Some(from) = list.rules.iter().position(|r| r.id == id) {
+            let rule = list.rules.remove(from);
+            list.rules.insert((*at).min(list.rules.len()), rule);
+        }
+    }
+    Ok(())
 }
 
 /// A copy of each rule of `ids`, new and off, with no trace of where its
@@ -1116,9 +1129,9 @@ fn copies_off(list: &mut Rules, ids: &[String], now: i64) -> Result<Vec<String>,
 
 /// The route a removed rule was converted from, taken out of its project when
 /// no other rule of the list names it (`list`, read after the removal): its
-/// project's file, its id and its routes as they were, for the Undo; none
-/// when nothing was taken out.
-fn retire_route(config: &Config, rule: &Rule, list: &Rules) -> Option<(std::path::PathBuf, String, Vec<sioul_core::projects::RouteValue>)> {
+/// project's file and the route taken, whole with its place, for the Undo
+/// (`projects::put_route_back`); none when nothing was taken out.
+fn retire_route(config: &Config, rule: &Rule, list: &Rules) -> Option<(std::path::PathBuf, sioul_core::projects::TakenRoute)> {
     let parts: Vec<&str> = rule.origin.split('/').collect();
     let (project, route) = match parts.as_slice() {
         ["project", project, "route", id] | ["project", project, "route", id, "task"] => ((*project).to_string(), (*id).to_string()),
@@ -1128,15 +1141,9 @@ fn retire_route(config: &Config, rule: &Rule, list: &Rules) -> Option<(std::path
     if still {
         return None;
     }
-    let store = project_store(config)?;
-    let before: Vec<sioul_core::projects::RouteValue> = store.get(&project)?.routes.iter().map(sioul_core::projects::RouteValue::from).collect();
-    let after: Vec<sioul_core::projects::RouteValue> = before.iter().filter(|r| r.id != route).cloned().collect();
-    if after.len() == before.len() {
-        return None;
-    }
-    let file = store.file();
-    sioul_core::projects::set_routes(&file, &project, &after).ok()?;
-    Some((file, project, before))
+    let file = project_store(config)?.file();
+    let taken = sioul_core::projects::take_route(&file, &project, &route).ok()??;
+    Some((file, taken))
 }
 
 /// One act of a rule undone (its JSON, as the list gave it), off the
@@ -1366,10 +1373,19 @@ mod tests {
             assert!(!copy.on && copy.origin.is_empty() && copy.since == 100, "{copy:?}");
         }
         assert!(list.get("a").unwrap().on && list.get("a").unwrap().origin == "project/p/route/1", "the original as it was");
-        let gone = take_out(&mut list, &["a".into(), "preset:missed-call-task".into(), "nothing".into(), "c".into()]);
-        assert_eq!(gone.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["a", "c"]);
-        assert_eq!(gone[0].origin, "project/p/route/1", "taken out whole, for the Undo");
+        let gone = take_out(&mut list, &["c".into(), "preset:missed-call-task".into(), "nothing".into(), "a".into()]);
+        assert_eq!(gone.iter().map(|(at, r)| (*at, r.id.as_str())).collect::<Vec<_>>(), [(0, "a"), (2, "c")], "each with its place, first place first");
+        assert_eq!(gone[0].1.origin, "project/p/route/1", "taken out whole, for the Undo");
         assert_eq!(list.rules.len(), 3, "b and the two copies stay");
+        // One Undo: each back at its place among the others, a rule made since kept where it is.
+        list.rules.push(rule("new", ""));
+        put_back_in(&mut list, &gone, 200).unwrap();
+        let order: Vec<&str> = list.rules.iter().map(|r| r.id.as_str()).collect();
+        assert_eq!((order[0], order[1], order[2]), ("a", "b", "c"), "{order:?}");
+        assert_eq!((order.len(), order[5]), (6, "new"));
+        assert_eq!(list.get("a").unwrap().origin, "project/p/route/1", "as it was");
+        put_back_in(&mut list, &gone, 300).unwrap();
+        assert_eq!(list.rules.len(), 6, "never twice");
     }
 
     fn act(at: i64, rule: &str, object: &str, result: &str) -> Act {

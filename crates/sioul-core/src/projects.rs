@@ -1042,6 +1042,62 @@ pub fn set_routes(file: &Path, project_id: &str, routes: &[RouteValue]) -> Resul
     })
 }
 
+/// One route taken out of its project (`take_route`), kept whole, every key
+/// a newer Sioul wrote in it included, with its place, for its Undo.
+#[derive(Debug, Clone)]
+pub struct TakenRoute {
+    project: String,
+    id: String,
+    at: usize,
+    table: Table,
+}
+
+/// The route `route_id` taken out of its project, in place, the other
+/// routes and the file's comments untouched; what was taken, none when it
+/// is not there. Undone by `put_route_back`, which puts back only that
+/// route, so that a route changed in between on any device stays changed.
+pub fn take_route(file: &Path, project_id: &str, route_id: &str) -> Result<Option<TakenRoute>, String> {
+    crate::filelock::with_lock(file, || {
+        let mut doc = read_doc(file, false)?;
+        let Some(project) = entry_mut(&mut doc, project_id) else { return Ok(None) };
+        let Some(routes) = project.get_mut("route").and_then(Item::as_array_of_tables_mut) else { return Ok(None) };
+        let Some(at) = routes.iter().position(|t| id_of(t) == Some(route_id)) else { return Ok(None) };
+        let Some(table) = routes.get(at).cloned() else { return Ok(None) };
+        routes.remove(at);
+        if routes.is_empty() {
+            project.remove("route");
+        }
+        write_doc(file, &doc)?;
+        Ok(Some(TakenRoute { project: project_id.to_string(), id: route_id.to_string(), at, table }))
+    })
+}
+
+/// A route `take_route` took out, put back at its place among the project's
+/// routes as they are now (after the last when fewer are left); nothing when
+/// a route of its id is there again, or its project is gone.
+pub fn put_route_back(file: &Path, taken: &TakenRoute) -> Result<(), String> {
+    use toml_edit::ArrayOfTables;
+    crate::filelock::with_lock(file, || {
+        let mut doc = read_doc(file, false)?;
+        let Some(project) = entry_mut(&mut doc, &taken.project) else { return Ok(()) };
+        let mut routes: Vec<Table> = project.get("route").and_then(Item::as_array_of_tables).map(|list| list.iter().cloned().collect()).unwrap_or_default();
+        if routes.iter().any(|t| id_of(t) == Some(taken.id.as_str())) {
+            return Ok(());
+        }
+        // Its place in the file as read then means nothing now: written where it is put (an old
+        // place could print it under the project that follows).
+        let mut table = taken.table.clone();
+        table.set_position(None);
+        routes.insert(taken.at.min(routes.len()), table);
+        let mut list = ArrayOfTables::new();
+        for table in routes {
+            list.push(table);
+        }
+        project["route"] = Item::ArrayOfTables(list);
+        write_doc(file, &doc)
+    })
+}
+
 /// A project's routes written into its table (`set_routes`), and their ids
 /// as written, in order (none for a route left empty, which is dropped).
 fn write_routes(project: &mut Table, project_id: &str, routes: &[RouteValue]) -> Vec<Option<String>> {
@@ -1487,6 +1543,39 @@ mod tests {
         };
         let (one, other) = (ids_of("routes-desk"), ids_of("routes-phone"));
         assert!(one == other && one.len() == 2 && one[0] != one[1] && one.iter().all(|id| id.starts_with("route-")), "{one:?} {other:?}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    /// A route taken out (a removed rule did its work) and put back by its
+    /// Undo: back at its place, whole, a key a newer Sioul wrote included,
+    /// and a route added in between on another device kept; never twice.
+    #[test]
+    fn a_route_taken_out_comes_back_alone_at_its_place() {
+        let dir = scratch("route-back");
+        let path = dir.join(FILE);
+        std::fs::write(&path, "# Mine.\n[[project]]\nid = \"taxes\"\ntitle = \"Taxes\"\n[[project.route]]\nid = \"r1\"\nfrom_domains = [\"one.example\"]\n[[project.route]]\nid = \"r2\"\nfrom_domains = [\"two.example\"]\nlater = \"kept\"\n[[project.route]]\nid = \"r3\"\nfrom_domains = [\"three.example\"]\n\n[[project]]\nid = \"bill\"\ntitle = \"Bill\"\n").unwrap();
+        let taken = take_route(&path, "taxes", "r2").unwrap().expect("taken");
+        assert!(take_route(&path, "taxes", "nothing").unwrap().is_none());
+        let ids = |dir: &Path| ProjectStore::load(dir).unwrap().projects[0].routes.iter().map(|r| r.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids(&dir), ["r1", "r3"]);
+        // Another device adds a route meanwhile; the Undo keeps it.
+        let mut now: Vec<RouteValue> = ProjectStore::load(&dir).unwrap().projects[0].routes.iter().map(RouteValue::from).collect();
+        now.push(RouteValue { id: "r4".into(), from_domains: vec!["four.example".into()], ..RouteValue::default() });
+        set_routes(&path, "taxes", &now).unwrap();
+        put_route_back(&path, &taken).unwrap();
+        assert_eq!(ids(&dir), ["r1", "r2", "r3", "r4"]);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# Mine.") && text.contains("later = \"kept\""), "{text}");
+        put_route_back(&path, &taken).unwrap();
+        assert_eq!(ids(&dir), ["r1", "r2", "r3", "r4"], "never twice");
+        // The last route taken out, then every other removed elsewhere: it comes back under its own
+        // project, never under the one that now follows closer in the file.
+        let last = take_route(&path, "taxes", "r4").unwrap().expect("taken");
+        set_routes(&path, "taxes", &[]).unwrap();
+        put_route_back(&path, &last).unwrap();
+        let store = ProjectStore::load(&dir).unwrap();
+        assert_eq!(ids(&dir), ["r4"]);
+        assert!(store.projects[1].id == "bill" && store.projects[1].routes.is_empty(), "{:?}", store.projects[1].routes);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
