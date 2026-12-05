@@ -50,6 +50,10 @@ Une lettre, suivie dans ce que Sioul en fait aujourd’hui. Chaque étape mène 
   <figcaption>La journée : les repas et les événements d’abord, les étapes dans la place qui reste.</figcaption>
 </figure>
 
+## Les règles : vous décidez comment les choses se relient {#rules}
+
+Les liens ci-dessus, Sioul les garde, et les règles vous laissent ajouter les vôtres, une fois. Une règle dit en une phrase ce que Sioul fait de lui-même quand quelque chose arrive. Un appel manqué d’une personne que vous connaissez devient une tâche, « Rappeler … », faite d’elle-même une fois que vous vous êtes parlé. Une facture qui arrive fait la tâche qui la paie. Les courriels des impôts rejoignent leur projet en arrivant. Certains liens ne demandent aucune règle : la fiche d’un contact liste, en liens, chaque courriel que cette personne vous a envoyé, quand quelque chose prouve qu’il vient d’elle. Les règles tournent sur vos propres appareils, votre téléphone triant pendant que votre ordinateur dort, sans serveur de notre part et sans inscription ; ce qui voyage entre vos appareils est d’abord scellé. Nous ne connaissons aucun autre logiciel qui relie ainsi les choses de votre administratif. Elles ont leur propre place, la dernière du menu. Aujourd’hui, une règle part d’un courriel, d’une tâche, d’un rendez-vous ou d’un appel ; les règles sur tout le reste de ce que garde Sioul sont en construction. [Les règles](guide/rules.md)
+
 ## Les mots de Sioul {#sioul-s-words}
 
 Sioul nomme ses endroits avec des mots à lui, choisis pour dire à quoi chacun sert. Ceux que vous rencontrez d’abord, chacun avec un mot ordinaire :

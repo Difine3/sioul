@@ -59,13 +59,13 @@ nav = [
       { "Health" = "guide/health.md" },
       { "Sites" = "guide/sites.md" },
       { "Bookmarks" = "guide/bookmarks.md" },
+      { "Rules: how your things tie together" = "guide/rules.md" },
       { "Accounts" = "guide/accounts.md" },
       { "Settings" = "guide/settings.md" },
     ] },
     { "Across Sioul" = [
       { "Hours: work, your admin, leisure, meals, sleep" = "guide/hours.md" },
       { "What reaches you, and when" = "guide/notifications.md" },
-      { "Rules: when this happens, do that" = "guide/rules.md" },
       { "Pauses: Free time and Pause" = "guide/pauses.md" },
       { "Calls: who may ring, and when" = "guide/calls.md" },
       # texts: SMS phase (b).

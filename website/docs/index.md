@@ -50,6 +50,10 @@ One letter, followed through what Sioul does with it today. Each step leads to t
   <figcaption>The day: meals and events first, the steps in the room left.</figcaption>
 </figure>
 
+## Rules: you decide how things tie together {#rules}
+
+The ties above are Sioul's to keep, and rules let you add your own, once. A rule says in one sentence what Sioul does by itself when something happens. A missed call from someone you know becomes a task, "Call back …", done by itself once you have spoken with them. A bill that arrives makes the task that pays it. The tax office's mail joins its project as it arrives. Some ties need no rule at all: a contact's card lists, as links, every message that person sent you, when something proves it is theirs. Rules run on your own devices, your phone sorting while your computer sleeps, with no server of ours and nothing to sign up for; what travels between your devices is sealed first. We know of no other software that ties the things of your admin together this way. They have a place of their own, the last of the menu. Today a rule starts from a message, a task, an appointment or a call; rules over everything else Sioul keeps are being built. [Rules](guide/rules.md)
+
 ## Sioul's words {#sioul-s-words}
 
 Sioul names its places in words of its own, chosen to say what each is for. The ones you meet first, each with a plain one:

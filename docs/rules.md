@@ -1,5 +1,7 @@
 # Rules: when this happens, do that
 
+Rules are how the person decides the ties between the things Sioul keeps, once, rather than carrying them from one program to the next: a missed call becomes a task closed once they have spoken, a message joins its project or makes its task. They are one of Sioul's central features, a place of their own in the menu ([The view](#the-view)), and run on the person's devices with no server.
+
 A rule is one sentence: **when** something happens to an object of a type, and its fields say so, **then** do one action to an object, with parameters that are fixed or taken from the first object. The rules are one list, which grows and shrinks; what Sioul already does by itself is shown in the same shape, as presets. This note is for developers: the model, the declarations, the engine's guarantees, the store and older devices, and what phase 1 covers. The code is `crates/sioul-core/src/wiring/`.
 
 ## The model

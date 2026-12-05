@@ -1,12 +1,29 @@
 ---
-description: Rules in Sioul - "when this happens, do that", one table in Settings ▸ Rules, several rows at once, everything done from the table; a new rule asks first what happens, on any object, or starts from a preset or a message; what it would have done in the last 30 days shown before it is saved; each act said once with Undo; what a rule may never do.
+description: Rules in Sioul - what Sioul does by itself when something happens, and how the things it keeps tie to one another - a missed call becomes a task that closes once you have spoken, a message joins its project or makes a task; on your own devices, no server, sealed between them; one table on the Rules page, the last place of the menu; each act said once with Undo; what a rule may never do.
 ---
 
 # Rules
 
+## Why rules matter {#why-rules-matter}
+
+Sioul keeps the things of your admin: messages, tasks, appointments, calls, contacts, projects, papers. What makes them useful is how they tie to one another: the call that needs an answer, the task that answers it, the project a letter belongs to, the person who wrote. Usually you are the one who carries those ties in your head and copies them from one program to the next. Rules carry them for you, and you decide which: you say once what Sioul does by itself when something happens, and it does it from then on, on each of your devices, saying each thing it did with **Undo**.
+
+What rules do today:
+
+- **A missed call becomes a task.** Someone in your address books calls and nobody answers: Sioul makes "Call back …", in your usual list. A call of yours that did not reach them makes "Call … again". Once you have spoken with them, the task is done by itself ([Calls](#calls)).
+- **A message makes a task.** "When a message from your phone company brings a bill: make a task from my model *Pay the bill*, due three business days later." The task keeps its tie to the message, so that opening one shows the other.
+- **Messages join their project by themselves.** "When a message arrives from the tax office with “notice” in its subject: tie it to the project Taxes 2025." The project's page then holds it, with everything else of that case.
+- **Sioul's own presets** do more of this, each on until you turn it off: a refused payment becomes a task to pay again, sending a message written from a task marks that task done, a sign-in notice is filed with its code ([Presets](#presets)).
+
+Beside the rules, Sioul keeps ties of its own that need no rule: a contact's card lists every message that person sent you, each a link, when something proves the message is theirs ([Ties](ties.md)).
+
+**On your devices, with no server.** Rules run where your data is, on your phone and your computers: the phone runs them as it fetches your mail in the background, so that your computer finds the work done. There is no server of Sioul's that reads your mail to sort it, and no account to make. Sioul's own files, your rules and what they did among them, are sealed on each device, and travel between your devices sealed too, through a folder your own sync app carries ([Sharing](sharing.md)); your notes, papers and letters stay plain files of yours, on purpose ([Your admin stays usable without Sioul](without-sioul.md)). We know of no other software that ties the things of your admin to one another this way, on your own devices, without a server.
+
+**What comes next.** Today a rule starts from a message, a task, an appointment or a call. Rules over everything else Sioul keeps (contacts, notes, papers, paper letters, money, supplies, texts), and a rule that ties any of them to any other, are being built; a new rule's card already shows several of them, greyed, with "(later)".
+
 ## In short {#in-short}
 
-A rule says what Sioul does when something happens, in one sentence: "When a message arrives from impots.example with “avis” in its subject: tie it to the project Taxes 2025." **Settings ▸ Rules** holds them all in one table: a row per rule, its columns **On**, **When** (what happens), **If** (its conditions), **Then** (what it does) and a mark. A row opens its card, where the rule is turned on or off, changed, duplicated or removed, and says what it did lately. Several rows chosen at once are turned on or off, duplicated or removed together. **Add a rule…**, or **New ▾ ▸ A rule** from any page, opens a new rule's card: it asks first what happens, on any object, and offers the presets that fill it in.
+A rule says what Sioul does when something happens, in one sentence: "When a message arrives from impots.example with “avis” in its subject: tie it to the project Taxes 2025." The **Rules** page, the last place of the menu, holds them all in one table, under one sentence saying what rules do: a row per rule, its columns **On**, **When** (what happens), **If** (its conditions), **Then** (what it does) and a mark. A row opens its card, where the rule is turned on or off, changed, duplicated or removed, and says what it did lately. Several rows chosen at once are turned on or off, duplicated or removed together. **Add a rule…**, or **New ▾ ▸ A rule** from any page, opens a new rule's card: it asks first what happens, on any object, and offers the presets that fill it in. Settings keeps, where the rules' tab stood, one link to the page.
 
 A rule acts on what comes after it is saved, never on what was there before. Each thing it does is said once in the status line, with **Undo**.
 
@@ -100,6 +117,9 @@ A call of your phones is a thing of its own ([Calls](calls.md#call-card)), and a
 
 ## Why it works this way {#why-it-works-this-way}
 
+- **A place of its own, last in the menu.** Rules tie together everything the other places hold, so they come after all of them, one step away like any place, rather than among the settings. What you decide gets through and what Sioul does by itself are the heart of Sioul, not a preference.
+- **Ties, not filters.** A mail filter moves a message. A rule ties things: a call to the task it asks for, a message to its project or to the task it brings, so that each thing leads to the others. That is why a rule starts from any kind of thing, and why what it did can always be undone.
+- **On your devices.** A service that runs your rules on its servers has to read your mail and know your contacts. Sioul runs them where your data already is, and what travels between your devices is sealed first.
 - **A new rule asks what happens first, on anything.** Rules are not only about mail: starting from a card full of a message's fields made every rule look like a mail filter. Asking first what happens, on any thing Sioul keeps, then showing that thing's own fields, keeps the card short and lets new kinds of things join the list by declaring what can happen to them.
 - **Several at once, one Undo.** Turning off or removing a dozen rules one by one is a dozen chances to slip; one choice, one question, one Undo is one.
 - **A table you can sort and search.** Rules grow in number; a table with one row each, sorted by what happens or by what it does, and a search over their words, finds one rule among dozens without reading them all. A row opens a card, where everything about one rule is, so that the table itself stays calm.
