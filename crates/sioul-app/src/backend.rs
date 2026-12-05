@@ -5855,8 +5855,9 @@ impl qobject::Sioul {
     /// the weather) read at once; mail, agenda, tasks, contacts and GitHub fetched.
     fn sync_now(mut self: Pin<&mut Self>) {
         let (qt, shared) = (self.qt_thread(), self.shared());
-        // The others' news pulled within the minute, not at a computer's pace at rest.
-        crate::share::stir();
+        // The others' news pulled within the minute, not at a computer's pace at rest;
+        // a password the sharing's server refused may go once more.
+        crate::share::asked_now();
         crate::share::exchange(&qt, &shared);
         show(&qt, &shared);
         pim::show_pim(&qt, &shared);
@@ -8204,6 +8205,8 @@ impl qobject::Sioul {
     }
 
     fn share_now(self: Pin<&mut Self>) {
+        // Asked: the server looked at within the minute (the guide's "Exchange now"), a refused password once more.
+        crate::share::asked_now();
         crate::share::exchange(&self.qt_thread(), &self.shared());
     }
 

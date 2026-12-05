@@ -2002,6 +2002,18 @@ fn computer_pace(urgent: bool) -> sioul_sync::remote::Pace {
     }
 }
 
+/// The person asked ("Sync now", "Exchange now"): a password the sharing's
+/// server refused may go once more (`hostclock`), as mail's and the
+/// calendars' do; its pulls back to a minute.
+pub(crate) fn asked_now() {
+    stir();
+    // Sioul keeping the folder itself, or its backup beside a sync app: one state, one server.
+    let state = sioul_sync::remote::State::load(&memory_path());
+    if !state.url.is_empty() {
+        sioul_sync::hostclock::forgive_host(&sioul_sync::hostclock::of_url(&state.url));
+    }
+}
+
 fn keeper_renewed(part: &str, rule: sioul_sync::lease::Rule, active: i64, take: bool) -> (sioul_sync::lease::Keeper, bool) {
     // Put away on a phone, its claims said closed (`closing`): renewed only
     // once it is back (`back_here`), never by the minute's tick that runs
