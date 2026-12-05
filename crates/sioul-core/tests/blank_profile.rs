@@ -38,13 +38,21 @@ static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
 
 const FOLDERS: [(&str, &str); 4] = [("XDG_CONFIG_HOME", "config"), ("XDG_DATA_HOME", "data"), ("XDG_STATE_HOME", "state"), ("XDG_CACHE_HOME", "cache")];
 
+/// The four stand-in folders the runner gave, as they were at the start.
+fn runners() -> &'static [std::ffi::OsString; 4] {
+    static RUNNERS: OnceLock<[std::ffi::OsString; 4]> = OnceLock::new();
+    RUNNERS.get_or_init(|| {
+        // Never the person's own folders: the runner's, marked as made for tests.
+        config::stand_ins_only();
+        FOLDERS.map(|(variable, _)| std::env::var_os(variable).expect("stand-ins checked"))
+    })
+}
+
 /// The stand-in folder the runner gave for its configuration, as it was at the start.
 fn given() -> &'static Path {
     static GIVEN: OnceLock<PathBuf> = OnceLock::new();
     GIVEN.get_or_init(|| {
-        // Never the person's own folders: the runner's, marked as made for tests.
-        config::stand_ins_only();
-        let given = PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").expect("stand-ins checked"));
+        let given = PathBuf::from(&runners()[0]);
         // A runner may write `/` after a Windows folder (`…_temp/xdg/config`): one style
         // from the start, as Windows' own folders are.
         if cfg!(windows) { PathBuf::from(given.to_string_lossy().replace('/', "\\")) } else { given }
@@ -56,6 +64,13 @@ fn given() -> &'static Path {
 fn blank(name: &str) -> PathBuf {
     let base = given().join(format!("blank-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&base);
+    // The runner's four again: an earlier shape's folders, which it removed
+    // at its end, are no stand-ins any more, and the guard of the tests'
+    // folders stops at the first file made while one of them is still set.
+    for ((variable, _), runners) in FOLDERS.iter().zip(runners()) {
+        // SAFETY: the tests of this file hold ONE_AT_A_TIME, and nothing else runs in this process.
+        unsafe { std::env::set_var(variable, runners) };
+    }
     for (variable, folder) in FOLDERS {
         config::mark_stand_in(&base.join(folder)).unwrap();
         // SAFETY: the tests of this file hold ONE_AT_A_TIME, and nothing else runs in this process.
