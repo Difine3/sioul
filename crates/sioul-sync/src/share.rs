@@ -12305,8 +12305,9 @@ mod tests {
         // The phone holds an old copy of its own, made long ago, and shares without its projects.
         std::fs::create_dir_all(&phone_notes).unwrap();
         std::fs::write(phone_notes.join("sioul-budgets.toml"), format!("[[budget]]\nid = \"home\"\ntitle = \"Old home\"\n{}", line("Old", -1.0))).unwrap();
-        let old = std::fs::File::options().write(true).open(phone_notes.join("sioul-budgets.toml")).unwrap();
-        old.set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)).unwrap();
+        // Dated through a handle let go at once: held open, the file could never
+        // be replaced on ReFS, FAT or a network share (CI's Dev Drive, 5 December 2026).
+        std::fs::File::options().write(true).open(phone_notes.join("sioul-budgets.toml")).unwrap().set_modified(std::time::UNIX_EPOCH + std::time::Duration::from_secs(1_700_000_000)).unwrap();
         desk.exchange_notes(&folder, &key, NOW, &desk_notes);
         phone.exchange(&folder, &key, NOW + MINUTE);
         // Projects shared on the phone from now on: the desk's newer budget wins there, nothing old goes out.
