@@ -961,11 +961,13 @@ impl Lot {
 /// used is taken from the item that expires first, then the oldest (first
 /// expired, first out), and a count puts the product's total right, what it
 /// takes off taken the same way, what it adds given to the newest item. A
-/// count about an item gives that item the difference. The items' total
-/// is always what every Sioul, older ones included, works out
-/// (`stock_of`): what follows the latest count in the same second is
-/// passed over, as there. In the order they are taken, the empty ones left
-/// out unless `empty`.
+/// count about an item gives that item the difference. An item left below
+/// zero (more used than came in) is made good from the others, first
+/// expired first, so that none shows less than nothing while another holds
+/// some. The items' total is always what every Sioul, older ones included,
+/// works out (`stock_of`): what follows the latest count in the same second
+/// is passed over, as there. In the order they are taken, the empty ones
+/// left out unless `empty`.
 pub fn lots(supply: &Supply, lines: &[&Move], empty: bool) -> Vec<Lot> {
     let mut lots: Vec<Lot> = Vec::new();
     let opening = opening_id(&supply.id);
@@ -1000,6 +1002,17 @@ pub fn lots(supply: &Supply, lines: &[&Move], empty: bool) -> Vec<Lot> {
         {
             newest.quantity = newest.quantity - wanted;
         }
+    }
+    // An item below zero made good from those that hold something.
+    fn made_good(lots: &mut [Lot]) {
+        let owed: Qty = lots.iter().filter(|l| l.quantity < Qty::ZERO).map(|l| Qty::ZERO - l.quantity).sum();
+        if owed == Qty::ZERO || !lots.iter().any(|l| l.quantity > Qty::ZERO) {
+            return;
+        }
+        for lot in lots.iter_mut().filter(|l| l.quantity < Qty::ZERO) {
+            lot.quantity = Qty::ZERO;
+        }
+        take(lots, owed);
     }
     // The latest count, as `stock_of` finds it: the last in this order.
     let latest = lines.iter().rposition(|m| m.kind == Kind::Count).map(|i| (i, lines[i].when()));
@@ -1050,6 +1063,7 @@ pub fn lots(supply: &Supply, lines: &[&Move], empty: bool) -> Vec<Lot> {
                 }
             }
         }
+        made_good(&mut lots);
     }
     if let (Some(came), Some(lot)) = (opening_came, lots.iter_mut().find(|l| l.item.id == opening)) {
         lot.came = came;

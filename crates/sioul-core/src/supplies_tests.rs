@@ -441,7 +441,8 @@ fn the_list_moves_to_items_once_and_an_older_sioul_reads_it_as_before() {
 /// The items' total is the product's total as every Sioul works it out
 /// (`stock_of`), whatever the lines say and in whatever order: lines in the
 /// same second as the latest count, uses before anything came in, counts
-/// about an item, lines before and after the move.
+/// about an item, lines before and after the move. No item shows less than
+/// nothing while another holds some.
 #[test]
 fn the_items_always_add_up_to_the_product_s_total() {
     let kinds = [Kind::Count, Kind::Received, Kind::Used];
@@ -473,5 +474,44 @@ fn the_items_always_add_up_to_the_product_s_total() {
         let all = lots(&supply, &lines, true);
         let total: Qty = all.iter().map(|l| l.quantity).sum();
         assert_eq!(total, stock_of(&lines), "history {history}: {lines:?} gave {all:?}");
+        if all.iter().any(|l| l.quantity > Qty::ZERO) {
+            assert!(all.iter().all(|l| l.quantity >= Qty::ZERO), "history {history}: an item below zero beside one that holds some: {all:?}");
+        }
     }
+}
+
+/// A supply used by a task before its first count (possible before items):
+/// after the move, one opening item holds its stock, none below zero.
+#[test]
+fn a_use_before_the_first_count_leaves_no_item_below_zero() {
+    let supply = Supply { id: "s".into(), opening: Some(1000), ..Supply::default() };
+    let moves = vec![line("u", 100, "s", Kind::Used, "3"), line("c", 200, "s", Kind::Count, "10"), line("r", 300, "s", Kind::Received, "5")];
+    let said = latest(&moves);
+    let all = lots(&supply, &lines_of(&said, "s"), true);
+    assert_eq!(all.iter().map(|l| (l.item.id.clone(), l.quantity.text())).collect::<Vec<_>>(), vec![(opening_id("s"), "15".to_string())]);
+    // After the move, a use before anything came in is made good by what comes next.
+    let fresh = Supply { id: "t".into(), ..Supply::default() };
+    let moves = vec![line("u", 100, "t", Kind::Used, "3"), line("r", 300, "t", Kind::Received, "5")];
+    let said = latest(&moves);
+    let held = lots(&fresh, &lines_of(&said, "t"), false);
+    assert_eq!(held.iter().map(|l| (l.item.id.clone(), l.quantity.text())).collect::<Vec<_>>(), vec![("r".to_string(), "2".to_string())]);
+}
+
+#[test]
+fn a_product_s_fields_are_written_key_by_key_and_a_wrong_ean_is_refused() {
+    let root = folder("fields");
+    three(&root);
+    let mut fields = BTreeMap::new();
+    fields.insert("colour".to_string(), toml::Value::String("Kraft".into()));
+    fields.insert("recycled".to_string(), toml::Value::Boolean(true));
+    change(&root, "envelopes", &Change { ean: Some("4006 3813 33931".into()), packaging: Some("Box of 100".into()), buy_vat: Some("12.00".into()), fields: Some(fields), ..Change::default() }).unwrap();
+    let list = List::load(&root).unwrap();
+    let envelopes = list.get("envelopes").unwrap();
+    assert_eq!((envelopes.ean.as_str(), envelopes.packaging.as_str(), envelopes.buy_vat.as_str()), ("4006381333931", "Box of 100", "12.00"));
+    assert_eq!(envelopes.fields.get("recycled"), Some(&toml::Value::Boolean(true)));
+    assert_eq!(change(&root, "envelopes", &Change { ean: Some("4006381333932".into()), ..Change::default() }).unwrap_err().word, "supplies-ean-unreadable");
+    let mut gone = BTreeMap::new();
+    gone.insert("colour".to_string(), toml::Value::String(String::new()));
+    change(&root, "envelopes", &Change { fields: Some(gone), ..Change::default() }).unwrap();
+    assert!(!List::load(&root).unwrap().get("envelopes").unwrap().fields.contains_key("colour"));
 }
