@@ -218,6 +218,7 @@ fn main() {
         // thing's drop-down, "Add a rule…"'s starts.
         "qml/RulesTab.qml",
         "qml/RuleEditor.qml",
+        "qml/RulePresets.qml",
         "qml/RuleValue.qml",
         "qml/RuleCombo.qml",
         "qml/Household.qml",

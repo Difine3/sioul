@@ -20,7 +20,8 @@
 // Several rows chosen at once and the bar; everything done from the table
 // alone (Delete, a row's menu, the card's switch); New ▾ ▸ A rule; a new
 // rule generic first (what happens, on any object, then its fields), made
-// by keyboard alone, or from a message. Nothing past the screen's
+// by keyboard alone, or from a message; the presets when adding, a sortable
+// table on a computer and a drop-down on a phone. Nothing past the screen's
 // edge. Run by tools/qml-test.sh.
 
 import QtQuick
@@ -169,12 +170,18 @@ Item {
             return JSON.stringify({ id: "", on: true, when: { type: "message", event: "arrives", if: [{ field: "sender-domain", test: "is", value: ["shop.example"] }, { field: "kind", test: "is", value: ["bill"] }] }, then: { type: "", action: "", with: {} } })
         }
         function ruleFromPreset(id) {
+            mock.calls.push({ what: "ruleFromPreset", id: id })
             return JSON.stringify({ id: "", on: true, when: { type: "message", event: "arrives", if: [{ field: "kind", test: "is", value: ["bill"] }] }, then: { type: "none", action: "tell", with: {} } })
         }
         function rulesStartsAsk() {
             mock.calls.push({ what: "rulesStartsAsk" })
-            mock.rulesStartsFound(JSON.stringify({ messages: [{ key: "/mail/cur/1", subject: "Your bill", from: "Shop", day: "20 November" }, { key: "/mail/cur/2", subject: "Notice", from: "Tax office", day: "12 November" }], presets: [] }))
+            mock.rulesStartsFound(JSON.stringify({ messages: [{ key: "/mail/cur/1", subject: "Your bill", from: "Shop", day: "20 November" }, { key: "/mail/cur/2", subject: "Notice", from: "Tax office", day: "12 November" }], presets: mock.presets }))
         }
+        // The presets a new rule can start from, as `rulesStartsFound` gives them.
+        property var presets: [
+            { id: "payment-refused-task", name: "A refused payment to make again", when: "When a message arrives, saying a payment was refused", then: "make a task from a model", sentence: "When a message says a payment was refused, a task to pay again is made.", star: true },
+            { id: "missed-call-task", name: "A missed call to return", when: "When a call is missed", then: "make a task to call them back", sentence: "When a call is missed, a task to call them back is made.", star: false }
+        ]
         function reminderOpened(kind, uri, key) {
             mock.calls.push({ what: "reminderOpened", kind: kind, uri: uri, key: key })
         }
@@ -1018,6 +1025,59 @@ Item {
             rule.triggered()
             compare(calls("newThing").map(c => c.kind).join(","), "rule")
             menu.close()
+        }
+            // The presets when adding, on a computer: a table of their name, what happens, what it does and
+        // ★ (one of yours already is it), sorted by a column's head and again the other way round; a
+        // click or Enter on a row fills the card from it, every field left to change.
+        function test_the_presets_table() {
+            tab.add()
+            const form = editor()
+            tryVerify(() => form !== null && form.opened)
+            const part = find(form.contentItem, "ruleStartPresets")
+            verify(part.visible)
+            verify(!find(form.contentItem, "ruleStartPresetsLater").visible)
+            const presets = find(part, "rulePresets")
+            // The card is as wide as this test's window (a phone's): the computer's table asked for here.
+            presets.narrow = false
+            verify(find(presets, "rulePresetsTable").visible && !find(presets, "rulePresetsChoice").visible)
+            compare(presets.sorted.map(p => p.id).join(","), "missed-call-task,payment-refused-task", "by name")
+            compare(find(presets, "rulePreset:payment-refused-task") !== null, true)
+            compare(find(find(presets, "rulePreset:payment-refused-task"), "rulePresetStar").text, "★")
+            compare(find(find(presets, "rulePreset:missed-call-task"), "rulePresetStar").text, "")
+            presets.sortBy("star")
+            compare(presets.sorted[0].id, "payment-refused-task", "★ first")
+            presets.sortBy("star")
+            compare(presets.sorted[0].id, "missed-call-task", "pressed again: the other way round")
+            presets.sortBy("when")
+            compare(presets.sorted[0].id, "missed-call-task", "When a call… before When a message…")
+            const table = find(presets, "rulePresetsTable")
+            table.forceActiveFocus()
+            keyClick(Qt.Key_End)
+            keyClick(Qt.Key_Return)
+            compare(calls("ruleFromPreset").map(c => c.id).join(","), "payment-refused-task")
+            compare(form.step, "rule", "the card filled from it")
+            compare(form.draft.when.if[0].value[0], "bill")
+            verify(!part.visible)
+            verify(form.footer.mainEnabled, "ready to save, or to change first")
+            presets.narrow = Qt.binding(() => form.narrow)
+            form.close()
+        }
+
+        // On a phone, the presets are a drop-down, ★ before the name of one that is already yours.
+        function test_the_presets_drop_down_on_a_phone() {
+            tab.add()
+            const form = editor()
+            tryVerify(() => form !== null && form.opened)
+            const presets = find(form.contentItem, "rulePresets")
+            const choice = find(presets, "rulePresetsChoice")
+            verify(choice.visible && !find(presets, "rulePresetsTable").visible)
+            compare(choice.displayText, "rules-presets-choose")
+            compare(choice.model.map(m => m.text).join("|"), "A missed call to return|★ A refused payment to make again")
+            choice.activated(1)
+            compare(calls("ruleFromPreset").map(c => c.id).join(","), "payment-refused-task")
+            compare(form.step, "rule")
+            form.close()
+            compare(past(tab, []).join("; "), "", "nothing past 412 points")
         }
     }
 }

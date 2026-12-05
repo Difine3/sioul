@@ -9,7 +9,9 @@
 // and a value whose control follows the value's kind (words, addresses,
 // domains, a choice, a project, a topic, days, a time, a date, a size…).
 // A new rule starts generic (docs/rules.md, "Making a rule"): its first step
-// asks only what happens, the objects listed under the groups they declare
+// offers the presets as templates (RulePresets.qml: a sortable table on a
+// computer, a drop-down on a phone), each filling the whole card, then asks
+// only what happens, the objects listed under the groups they declare
 // (what others send you, what you keep, money, the moments; a type not built
 // yet greyed with "later"), then what can happen to the one chosen; nothing
 // about mail shows until mail is chosen. A folded line offers to start from a
@@ -190,6 +192,17 @@ SafeDialog {
         const field = (decl.fields || []).find(f => f.available)
         if (field)
             form.draft.when.if.push({ field: field.id, test: field.tests[0].id, value: [] })
+        form.changed()
+    }
+    // A preset picked in the first step: the card filled from it (`ruleFromPreset`), every field
+    // left to change before saving; saved, a rule of yours that remembers its preset.
+    function fromPreset(id) {
+        const draft = JSON.parse(form.sioul.ruleFromPreset(id) || "null")
+        if (draft === null || draft.error) {
+            form.refused = draft ? draft.error : ""
+            return
+        }
+        form.draft = draft
         form.changed()
     }
     // A message chosen in the first step: its draft (`ruleFromMessage`) in this card.
@@ -470,6 +483,35 @@ SafeDialog {
 
             width: scroll.availableWidth
             spacing: form.theme.sectionGap
+
+            // ---------------------------------------------------- Start from a preset (a new rule's first step)
+            Section {
+                objectName: "ruleStartPresets"
+                visible: form.step === "start" && (form.offered.presets || []).length > 0
+                Layout.fillWidth: true
+                theme: form.theme
+                title: form.sioul.text("rules-presets-title")
+
+                RulePresets {
+                    Layout.fillWidth: true
+                    sioul: form.sioul
+                    theme: form.theme
+                    narrow: form.narrow
+                    presets: form.offered.presets || []
+                    onPicked: id => form.fromPreset(id)
+                }
+            }
+            // No preset to start from yet: said once, quietly, where they would be.
+            Label {
+                objectName: "ruleStartPresetsLater"
+                visible: form.step === "start" && !form.startsLooking && (form.offered.presets || []).length === 0
+                Layout.fillWidth: true
+                text: form.sioul.text("rules-start-preset-later")
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                font.pixelSize: 13
+                color: form.theme.muted
+            }
 
             // ---------------------------------------------------- What happens? (a new rule's first step)
             Section {

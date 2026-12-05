@@ -1211,9 +1211,47 @@ fn admitted(found: Vec<Start>, seen: &BTreeSet<std::path::PathBuf>) -> Vec<Start
     found.into_iter().filter(|s| seen.contains(std::path::Path::new(&s.key))).collect()
 }
 
+/// A preset a new rule can start from, as the first step's table shows it.
+#[derive(Debug, Serialize)]
+struct PresetStart {
+    id: String,
+    /// Its short name ("A missed call to return").
+    name: String,
+    /// What happens, its conditions with it.
+    when: String,
+    /// What it does.
+    then: String,
+    /// The whole sentence, for a screen reader.
+    sentence: String,
+    /// One of your rules already does exactly what it says (the same "when" and "then").
+    star: bool,
+}
+
+/// The presets a rule can start from now (`Preset::offered`), each named,
+/// said by its parts, and ★ when one of your rules (`list`) already is it.
+fn preset_starts(presets: &[declare::Preset], list: &Rules, names: &words::Names) -> Vec<PresetStart> {
+    presets
+        .iter()
+        .filter(|p| p.offered)
+        .map(|p| {
+            let rule = &p.rule;
+            let heading = words::when_heading(rule, tr());
+            let conditions = words::conditions_part(rule, names, tr());
+            PresetStart {
+                id: p.id.to_string(),
+                name: tr().own(&format!("rule-preset-name-{}", p.id)).unwrap_or_else(|| heading.clone()),
+                when: if conditions.is_empty() { heading } else { say("rules-presets-when", &[("when", heading), ("conditions", conditions)]) },
+                then: words::then_part(rule, names, tr()),
+                sentence: tr().own(&format!("rule-preset-{}", p.id)).unwrap_or_default(),
+                star: list.rules.iter().any(|r| r.when == rule.when && r.then == rule.then),
+            }
+        })
+        .collect()
+}
+
 /// What "Add a rule…" offers to start from, found off the window's thread
 /// (`rules_starts_found`): the newest messages of the last 30 days a rule
-/// can see; the presets the engine can run now, by their sentences, each a
+/// can see; the presets the engine can run now (`preset_starts`), each a
 /// read-only template that fills a new rule (the presets have no tab).
 pub(crate) fn starts(qt: &QtThread, shared: &Arc<Shared>) {
     let (qt, shared) = (qt.clone(), Arc::clone(shared));
@@ -1224,11 +1262,9 @@ pub(crate) fn starts(qt: &QtThread, shared: &Arc<Shared>) {
         let files: Vec<std::path::PathBuf> = found.iter().map(|s| std::path::PathBuf::from(&s.key)).collect();
         let judged = engine_here(&config).judge(&files);
         let messages = admitted(found, &seen_by_rules(&judged));
-        let presets: Vec<serde_json::Value> = declare::presets()
-            .into_iter()
-            .filter(|p| p.offered)
-            .map(|p| serde_json::json!({ "id": p.id, "sentence": tr().own(&format!("rule-preset-{}", p.id)).unwrap_or_default() }))
-            .collect();
+        let list = rules().unwrap_or_default();
+        let projects = project_store(&config);
+        let presets = preset_starts(&declare::presets(), &list, &names(&config, projects.as_ref(), &list, Some(&*shared)));
         let json = json(&serde_json::json!({ "messages": messages, "presets": presets }));
         let _ = qt.queue(move |mut sioul| sioul.as_mut().rules_starts_found(QString::from(&json)));
     });
@@ -1280,6 +1316,33 @@ pub(crate) fn from_preset(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The presets offered when making a rule: each named in every
+    /// language, said by its parts, ★ only when a rule of yours does
+    /// exactly what it says (another "then" is not it).
+    #[test]
+    fn the_presets_offered_are_named_and_starred_when_yours() {
+        let presets = declare::presets();
+        let offered: Vec<&declare::Preset> = presets.iter().filter(|p| p.offered).collect();
+        assert!(!offered.is_empty());
+        for language in ["en", "fr"] {
+            let words = sioul_core::i18n::Translator::new(language);
+            for p in &offered {
+                assert!(words.own(&format!("rule-preset-name-{}", p.id)).is_some(), "{language}: no name for {}", p.id);
+            }
+        }
+        let first = offered[0];
+        let mut list = Rules::default();
+        list.rules = vec![Rule { id: "mine".into(), ..first.rule.clone() }];
+        let lines = preset_starts(&presets, &list, &words::Names::default());
+        assert_eq!(lines.len(), offered.len());
+        let line = lines.iter().find(|l| l.id == first.id).unwrap();
+        assert!(line.star && !line.name.is_empty() && !line.when.is_empty() && !line.then.is_empty() && !line.sentence.is_empty(), "{line:?}");
+        assert!(lines.iter().filter(|l| l.id != first.id).all(|l| !l.star));
+        list.rules[0].then.action = "tell".into();
+        list.rules[0].then.kind = "none".into();
+        assert!(!preset_starts(&presets, &list, &words::Names::default()).iter().any(|l| l.star), "another action: not that preset");
+    }
 
     /// A selection's acts: several rules taken out at once, as they were,
     /// a preset's row and an unknown id left; copies made new and off, with
