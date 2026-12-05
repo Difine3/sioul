@@ -5931,23 +5931,44 @@ mod tests {
         w.desk.session(&w.server, |e| e.start(DUE - 60));
         w.desk.write("health-state.toml", "[taken]\n\"a@0\" = 1\n\"b@0\" = 2\n");
         w.desk.exchange(&w.server, DUE + 10);
-        // The first alarm's pull is slow: its first listing takes half a second (within the test's wait for an answer).
-        w.fake.fault(once(|r| r.method == "PROPFIND", Fault::Late(Duration::from_millis(450))));
-        let outcomes: Vec<(AlarmNews, Duration)> = std::thread::scope(|scope| {
-            let alarm = |pause: u64| {
-                let w = &w;
-                scope.spawn(move || {
-                    std::thread::sleep(Duration::from_millis(pause));
-                    let begun = Instant::now();
-                    let mut ask = || -> Duration { panic!("the pull went through: the sync app is not asked") };
-                    (alarm_news_with(&w.phone.memory, &w.phone_folder, &w.phone.id, KEY, Some(w.fake.login()), &ONE_PULL, DUE + 60, QUICK, Arc::new(|| DUE + 60), &mut ask, TEST), begun.elapsed())
-                })
-            };
-            let (first, second) = (alarm(0), alarm(150));
-            vec![first.join().unwrap(), second.join().unwrap()]
+        // The first alarm's pull is slow: its first listing takes half a second
+        // (within the test's wait for an answer). When it reaches the server is
+        // noted: the second alarm begins then, while the first one pulls, and
+        // its end is measured against the listing's answer, never against a
+        // pause of the test's own, which a busy machine stretches (macOS on
+        // CI, 5 December 2026: the second began late and seemed not to wait).
+        const SLOW: Duration = Duration::from_millis(450);
+        let listed: Arc<Mutex<Option<Instant>>> = Arc::default();
+        let mut slowed = false;
+        let noted = Arc::clone(&listed);
+        w.fake.fault(move |r| {
+            if slowed || r.method != "PROPFIND" {
+                return None;
+            }
+            slowed = true;
+            *noted.lock().unwrap() = Some(Instant::now());
+            Some(Fault::Late(SLOW))
         });
+        let alarm = || -> (AlarmNews, Instant) {
+            let mut ask = || -> Duration { panic!("the pull went through: the sync app is not asked") };
+            (alarm_news_with(&w.phone.memory, &w.phone_folder, &w.phone.id, KEY, Some(w.fake.login()), &ONE_PULL, DUE + 60, QUICK, Arc::new(|| DUE + 60), &mut ask, TEST), Instant::now())
+        };
+        let (first, second) = std::thread::scope(|scope| {
+            let first = scope.spawn(alarm);
+            let second = scope.spawn(|| {
+                let deadline = Instant::now() + Duration::from_secs(10);
+                while listed.lock().unwrap().is_none() {
+                    assert!(Instant::now() < deadline, "the first alarm's listing never reached the server");
+                    std::thread::sleep(Duration::from_millis(5));
+                }
+                alarm()
+            });
+            (first.join().unwrap(), second.join().unwrap())
+        });
+        let outcomes = [&first, &second];
         assert!(outcomes.iter().all(|(came, _)| *came == AlarmNews::Pulled), "{outcomes:?}");
-        assert!(outcomes[1].1 >= Duration::from_millis(250), "the second waited for the first one's pull: {outcomes:?}");
+        let answered = listed.lock().unwrap().expect("the listing was slowed") + SLOW;
+        assert!(second.1 >= answered, "the second waits for the first one's pull: it ended {:?} before the slow listing's answer", answered - second.1);
         w.phone.exchange(&w.phone_folder, DUE + 70);
         let record = w.phone.read("health-state.toml");
         assert!(record.contains("a@0") && record.contains("b@0"), "{record}");
