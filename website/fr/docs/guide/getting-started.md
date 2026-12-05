@@ -17,7 +17,7 @@ Rien n’est à faire d’un coup. Chaque étape sert à elle seule, Sioul fonct
 
 Sioul nomme ses endroits avec des mots à lui ; cette page donne chacun avec un mot ordinaire la première fois, et [Les mots de Sioul](glossary.md) les liste tous.
 
-Vos courriels, vos agendas et vos contacts restent sur les serveurs de vos propres fournisseurs, tout le reste sur vos appareils, et rien ne parvient au développeur. [À quoi sert Sioul, et pour qui](../index.md)
+Vos courriels, vos agendas, vos tâches et vos contacts restent dans vos propres comptes, sur les serveurs de vos fournisseurs ; Sioul en garde des copies sur vos appareils pour travailler avec. Tout le reste demeure sur vos appareils, et ne voyage entre eux que par un service de synchronisation à vous, scellé avant de partir (vos notes et vos papiers peuvent y rester des fichiers ordinaires, comme vous le choisissez). Rien ne parvient au développeur. [À quoi sert Sioul, et pour qui](../index.md)
 
 <figure markdown="span">
   [![Le Porche aux heures de travail. En haut, « Ouvert jusqu’à 17:00. » et ses réglages, Montrer tous les courriels maintenant en dessous ; puis ses sections, chacune un titre avec son chevron et son « ? » : Tout de suite, un lien de confirmation et un code d’expéditeurs vérifiés, le code avec Copier ; les courriels d’un projet ; De vous-même ; De personnes que vous connaissez ; Sites, les nouvelles d’une discussion avec Ouvrir ; chaque courriel avec Marquer comme lu et Écarter à côté.](../assets/screens/fr/porch.png){ loading=lazy }](../assets/screens/fr/porch.png "Ouvrir l’image en grand")

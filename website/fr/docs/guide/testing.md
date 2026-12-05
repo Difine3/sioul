@@ -10,9 +10,9 @@ Sioul garde vos courriels, vos rendez-vous, votre argent et vos médicaments. Ce
 
 Chaque modification du code de Sioul est construite et testée par GitHub sur ses propres machines (`.github/workflows/`) :
 
-- **Linux, Windows et macOS** (« Build on three systems ») : la fenêtre et la ligne de commande sont construites telles qu’elles sont publiées ; puis les tests du cœur, de la synchronisation et de la ligne de commande tournent, chaque système sur des dossiers vidés pour l’occasion ; les tests des icônes et des pièces jointes ; la documentation pour les développeurs, chaque avertissement compté comme une erreur. Avant la construction, trois vérifications : chaque phrase existe dans chaque langue et se lit, le coffre scellé n’est atteint que par sa porte, et les paquets de mots se lisent.
+- **Linux, Windows et macOS** (« Build on three systems ») : la fenêtre et la ligne de commande sont construites telles qu’elles sont publiées, et les tests qui peuvent voir la modification tournent, chaque système sur des dossiers vidés pour l’occasion. Tous les tests tournent une fois par semaine, à la main, et sur le commit de chaque version, refusée sans ce passage entier. Avant la construction, trois vérifications : chaque phrase existe dans chaque langue et se lit, le coffre scellé n’est atteint que par sa porte, et les paquets de mots se lisent. La documentation pour les développeurs est construite avec le site, chaque avertissement compté comme une erreur.
 - **Android** (« Android ») : le paquet du téléphone (un APK) est construit et signé, vérifié pour les pages mémoire de 16 Ko d’Android, et vérifié sans aucune construction de test dedans.
-- **La couverture** : une exécution à part mesure quelles lignes les tests atteignent, et SonarQube Cloud lit le code à la recherche de bogues et de points faibles.
+- **La couverture** : une exécution à part, une fois par semaine, mesure quelles lignes les tests atteignent, et SonarQube Cloud lit le code à la recherche de bogues et de points faibles.
 
 Un échec sur l’un des quatre systèmes est corrigé avant que quoi que ce soit d’autre n’entre.
 
@@ -28,7 +28,7 @@ Sioul a quelque quatre mille tests, écrits à côté du code qu’ils vérifien
 
 ## Des doublures, jamais vos comptes {#stand-ins}
 
-Sioul est testé contre des programmes qui imitent un service, jamais contre de vraies boîtes aux lettres ni de vrais agendas :
+Les tests automatiques de Sioul, ceux d’intégration compris, tournent contre des programmes qui imitent un service, jamais contre les comptes personnels de quiconque, ni de vraies boîtes aux lettres ni de vrais agendas. L’usage réel et les essais à la main sont consignés à part, sur la [page d’état](status.md) :
 
 - **Le courriel** : GreenMail, un serveur IMAP et SMTP fait pour les tests, qui accepte tout identifiant, lancé à la main sur un ordinateur pour les tests qui demandent un vrai serveur de courriel.
 - **Les contacts et les agendas** : dans les tests, une doublure CalDAV et CardDAV de Sioul (jetons de synchronisation, connexions coupées, réponses lentes, refus) ; à la main, Radicale, un serveur CalDAV et CardDAV, démarré sans mot de passe.
@@ -39,7 +39,7 @@ Ce qui est essayé avec un vrai service ou un vrai appareil, et lequel, est dit 
 
 ## Le téléphone, par adb {#android}
 
-Le comportement propre d’Android (les alarmes, son service en arrière-plan, les notifications, le fournisseur des SMS) s’imite mal : il est donc essayé sur de vrais téléphones.
+GitHub construit, signe et vérifie le paquet du téléphone à chaque modification (plus haut) ; ce que fait le téléphone est essayé sur de vrais appareils, puisque le comportement propre d’Android (les alarmes, son service en arrière-plan, les notifications, le fournisseur des SMS) s’imite mal. Un paquet d’essai, sous un identifiant d’application à lui, est installé à côté du Sioul en usage, si bien que rien d’un essai n’atteint ses données :
 
 - **Installé et piloté par USB** avec l’outil d’Android, adb : chaque écran regardé depuis une capture fraîche, rien de touché à l’aveugle.
 - **Son journal lu** avec logcat, où Sioul écrit sous l’étiquette `sioul` ; avec **Réglages ▸ Appareils ▸ Diagnostic** activé, un ordinateur peut lire les fichiers de Sioul sur le téléphone pour un diagnostic, jusqu’à ce qu’on le désactive.

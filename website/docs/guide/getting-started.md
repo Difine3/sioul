@@ -17,7 +17,7 @@ Nothing has to be done at once. Each step is useful on its own, Sioul works with
 
 Sioul names its places in words of its own; this page gives each with a plain one the first time, and [Sioul's words](glossary.md) lists them all.
 
-Your mail, calendars and contacts stay on your own providers' servers, everything else on your devices, and nothing reaches the developer. [What Sioul is for, and for whom](../index.md)
+Your mail, calendars, tasks and contacts stay in your own accounts, on your providers' servers; Sioul keeps copies of them on your devices to work with. Everything else stays on your devices, and travels between them only through a sync service of your own, sealed before it leaves (your notes and papers may stay plain files there, as you choose). Nothing reaches the developer. [What Sioul is for, and for whom](../index.md)
 
 <figure markdown="span">
   [![The Porch in working hours. At the top, "Open until 17:00." and its settings, Show all mail now under them; then its sections, each a title with its chevron and its "?": Right now, a confirmation link and a code from verified senders, the code with Copy; a project's mail; From yourself; From people you know; Sites, a chat's news with Open; each message with Mark read and Dismiss beside it.](../assets/screens/porch.png){ loading=lazy }](../assets/screens/porch.png "Open the picture at full size")

@@ -8,6 +8,10 @@ site_name = "Sioul"
 site_url = "https://sioul.aurelienpierre.com/"
 site_description = "Sioul adapts the demands of work, institutions and money to the person: mail, tasks and everyday admin planned around attention, energy, health and rest, on your own devices."
 site_author = "Aurélien Pierre"
+# The repository, linked in the header (overrides/partials/source.html: a plain link,
+# which asks GitHub nothing from the visitor's browser).
+repo_url = "https://github.com/aurelienpierre/sioul"
+repo_name = "aurelienpierre/sioul"
 copyright = "Copyright &copy; 2026 Aurélien Pierre · Sioul is free software, under the GPL-3.0-or-later licence."
 
 # Page addresses end in .html: the design notes hold both research.md and

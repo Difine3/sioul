@@ -10,6 +10,10 @@ docs_dir = "fr/docs"
 site_dir = "site/fr"
 site_description = "Sioul adapte les exigences du travail, des institutions et de l’argent à la personne : les courriels, les tâches et les démarches du quotidien, organisés autour de l’attention, de l’énergie, de la santé et du repos, sur vos propres appareils."
 site_author = "Aurélien Pierre"
+# Le dépôt, lié dans l’en-tête (overrides/partials/source.html : un lien simple,
+# qui ne demande rien à GitHub depuis le navigateur du visiteur).
+repo_url = "https://github.com/aurelienpierre/sioul"
+repo_name = "aurelienpierre/sioul"
 copyright = "Copyright &copy; 2026 Aurélien Pierre · Sioul est un logiciel libre, sous licence GPL-3.0-or-later."
 
 # Page addresses end in .html: the design notes hold both research.md and

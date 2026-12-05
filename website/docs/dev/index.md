@@ -5,6 +5,8 @@ description: Sioul's design notes, architecture, and how to build, test and docu
 
 # For developers
 
+[Source code on GitHub](https://github.com/aurelienpierre/sioul)
+
 Sioul is free software, under the GPL-3.0-or-later licence, written in Rust, with a Qt 6 window in QML. Its sources are at [github.com/aurelienpierre/sioul](https://github.com/aurelienpierre/sioul).
 
 This section holds the design notes of the repository's `docs/` folder, as they are: what each part does, why, from which research, and where it stands. The [user guide](../index.md) is for using Sioul; these notes are for working on it.

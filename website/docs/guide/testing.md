@@ -10,9 +10,9 @@ Sioul keeps your mail, your appointments, your money and your medicines. This pa
 
 Each change to Sioul's code is built and tested by GitHub on its own machines (`.github/workflows/`):
 
-- **Linux, Windows and macOS** ("Build on three systems"): the window and the command line are built as they are published; then the tests of the core, of the sync and of the command line run, each system on folders made empty for the run; the icons and the attachments' tests; the developers' documentation, with warnings counted as errors. Before the build, three checks: every sentence exists in every language and reads, the sealed store is reached only through its door, and the word packs read.
+- **Linux, Windows and macOS** ("Build on three systems"): the window and the command line are built as they are published, and the tests that can see the change run, each system on folders made empty for the run. Every test runs once a week, by hand, and on the commit of each release, which is refused without that whole run. Before the build, three checks: every sentence exists in every language and reads, the sealed store is reached only through its door, and the word packs read. The developers' documentation is built with the website, its warnings counted as errors.
 - **Android** ("Android"): the phone's package (an APK) is built and signed, checked for Android's 16 KB memory pages, and checked to hold no test build.
-- **Coverage**: a run of its own measures which lines the tests reach, and SonarQube Cloud reads the code for bugs and weak spots.
+- **Coverage**: a run of its own, once a week, measures which lines the tests reach, and SonarQube Cloud reads the code for bugs and weak spots.
 
 A failure on any of the four systems is fixed before anything else lands.
 
@@ -28,7 +28,7 @@ Sioul has some four thousand tests, written beside the code they check, in Rust.
 
 ## Stand-ins, never your accounts {#stand-ins}
 
-Sioul is tested against programs that imitate a service, never against real mailboxes or calendars:
+Sioul's automated tests, the integration tests included, run against programs that imitate a service, never against anyone's personal accounts, real mailboxes or calendars. Real use and trials by hand are recorded apart, on the [status page](status.md):
 
 - **Mail**: GreenMail, an IMAP and SMTP server made for tests, which accepts any login, run by hand on a computer for the tests that need a whole mail server.
 - **Contacts and calendars**: in the tests, a CalDAV and CardDAV stand-in of Sioul's own (sync tokens, connections cut, slow answers, refusals); by hand, Radicale, a CalDAV and CardDAV server, started without passwords.
@@ -39,7 +39,7 @@ What is tried with a real service or device, and which, is said part by part on 
 
 ## The phone, through adb {#android}
 
-Android's own behaviour (alarms, its background service, notifications, the texts' provider) cannot be imitated well, so it is tried on real phones:
+GitHub builds, signs and checks the phone's package at each change (above); what the phone does is tried on real devices instead, since Android's own behaviour (alarms, its background service, notifications, the texts' provider) cannot be imitated well. A trial package, under an application id of its own, is installed beside the Sioul in use, so that nothing of a trial reaches its data:
 
 - **Installed and driven over USB** with Android's own tool, adb: each screen looked at from a fresh screenshot, nothing tapped blind.
 - **Its log read** with logcat, where Sioul writes under the tag `sioul`; with **Settings ▸ Devices ▸ Diagnosis** turned on, a computer may read Sioul's files on the phone for a diagnosis, until it is turned off.
