@@ -23,7 +23,7 @@ Sioul has some four thousand tests, written beside the code they check, in Rust.
 - **Twice, side by side**, before a change lands: the tests of one part run at once, as many as the machine has threads, then run again over the folders the first run wrote. A test that leaves something behind, or that depends on another, fails the second run.
 - **In folders made for them**: a test that writes Sioul's files refuses to run in folders that do not carry the mark of folders made for tests. Your own files are never touched by a test run on your computer.
 - **In both languages**: the window's tests run in French and with no language set, and compare words in the running language, never English text.
-- **The window's pages**: 125 QML test files run each page and dialog on a stand-in for Sioul that records every call: a drag in the day view, a dose marked, a dialog's Back, nothing past a phone's edge. A test can run on the phone's own set of pages instead.
+- **The window's pages**: 127 QML test files run each page and dialog on a stand-in for Sioul that records every call: a drag in the day view, a dose marked, a dialog's Back, nothing past a phone's edge. A test can run on the phone's own set of pages instead.
 - **Before a version**: one script runs everything at once, on a fresh set of folders (`tools/final-pass.sh`), and the demo window is opened at a phone's size, in French, its pictures looked at.
 
 ## Stand-ins, never your accounts {#stand-ins}
@@ -63,9 +63,18 @@ Your devices share through a folder a sync app carries, which may bring files la
 - **A pull from the server cut short**: the sharing folder read over WebDAV, never taken for a whole one (`a_first_look_cut_short_is_never_taken_for_a_whole_one`, `a_listing_cut_short_is_no_listing`); a calendar's first pull, resumed at the next sync (`an_interrupted_pull_resumes`).
 - **A crash's leftovers**: a memory written ahead, drafts half saved, are swept once they are an hour old, never at once.
 
+## Accessibility {#accessibility}
+
+What exists, and what tests it, kept apart from what has not been tried:
+
+- **What exists**: keyboard paths (Tab, the arrows, Enter and Space, and the Menu key in the Rules table) through the view switchers' tabs, the Rules table and a rule's card, among other pages; in the Rules table and a rule's card no letter key does anything, whatever the keyboard's layout; on a phone the pages take a layout of their own (the menu in a drawer, the Rules table in two lines a row); many controls carry names for screen readers, through Qt's accessibility.
+- **What the automated tests check**: the QML tests drive pages by keys alone (the Rules table browsed and a rule made with the keyboard, the view switchers' tabs), lay pages out at a phone's width with nothing past its edge, and read the names some controls give screen readers.
+- **What is not on record yet**: no trial with assistive technologies (screen readers, switch or voice control, magnification), nor with disabled users. Until there is one, nothing is claimed of how Sioul works with them.
+
 ## Where the checks stop {#limits}
 
 - Real services change without notice: a server that answers differently from its stand-in is found only in use, and said on the [status page](status.md).
 - iPhones and iPads are not supported, so not tested.
+- No trial with assistive technologies or with disabled users is on record yet ([Accessibility](#accessibility)).
 - macOS is built and tested by GitHub at each change, but no person has run Sioul on it yet.
 - The tests are written by the people and agents who write the code: an independent review of each larger change looks for what they missed, and its findings are fixed or listed.

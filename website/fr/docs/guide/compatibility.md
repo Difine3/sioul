@@ -43,7 +43,7 @@ Sioul fonctionne sous Linux, Windows, macOS et Android, mais pas de la même fa�
 | **Android : les pièces jointes** | aucun antivirus que Sioul puisse appeler : les pièces jointes ne sont pas vérifiées, et Sioul le dit dans le courriel | — |
 | **Android : Bitwarden** | le coffre s’ouvre avec votre mot de passe maître et un code, jamais avec une clé de sécurité | — |
 | **Téléphones et tablettes : OpenPGP sur une clé de sécurité** | tenue contre le téléphone (NFC) ou branchée sur son port USB-C | **testé contre une carte de substitution seulement**, pas encore avec une vraie clé ; sur ordinateur, essayé avec une vraie clé sous Linux, pas encore sous Windows ni macOS |
-| **Téléphones et tablettes : ce que Sioul garde** | pas encore scellé sur le disque du téléphone (sur un ordinateur, si), et pas de ligne de commande, donc pas d’agent d’IA | — |
+| **Téléphones et tablettes : ce que Sioul garde** | scellé sur le disque du téléphone seulement si vous le choisissez (sur un ordinateur, dès le premier démarrage de Sioul), et pas de ligne de commande, donc pas d’agent d’IA | — |
 | **Proton Mail par son Bridge** | pas essayé : le certificat propre au Bridge devrait d’abord être ajouté à votre système ; Proton Mail fonctionne comme [site](#sites) | **pas essayé** |
 | **iPhone et iPad** | pas pris en charge | — |
 

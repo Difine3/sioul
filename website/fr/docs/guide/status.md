@@ -12,7 +12,7 @@ Ce guide décrit Sioul tel qu’il se développe (le code de `main`). La version
 - **Doublures seulement** : essayé seulement contre des programmes qui imitent le service, dans les tests de Sioul.
 - **Inconnu** : aucun essai n’est consigné, dans un sens ni dans l’autre.
 
-Ce que chaque partie demande à un serveur ou à un autre programme, fonction par fonction : [Fonctionne avec](compatibility.md). Ce qui est prévu, et dans quel ordre : [la feuille de route](https://sioul.aurelienpierre.com/dev/roadmap.html) (en anglais). Vérifié dans le code et les relevés le 3 décembre 2026, au commit [`fd6595b9`](https://github.com/aurelienpierre/sioul/commit/fd6595b90bdb) de `main` : ce qui a changé après peut ne pas y être encore. Comment le code est testé : [Comment Sioul est testé](testing.md).
+Ce que chaque partie demande à un serveur ou à un autre programme, fonction par fonction : [Fonctionne avec](compatibility.md). Ce qui est prévu, et dans quel ordre : [la feuille de route](https://sioul.aurelienpierre.com/dev/roadmap.html) (en anglais). Vérifié dans le code et les relevés le 5 décembre 2026, au commit [`86ef1ac6`](https://github.com/aurelienpierre/sioul/commit/86ef1ac65167) de `main` : ce qui a changé après peut ne pas y être encore. Comment le code est testé : [Comment Sioul est testé](testing.md).
 
 ## Les systèmes {#systems}
 
@@ -24,7 +24,7 @@ Ce que chaque partie demande à un serveur ou à un autre programme, fonction pa
 | macOS 13 et suivants | oui | oui | pas encore lancé par une personne | construit et testé par GitHub à chaque changement |
 | iPhone et iPad | non | non | — | — |
 
-Sur un téléphone, des parties de Sioul manquent ou diffèrent : les sites ne rassemblent aucune notification et n’ont ni caméra, ni micro, ni clé de sécurité, les lettres scannées ne sont pas lues, les pièces jointes ne passent par aucun antivirus, Bitwarden ne s’ouvre pas avec une clé de sécurité, et ce que Sioul garde n’est pas encore scellé sur le disque du téléphone. Chaque limite, système par système : [Les limites selon le système](compatibility.md#platform-limits).
+Sur un téléphone, des parties de Sioul manquent ou diffèrent : les sites ne rassemblent aucune notification et n’ont ni caméra, ni micro, ni clé de sécurité, les lettres scannées ne sont pas lues, les pièces jointes ne passent par aucun antivirus, Bitwarden ne s’ouvre pas avec une clé de sécurité, et ce que Sioul garde n’est scellé sur le disque du téléphone que si vous le choisissez. Chaque limite, système par système : [Les limites selon le système](compatibility.md#platform-limits).
 
 ## Le courriel et le Porche {#mail}
 
@@ -73,7 +73,7 @@ Sur un téléphone, des parties de Sioul manquent ou diffèrent : les sites ne
 | Le [partage entre vos appareils](sharing.md), par un dossier que votre application de synchronisation porte | oui | oui | entre un ordinateur et un téléphone, chaque jour ; eDrive de Murena sur un téléphone | un simulateur d’applications de synchronisation |
 | Le partage tenu à jour avec un Nextcloud par Sioul lui-même | oui | oui | pas sur un vrai serveur | les tests |
 | Ce que Sioul garde sur un ordinateur, scellé sur son disque | oui | non | utilisé chaque jour sur un ordinateur Linux depuis le 28 novembre 2026 | — |
-| La même chose sur un téléphone ou une tablette | non | non | — | — |
+| La même chose sur un téléphone ou une tablette, si vous le choisissez | oui | non | pas encore utilisé sur un téléphone | un banc d’essai à la façon d’un téléphone, dans les tests |
 
 ## L’argent, le travail et les papiers {#money}
 
@@ -84,6 +84,7 @@ Sur un téléphone, des parties de Sioul manquent ou diffèrent : les sites ne
 | Les clients comme choses à part entière, scellés sur le disque d’un ordinateur | oui | non | inconnu | — |
 | Les [papiers](papers.md), et leurs renouvellements | oui | oui | inconnu | — |
 | Les [stocks](supplies.md), et les tâches faites à partir des courriels d’une boutique | oui | oui | inconnu | — |
+| Les lots d’un stock (chaque lot ou boîte arrivé), son code lu dans une image ou par l’appareil photo d’un téléphone | oui | non | inconnu | les tests |
 | Les [règles](rules.md) : une seule liste de « quand ceci arrive, faire cela » | oui | non (chaque endroit avait les siennes) | inconnu | — |
 
 ## Les sites, les connexions et les agents {#sites}
@@ -95,6 +96,7 @@ Sur un téléphone, des parties de Sioul manquent ou diffèrent : les sites ne
 | Les sites sur un téléphone, dans un écran de Sioul ou dans votre navigateur | oui | oui | inconnu | — |
 | Les identifiants de Bitwarden, sur un ordinateur | oui | oui | un vrai coffre, utilisé chaque jour (6 octobre 2026) | les valeurs de test de Bitwarden |
 | Bitwarden ouvert avec une clé de sécurité sur un téléphone | non | non | — | — |
+| Les [signets](bookmarks.md), pages et listes capturées, sur un ordinateur | oui | non | inconnu | les tests |
 | [Un agent d’IA](ai-agent.md) (`sioul mcp`) | oui | oui | dans Claude Code (10 novembre 2026) ; pas encore dans Claude Desktop | — |
 | Les tickets et les pull requests de [GitHub](for-developers.md) comme tâches, par son extension | oui | forme antérieure (un connecteur intégré à Sioul) | pas avec GitHub lui-même ; l’extension pas encore proposée dans la liste signée | un GitHub en mémoire, avec le vrai fichier de l’extension |
 
@@ -111,4 +113,4 @@ Les extensions sont indépendantes et non officielles : ni Planity ni aucune p
 
 ## Pas construit {#not-built}
 
-Parmi ce qu’on demande le plus, pas encore dans main : les devis, les relevés bancaires lus dans leurs PDF, la conversion des devises, les états comptables français, les factures électroniques envoyées par une plateforme agréée (nécessaires en France avant septembre 2027), l’envoi différé d’un courriel, l’export de fichiers `.ics`, le changement d’une seule occurrence d’un événement répété, la photo d’un contact changée dans Sioul, les agendas et les contacts de Microsoft, le classement de la page d’un site dans un projet, une tâche découpée en étapes par l’IA, le compagnon d’IA, le coffre scellé sur les téléphones, l’iPhone et l’iPad. Chacun avec ses raisons : [la feuille de route](https://sioul.aurelienpierre.com/dev/roadmap.html) (en anglais).
+Parmi ce qu’on demande le plus, pas encore dans main : les devis, les relevés bancaires lus dans leurs PDF, la conversion des devises, les états comptables français, les factures électroniques envoyées par une plateforme agréée (nécessaires en France avant septembre 2027), l’envoi différé d’un courriel, l’export de fichiers `.ics`, le changement d’une seule occurrence d’un événement répété, la photo d’un contact changée dans Sioul, les agendas et les contacts de Microsoft, le classement de la page d’un site dans un projet, une tâche découpée en étapes par l’IA, le compagnon d’IA, l’iPhone et l’iPad. Chacun avec ses raisons : [la feuille de route](https://sioul.aurelienpierre.com/dev/roadmap.html) (en anglais).

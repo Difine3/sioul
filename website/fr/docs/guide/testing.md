@@ -23,7 +23,7 @@ Sioul a quelque quatre mille tests, écrits à côté du code qu’ils vérifien
 - **Deux fois, côte à côte**, avant qu’un changement n’entre : les tests d’une partie tournent ensemble, autant que la machine a de fils, puis à nouveau sur les dossiers que la première fois a écrits. Un test qui laisse quelque chose derrière lui, ou qui dépend d’un autre, échoue la seconde fois.
 - **Dans des dossiers faits pour eux** : un test qui écrit les fichiers de Sioul refuse de tourner dans des dossiers qui ne portent pas la marque des dossiers faits pour les tests. Vos propres fichiers ne sont jamais touchés par des tests lancés sur votre ordinateur.
 - **Dans les deux langues** : les tests de la fenêtre tournent en français et sans langue réglée, et comparent les mots de la langue en cours, jamais un texte anglais.
-- **Les pages de la fenêtre** : 125 fichiers de tests QML font tourner chaque page et chaque boîte de dialogue sur une doublure de Sioul qui note chaque appel : un glissement dans la vue du jour, une prise marquée, le Retour d’une boîte de dialogue, rien au-delà du bord d’un téléphone. Un test peut tourner sur le jeu de pages du téléphone à la place.
+- **Les pages de la fenêtre** : 127 fichiers de tests QML font tourner chaque page et chaque boîte de dialogue sur une doublure de Sioul qui note chaque appel : un glissement dans la vue du jour, une prise marquée, le Retour d’une boîte de dialogue, rien au-delà du bord d’un téléphone. Un test peut tourner sur le jeu de pages du téléphone à la place.
 - **Avant une version** : un script fait tout tourner d’un coup, sur des dossiers neufs (`tools/final-pass.sh`), et la fenêtre de démonstration est ouverte à la taille d’un téléphone, en français, ses images regardées.
 
 ## Des doublures, jamais vos comptes {#stand-ins}
@@ -63,9 +63,18 @@ Vos appareils partagent par un dossier qu’une application de synchronisation p
 - **Une récupération depuis le serveur interrompue** : le dossier de partage lu par WebDAV, jamais pris pour une récupération entière (`a_first_look_cut_short_is_never_taken_for_a_whole_one`, `a_listing_cut_short_is_no_listing`) ; la première récupération d’un agenda, reprise à la synchronisation suivante (`an_interrupted_pull_resumes`).
 - **Les restes d’un plantage** : une mémoire écrite à l’avance, des brouillons à moitié enregistrés, sont balayés une fois vieux d’une heure, jamais tout de suite.
 
+## Accessibilité {#accessibility}
+
+Ce qui existe, et ce qui le teste, à part de ce qui n’a pas été essayé :
+
+- **Ce qui existe** : des chemins au clavier (Tab, les flèches, Entrée et Espace, et la touche Menu dans le tableau des règles) à travers les onglets des vues, le tableau des règles et la fiche d’une règle, entre autres pages ; dans le tableau des règles et la fiche d’une règle, aucune touche de lettre ne fait rien, quelle que soit la disposition du clavier ; sur un téléphone, les pages prennent une disposition à elles (le menu dans un tiroir, le tableau des règles en deux lignes par règle) ; de nombreux contrôles portent des noms pour les lecteurs d’écran, par l’accessibilité de Qt.
+- **Ce que vérifient les tests automatiques** : les tests QML mènent des pages au clavier seul (le tableau des règles parcouru et une règle faite au clavier, les onglets des vues), disposent les pages à la largeur d’un téléphone sans rien au-delà de son bord, et lisent les noms que certains contrôles donnent aux lecteurs d’écran.
+- **Ce qui n’est pas encore consigné** : aucun essai avec des technologies d’assistance (lecteurs d’écran, contrôle par contacteur ou par la voix, agrandissement de l’écran), ni avec des personnes handicapées. Tant qu’il n’y en a pas, rien n’est affirmé de la façon dont Sioul fonctionne avec elles.
+
 ## Où s’arrêtent les vérifications {#limits}
 
 - Les vrais services changent sans prévenir : un serveur qui répond autrement que sa doublure ne se découvre qu’à l’usage, et c’est dit sur la [page d’état](status.md).
 - Les iPhone et les iPad ne sont pas pris en charge, donc pas testés.
+- Aucun essai avec des technologies d’assistance ni avec des personnes handicapées n’est encore consigné ([Accessibilité](#accessibility)).
 - macOS est construit et testé par GitHub à chaque modification, mais personne n’y a encore fait tourner Sioul.
 - Les tests sont écrits par les personnes et les agents qui écrivent le code : une relecture indépendante de chaque modification importante cherche ce qui leur a échappé, et ses constats sont corrigés ou listés.

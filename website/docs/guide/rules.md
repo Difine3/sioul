@@ -4,6 +4,9 @@ description: Rules in Sioul - automation across the things Sioul keeps, each in 
 
 # Rules
 
+!!! note "In the version being developed"
+    This page describes Sioul as it is being developed (the code on `main`). Rules are not in 0.1.0, the version you can download: there, each place keeps its own settings (a project's routes, Mail's filters, a topic's senders). What is built, and how far each part was tried: [What is built](status.md).
+
 ## Why rules matter {#why-rules-matter}
 
 Sioul keeps the things of your admin, messages, tasks, appointments, calls, contacts, projects, papers, each in its own open standard, and the links between them: the call that needs an answer, the task that answers it, the project a letter belongs to, the person who wrote. Those links are what binds your mail, your agendas, your contacts and your files to one another ([Not an ecosystem](why.md#not-an-ecosystem)); from any thing, **See them all** on its card opens its network graph, "Ties of …": what it is tied to and what those are tied to, up to four steps, both ways, drawn on a computer and as an outline on a phone ([Ties](ties.md)). Rules are the automation on top of them: you say once what Sioul does by itself when something happens, and from then on it acts, across the boundaries between those standards (a call on your phone makes a task in your CalDAV list, a message read over IMAP goes to its project), on each of your devices, saying each thing it did with **Undo**.
@@ -17,7 +20,7 @@ What rules do today:
 
 Some links need no rule at all: a contact's card lists every message that person sent you, each a link, when something proves the message is theirs ([Ties](ties.md)).
 
-**On your devices, with no server.** Rules run where your data is, on your phone and your computers: the phone runs them as it fetches your mail in the background, so that your computer finds the work done. There is no server of Sioul's that reads your mail to sort it, and no account to make. Sioul's own files, your rules and what they did among them, are sealed on each device, and travel between your devices sealed too, through a folder your own sync app carries ([Sharing](sharing.md)); your notes, papers and letters stay plain files of yours, on purpose ([Your admin stays usable without Sioul](without-sioul.md)). We know of no other software that acts across the things of your admin this way, on your own devices, without a server.
+**On your devices, with no server.** Rules run where your data is, on your phone and your computers: the phone runs them as it fetches your mail in the background, so that your computer finds the work done. A task a rule makes in the phone's background is written in the phone's copy of its list; it reaches the list's server at the next synchronisation of that account by Sioul's window on the phone, which the background step does not start, so another device or app may see it later. There is no server of Sioul's that reads your mail to sort it, and no account to make. Sioul's own files, your rules and what they did among them, are sealed on each device, and travel between your devices sealed too, through a folder your own sync app carries ([Sharing](sharing.md)); your notes, papers and letters stay plain files of yours, on purpose ([Your admin stays usable without Sioul](without-sioul.md)). We know of no other software that acts across the things of your admin this way, on your own devices, without a server.
 
 **Links bind; rules act.** Sioul is not an ecosystem but a binding interface between open standards ([Not an ecosystem](why.md#not-an-ecosystem)): what binds is the links Sioul keeps between things. A rule is automation: on an event, it does an action across the boundaries between standards, and each thing it touches stays in its own, the message on its IMAP server, the task in its CalDAV list, readable by any other program and by the people you share them with.
 
@@ -46,6 +49,13 @@ A rule acts on what comes after it is saved, never on what was there before. Eac
 - **Once, on every device**: what a rule makes carries a mark worked out from the rule and the message, so that your phone and your computer, both seeing the same message, make it once.
 - **Nothing to review**: a rule acts, or it is off. What it did is undone in one press, and **Not for this one** keeps it away from that thing for good.
 - **No loop**: a rule never acts on what it made itself, and a chain of rules (one acting on what another made) stops at three steps.
+
+## When rules do not act {#when-rules-do-not-run}
+
+- **An account's first fetch on a device**: the first time a device fetches an account's inbox, it brings the last days of mail (14 by default), and no rule acts on them; nor do a project's routes make tasks of them.
+- **What came before the rule**: a rule acts on mail that reached your provider after it was saved, changed or turned on again.
+- **Mail fetched more than a week after it arrived**: a message that reaches a device more than 7 days after it reached your provider (a device offline for weeks, a folder fetched late) is left alone. A task or an event is the same: what happened to it more than 7 days ago starts no rule.
+- **The look back over the last 30 days writes nothing**: a rule's card shows what it would have done with the mail of the last 30 days, and does none of it. Only **Also for these messages, once each**, ticked before **Save**, acts on them, once each, and never where a rule doing the same acted already.
 
 ## The table {#the-list}
 
@@ -94,11 +104,15 @@ When some of your settings do what a rule does (a project's routes and the tasks
 
 ## Making a rule {#making-a-rule}
 
-**Add a rule…**, in the table, or **New ▾ ▸ A rule** (Ctrl+N) from any page, opens a new rule's card. It starts generic, with nothing about mail in it until you choose mail:
+A rule starts in one of two ways:
 
-1. **Start from a preset** (see [Presets](#presets)): on a computer, a table of the presets, its name, **When** (what happens), **Then** (what it does) and **★** when it is done already (its own row in the table is on, or one of your rules does exactly that); press a column's head to sort by it. On a phone, a list to choose one from. Picking one fills the whole card, which you change before saving.
-2. **What happens?** The things a rule can watch, under four headings: **What others send you** (a message, a call…), **What you keep** (a task, an event…), **Money**, and **The moments**. What comes in a later version is greyed, with "(later)". Choose one, then what happens to it (a message arrives; a task is made, is done…). On a phone, the things give way to what can happen to the one chosen, with **Other things** to go back. With the keyboard: ↑ and ↓ move through them, → goes to what can happen, ← back, Enter chooses.
-3. **Or start from a message of the last 30 days**, folded at the foot once you have chosen a message: one found by a few words of its subject or sender (mail the Porch set aside is not among them) fills the card as **Make a rule from this…** does.
+- **From the Rules page**: **Add a rule…** in the table, or **New ▾ ▸ A rule** (Ctrl+N) from any page, opens a new rule's card. It starts generic, with nothing about mail in it until you choose mail, and offers two starts: a preset, or what happens.
+- **From a message**: its own menu's **Make a rule from this…** opens the card with its "when" filled in from that message (see [From a message](#from-a-message)).
+
+On a new rule's card:
+
+- **Start from a preset** (see [Presets](#presets)): on a computer, a table of the presets, its name, **When** (what happens), **Then** (what it does) and **★** when it is done already (its own row in the table is on, or one of your rules does exactly that); press a column's head to sort by it. On a phone, a list to choose one from. Picking one fills the whole card, which you change before saving.
+- **Or say what happens.** The things a rule can watch, under four headings: **What others send you** (a message, a call…), **What you keep** (a task, an event…), **Money**, and **The moments**. What comes in a later version is greyed, with "(later)". Choose one, then what happens to it (a message arrives; a task is made, is done…). On a phone, the things give way to what can happen to the one chosen, with **Other things** to go back. With the keyboard: ↑ and ↓ move through them, → goes to what can happen, ← back, Enter chooses. Once a message is the thing chosen, a folded line at the card's foot offers to **start from a message of the last 30 days** instead: one found by a few words of its subject or sender (mail the Porch set aside is not among them) fills the card as **Make a rule from this…** does.
 
 Once what happens is chosen, the card is the rule's, with one condition on that thing's first field to fill in (a rule needs at least one), and its two parts:
 
@@ -126,6 +140,12 @@ The presets are the rules that come with Sioul. There is no tab of their own: a 
 ## Calls {#calls}
 
 A call of your phones is a thing of its own ([Calls](calls.md#call-card)), and a rule can start from it: **When a call is missed** (one of theirs nobody answered, or one of yours that did not reach them) or **is answered** (you spoke), with conditions on whom it was with (someone in your address books, their circle, their number), which way, whether it was answered, how long it lasted, its day and time, and the phone. What follows a missed call: **make a task to call them back** (one for each person, each new call's time added to it); what follows a call in which you spoke: **mark their task done**. What they did shows under the rule, with **Undo** for a task made or done. Two presets do this for you, on unless you turn them off: a missed call from someone you know makes "Call back …", and a call of yours that did not reach them "Call … again" (in the preset's card, tick which calls; it also leads to the voicemail threshold); the task is done once you spoke with them. Duplicate one to make your own with conditions of yours: saved, it runs in the preset's place, and the preset turns off (with Undo). A rule about calls runs on the phone that had the call, once, as it reads its history: your other devices never write the task again. A rule can also start when **a call comes in** (any call of theirs, once it ended) or when **a voicemail is left** (where your phone's voicemail app writes it in the call history), and **tell you** or **make a task from a model** after any of them, with someone in your address books or not. A task a rule makes of a call is kept from AI agents unless you let them see texts and calls (Settings ▸ AI agents), as the calls themselves are. Declining a call is your phone's screening's own, decided before it rings: it is set on each phone's card, under Calls ([Calls](calls.md)).
+
+## Accessibility {#accessibility}
+
+What exists: everything in the table and in a rule's card can be done with the keyboard alone (see [The table](#the-list)), and no letter key does anything there, whatever your keyboard's layout; on a phone, the table folds into two lines a row and the card's steps give way to one another; the table, its rows and switches, and the card's fields carry names for screen readers. The window's automated tests go through the table and make a rule with the keyboard alone, and lay the page out at a phone's width ([How Sioul is tested](testing.md#accessibility)).
+
+What is not on record yet: no trial with assistive technologies (a screen reader, switch or voice control, magnification), nor with disabled users. Nothing more is claimed until there is one.
 
 ## Why it works this way {#why-it-works-this-way}
 

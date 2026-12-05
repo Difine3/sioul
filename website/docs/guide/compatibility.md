@@ -43,7 +43,7 @@ Sioul runs on Linux, Windows, macOS and Android, but not the same everywhere, an
 | **Android: attachments** | no antivirus Sioul can call: attachments are not checked, and Sioul says so in the message | — |
 | **Android: Bitwarden** | the vault opens with your master password and a code, never with a security key | — |
 | **Phones and tablets: OpenPGP on a security key** | held against the phone (NFC) or plugged into its USB-C port | **tested against a stand-in card only**, not yet with a real key; on computers, tried with a real key on Linux, not yet on Windows or macOS |
-| **Phones and tablets: what Sioul keeps** | not sealed on the phone's disk yet (on a computer it is), and no command line, so no AI agent | — |
+| **Phones and tablets: what Sioul keeps** | sealed on the phone's disk only when you choose it (on a computer, from Sioul's first start), and no command line, so no AI agent | — |
 | **Proton Mail through its Bridge** | not tried: Bridge's own certificate would have to be added to your system first; Proton Mail works as a [site](#sites) | **not tried** |
 | **iPhone and iPad** | not supported | — |
 

@@ -12,7 +12,7 @@ This guide describes Sioul as it is being developed (the code on `main`). The ve
 - **Stand-ins only**: tried only against programs that imitate the service, in Sioul's tests.
 - **Unknown**: no trial is on record, either way.
 
-What each part needs from a server or another program, feature by feature: [Works with](compatibility.md). What is planned, and in what order: [the roadmap](../dev/roadmap.md). Checked against the code and the records on 3 December 2026, at commit [`fd6595b9`](https://github.com/aurelienpierre/sioul/commit/fd6595b90bdb) of `main`: what changed after it may not be here yet. How the code is tested: [How Sioul is tested](testing.md).
+What each part needs from a server or another program, feature by feature: [Works with](compatibility.md). What is planned, and in what order: [the roadmap](../dev/roadmap.md). Checked against the code and the records on 5 December 2026, at commit [`86ef1ac6`](https://github.com/aurelienpierre/sioul/commit/86ef1ac65167) of `main`: what changed after it may not be here yet. How the code is tested: [How Sioul is tested](testing.md).
 
 ## Systems {#systems}
 
@@ -24,7 +24,7 @@ What each part needs from a server or another program, feature by feature: [Work
 | macOS 13 and later | yes | yes | not yet run by a person | built and tested by GitHub at each change |
 | iPhone and iPad | no | no | — | — |
 
-On a phone, some parts of Sioul are missing or different: sites gather no notifications and get no camera, microphone or security key, scanned letters are not read, attachments are not checked by an antivirus, Bitwarden cannot be unlocked with a security key, and what Sioul keeps is not sealed on the phone's disk yet. Each limit, system by system: [Platform limits](compatibility.md#platform-limits).
+On a phone, some parts of Sioul are missing or different: sites gather no notifications and get no camera, microphone or security key, scanned letters are not read, attachments are not checked by an antivirus, Bitwarden cannot be unlocked with a security key, and what Sioul keeps is sealed on the phone's disk only when you choose it. Each limit, system by system: [Platform limits](compatibility.md#platform-limits).
 
 ## Mail and the Porch {#mail}
 
@@ -73,7 +73,7 @@ On a phone, some parts of Sioul are missing or different: sites gather no notifi
 | [Sharing between your devices](sharing.md), through a folder your sync app carries | yes | yes | between a computer and a phone, in daily use; Murena's eDrive on a phone | a simulator of sync apps |
 | Sharing kept in step with a Nextcloud by Sioul itself | yes | yes | not on a real server | the tests |
 | What Sioul keeps on a computer, sealed on its disk | yes | no | in daily use on one Linux computer since 28 November 2026 | — |
-| The same on a phone or a tablet | no | no | — | — |
+| The same on a phone or a tablet, when you choose it | yes | no | not yet in use on a phone | a bench shaped like a phone's, in the tests |
 
 ## Money, work and papers {#money}
 
@@ -84,6 +84,7 @@ On a phone, some parts of Sioul are missing or different: sites gather no notifi
 | Clients as things of their own, sealed on a computer's disk | yes | no | unknown | — |
 | [Papers](papers.md), and their renewals | yes | yes | unknown | — |
 | [Supplies](supplies.md), and tasks made from a shop's mail | yes | yes | unknown | — |
+| A supply's items (each lot or box that came in), its code read from an image or a phone's camera | yes | no | unknown | the tests |
 | [Rules](rules.md): one list of "when this happens, do that" | yes | no (each place had its own) | unknown | — |
 
 ## Sites, logins and agents {#sites}
@@ -95,6 +96,7 @@ On a phone, some parts of Sioul are missing or different: sites gather no notifi
 | Sites on a phone, in a screen of Sioul's own or in your browser | yes | yes | unknown | — |
 | Logins from Bitwarden, on a computer | yes | yes | a real vault, in daily use (6 October 2026) | Bitwarden's own test values |
 | Bitwarden unlocked with a security key on a phone | no | no | — | — |
+| [Bookmarks](bookmarks.md), pages and lists captured, on a computer | yes | no | unknown | the tests |
 | [An AI agent](ai-agent.md) (`sioul mcp`) | yes | yes | inside Claude Code (10 November 2026); not yet inside Claude Desktop | — |
 | [GitHub](for-developers.md)'s issues and pull requests as tasks, through its extension | yes | earlier form (a connector built into Sioul) | not with GitHub itself; the extension not yet offered in the signed list | a GitHub in memory, with the extension's real file |
 
@@ -111,4 +113,4 @@ Extensions are independent and unofficial: neither Planity nor any school platfo
 
 ## Not built {#not-built}
 
-Among what people ask for most, not in main yet: quotes, bank statements read from their PDF files, currency conversion, France's accounting reports, electronic invoices sent through an approved platform (needed in France before September 2027), sending mail later, exporting `.ics` files, changing one time of a repeating event, a contact's photo changed in Sioul, Microsoft's calendars and contacts, filing a site's page into a project, a task split into steps by AI, the AI companion, the sealed store on phones, iPhone and iPad. Each with its reasons: [the roadmap](../dev/roadmap.md).
+Among what people ask for most, not in main yet: quotes, bank statements read from their PDF files, currency conversion, France's accounting reports, electronic invoices sent through an approved platform (needed in France before September 2027), sending mail later, exporting `.ics` files, changing one time of a repeating event, a contact's photo changed in Sioul, Microsoft's calendars and contacts, filing a site's page into a project, a task split into steps by AI, the AI companion, iPhone and iPad. Each with its reasons: [the roadmap](../dev/roadmap.md).
