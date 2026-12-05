@@ -6,7 +6,7 @@
 - "Obsidian notes vault is not supposed to be within Sioul encrypted store, it lives outside. Only client files are encrypted, but once decrypted, they stay .md and databases."
 - ""seal everything" meant "every Sioul config file". It was explicitely stated that latters, papers and notes would stay out of it, hosted on the filesystem in clear for interoperability with the OS."
 - "Placing notes, papers or letters folders inside Sioul folders could actually be a feature allowing implicit encryption at the sake of interoperability. It shouldn't be forbidden, but the GUI should make it clear that it's a tradeoff and explain what is gained, what is lost."
-- And the ground of everything: "your admin stays usable without Sioul". Sioul has no private file format: what it keeps stays standard (`.md`, `.ics`, `.vcf`, Maildir, PDF, TOML, JSON), sealed on the disk and written out in clear by `sioul store export`.
+- And the ground of everything: "your admin stays usable without Sioul". Sioul keeps nothing in a closed format: what it keeps stays standard or plain text (`.md`, `.ics`, `.vcf`, Maildir, PDF, TOML, JSON), sealed on the disk and written out in clear by `sioul store export`.
 
 So: every file Sioul keeps under its four folders (configuration, data, state, cache) is sealed on the device; the notes folder, the papers' and the letters' folders stay **outside, in clear**, unless the person places one of them inside Sioul's folders, after the window says what that gains and what it loses ([below](#your-folders-inside-sioul-s)).
 

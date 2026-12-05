@@ -1,13 +1,18 @@
 ---
-description: Your admin stays usable without Sioul. Sioul connects standard protocols and files (IMAP, CalDAV, CardDAV, WebDAV, Markdown notes, PDF files, images, audio) and has no private file format; it gathers only the management of your admin and the links between things, in one application on each system; its extensions turn closed services into ordinary calendars and address books that anyone can share. What opens each kind of data without Sioul, what is Sioul's own and how to take it out, and where this does not hold yet.
+description: Your admin stays usable without Sioul. Sioul connects standard protocols and files (IMAP, CalDAV, CardDAV, WebDAV, Markdown notes, PDF files, images, audio), keeps your data in open standards and its own additions as plain text you can read and take out; it gathers only the management of your admin and the links between things, in one application on each system; its extensions turn closed services into ordinary calendars and address books that anyone can share. What opens each kind of data without Sioul, what is Sioul's own and how to take it out, and where this does not hold yet.
 ---
 
 # Your admin stays usable without Sioul {#without-sioul}
 
+*This page answers: if I stop using Sioul, what stays usable, and how do I take out the rest?* Which servers and programs Sioul works with: [Works with](compatibility.md). Which app opens what Sioul keeps, system by system: [Every app that reads what you keep](every-app.md).
+
 Interoperability is the ground of Sioul. Four things follow from it:
 
 - **Sioul connects what is standard.** Your mail comes through IMAP and leaves through SMTP; your agenda and your tasks are on a CalDAV server, your contacts on a CardDAV server; the sharing between your devices can go through a WebDAV server, such as your Nextcloud. Your notes are Markdown files, your papers and letters are PDF files and images, a voice memo is an audio file.
-- **There is no private file format.** By design, everything stays readable and writable by the other programs that handle the same standard formats.
+- **Your data stays in open standards, and what Sioul adds stays readable.** In three layers:
+    - **Your data** (mail, agendas, tasks, contacts, notes, papers) stays in its standard formats: IMAP and Maildir, iCalendar, vCard, Markdown, PDF and images. The other programs of those standards read and write it.
+    - **Sioul's own marks inside it**: lines whose names start with `X-SIOUL-` in your events, tasks and cards, and `sioul:` addresses in links. The standards ask other programs to keep such lines, and they show them as plain text, but they do not know what they mean. Which programs keep them: [Every app that reads what you keep](every-app.md).
+    - **Sioul's own records** (projects, budgets, rules, health, settings, the ties between things): plain TOML and JSON text files, described in [the developers' note](../dev/formats.md), which any text editor opens and Sioul's export commands write out ([below](#what-is-sioul-s-own)); the sharing between your devices is sealed, and opens only in Sioul or with `sioul share export`. No other program acts on them.
 - **Sioul gathers only the management of your admin, and the links between things.** Your mail, agenda, tasks, contacts, notes, papers and money come together in one application, which keeps the ties between them, and that application is the same on each system you use: Linux, Windows, macOS and Android (iOS not yet), with fewer parts on a phone, and Windows and macOS not yet tried by a person ([Platform limits](compatibility.md#platform-limits)). Your data itself stays in its standard places.
 - **Extensions turn closed services into standard calendars and address books.** An extension reads a service that offers no standard, such as a school's timetable or a salon's bookings, and writes what it reads into a calendar or an address book of your own, on your own server. You can share that calendar with people who do not use Sioul: they read it and, when you let them change it, write in it with their own programs, as with any calendar ([below](#a-calendar-an-extension-fills)).
 

@@ -4,6 +4,8 @@ description: Sioul is not an ecosystem. It binds open standards together (IMAP, 
 
 # Without Sioul: every app that reads what you keep {#every-app}
 
+*This page answers: which app, on which system, opens what Sioul keeps, and may it change it safely?* What Sioul needs from servers and programs: [Works with](compatibility.md). What stays usable without Sioul, and the way out: [Your admin stays usable without Sioul](without-sioul.md).
+
 **Sioul is not an ecosystem.** It is a binding interface between open standards: IMAP and SMTP for mail, CalDAV and CardDAV for agendas, tasks and contacts, WebDAV for files, Markdown for notes, OpenPGP for encrypted mail, Bitwarden for passwords, FIDO2 and WebAuthn for security keys, PDF and Factur-X for invoices. What Sioul adds is the links it keeps between your things (this message is about that task, which prepares that appointment, with that person), and rules that act across those standards when something happens. Your things themselves stay in their standard places.
 
 So **nobody around you is ever trapped in Sioul**, and neither are you:
@@ -21,7 +23,7 @@ So **nobody around you is ever trapped in Sioul**, and neither are you:
 | Mail, its folders and flags, what your filters sorted | IMAP, SMTP | Reads and writes: Thunderbird, Outlook, eM Client | Reads and writes: Thunderbird, Evolution, KMail, Geary | Reads and writes: Apple Mail, Thunderbird, Outlook | Reads and writes: Apple Mail, Outlook | Reads and writes: Thunderbird, FairEmail, your phone's mail app |
 | Agenda (events) | CalDAV, iCalendar | Reads and writes: Thunderbird, Nextcloud's Calendar in a browser. Read only: classic Outlook with the CalDav Synchronizer add-in. No: the new Outlook, which has no CalDAV | Reads and writes: Thunderbird, Evolution, GNOME Calendar, Nextcloud. Read only: KOrganizer, Kontact, Merkuro | Read only: Apple Calendar, until tried. Reads and writes: Thunderbird, Nextcloud | Read only: Apple Calendar, until tried | Reads and writes: DAVx⁵ with any calendar app (Etar, Fossify Calendar, your phone's own) |
 | Tasks | CalDAV, iCalendar | Reads and writes: Thunderbird, Nextcloud's Tasks | Reads and writes: Thunderbird, Evolution, Nextcloud. Read only: KOrganizer | Read only: Apple Reminders, until tried. Reads and writes: Thunderbird, Nextcloud | Read only: Apple Reminders, until tried | Reads and writes: Tasks.org, OpenTasks and jtx Board through DAVx⁵, Tasks.org on its own |
-| Contacts | CardDAV, vCard | Reads and writes: Thunderbird. No: the new Outlook | Reads and writes: Thunderbird, Evolution, GNOME Contacts, KAddressBook | Reads and writes: Apple Contacts (an office's opening hours not checked yet) | Reads and writes: Contacts (the same) | Reads and writes: your phone's contacts through DAVx⁵ |
+| Contacts | CardDAV, vCard | Reads and writes: Thunderbird. No: the new Outlook | Reads and writes: Thunderbird. Read only, until checked: Evolution, GNOME Contacts, KAddressBook | Reads and writes: Apple Contacts (an office's opening hours not checked yet) | Reads and writes: Contacts (the same) | Reads and writes: your phone's contacts through DAVx⁵ |
 | Notes | Markdown files | Reads and writes: Obsidian, any text editor | the same | the same | Reads and writes: Obsidian, Nextcloud Notes | Reads and writes: Obsidian, Nextcloud Notes, Markor |
 | Papers, paper letters and their scans | PDF, images, in your folders | Reads and writes: any file manager, PDF reader or image viewer | the same | the same | the same, once the folder is synced | the same, once the folder is in your phone's shared storage |
 | Invoices you issue | PDF/A-3 carrying Factur-X (EN 16931) | Read only: any PDF reader; accounting tools that import Factur-X | the same | the same | the same | the same |
@@ -31,7 +33,29 @@ So **nobody around you is ever trapped in Sioul**, and neither are you:
 | Texts (SMS) | your phone's own messages | Read only: after `sioul texts export` | the same | the same | No | Reads and writes: your messages app |
 | What only Sioul keeps: the lists of your papers and letters, bookmarks, budgets and money, clients' and patients' files, projects, time, settings | text files (TOML, Markdown), sealed on the disk | Read only: after `sioul store export` ([below](#leaving-with-everything)), in any text editor, spreadsheet or SQLite viewer | the same | the same | No | No |
 
-These apps were checked by reading their published source code, in October and December 2026, not by trying them with Sioul. Apple's apps publish no source code: they are said "read only" until someone tries them.
+Each app above was checked one of three ways, said app by app below: **source code read** (what it keeps of Sioul's lines, read in its published code), **documentation read** (the vendor's or the protocol's, for a closed app or one whose code was not read), or **tried with Sioul** (used with Sioul on a real account or device). An app checked only from documentation is never said to keep Sioul's lines.
+
+### How each app was checked {#how-each-app-was-checked}
+
+| App | How it was checked |
+|---|---|
+| Thunderbird (agenda, tasks, contacts) | source code read, 5 December 2026 |
+| Evolution, GNOME Calendar (agenda, tasks) | source code read (evolution-data-server's calendar), 5 December 2026 |
+| KOrganizer, Kontact, Merkuro | source code read (KCalendarCore), 5 December 2026 |
+| Nextcloud's Calendar and Tasks | source code read, 6 October and 26 November 2026 |
+| DAVx⁵, with OpenTasks, jtx Board, Etar and Fossify Calendar; Tasks.org | source code read, 5 December 2026 |
+| Classic Outlook with CalDav Synchronizer | the add-in's source code read, 5 December 2026 (Outlook itself is closed source) |
+| The new Outlook | Microsoft's documentation of the accounts it supports read, 5 December 2026: IMAP, no CalDAV or CardDAV |
+| Apple Calendar, Reminders, Contacts, Mail | closed source: Apple's iPhone guide read (an iPhone adds CalDAV and CardDAV accounts); nothing says what they keep of Sioul's lines, so they are said "read only" until tried |
+| The address books of Evolution, GNOME Contacts and KAddressBook | not read: they follow the vCard standard, and are said "read only" until checked |
+| Mail apps (Thunderbird, Outlook, eM Client, Evolution, KMail, Geary, Apple Mail, FairEmail, your phone's) | the IMAP and SMTP standards they implement; their code not read. eM Client's own documentation not read either |
+| Obsidian, Nextcloud Notes, Markor | Sioul's notes tested on files written as Obsidian and Nextcloud Notes write them; Obsidian's download page read for its systems |
+| Bitwarden | tried with Sioul: a real vault, read in daily use since 6 October 2026; Bitwarden's download page read for its apps |
+| GnuPG | tried with Sioul: keys and encrypted mail both ways, GnuPG 2.4; a YubiKey 5 on Linux, 8 October 2026 |
+| Kleopatra, OpenKeychain | not tried: they use the same OpenPGP standard; OpenKeychain's own notice read (no longer developed) |
+| SMS Backup & Restore, DB Browser for SQLite, spreadsheets | not tried: they read the formats Sioul's export commands write, which Sioul's own tests check |
+
+Nothing on this page was tried on a phone or a computer for it; what is tried with a real service or device, part by part, is on the [status page](status.md).
 
 ## Good to know {#good-to-know}
 

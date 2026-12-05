@@ -4,6 +4,8 @@ description: Ce avec quoi Sioul fonctionne, fonction par fonction – serveurs d
 
 # Fonctionne avec {#works-with}
 
+*Cette page répond à : Sioul fonctionne-t-il avec mes serveurs, mes programmes et mes appareils ?* Ce qui reste utilisable si vous arrêtez Sioul : [Votre administratif reste utilisable sans Sioul](without-sioul.md). Quelle application ouvre ce que Sioul garde, système par système : [Toutes les applications qui lisent ce que vous gardez](every-app.md).
+
 Sioul parle des normes ouvertes : il fonctionne donc avec la plupart des serveurs, et à côté des programmes que vous utilisez déjà. Cette page dit, fonction par fonction, ce que chacune demande, et à quel point c’est sûr :
 
 - **Testé** : essayé avec le serveur, le programme ou l’appareil nommé.
@@ -78,9 +80,9 @@ Thunderbird, l’application de courriel de votre téléphone et le webmail voie
 - Relever les courriels ne marque rien comme lu. Ouvrir un courriel dans Sioul le marque comme lu sur le serveur, comme dans tout logiciel de courriel.
 - Archiver, supprimer, indésirable et déplacer arrivent sur le serveur dix secondes après votre geste, comme de vrais déplacements : les autres programmes les voient. **Indésirable** et **Pas indésirable** marquent aussi le courriel pour le filtre anti-spam du serveur.
 - Ce que font les autres programmes (lu, signalé, déplacé, supprimé) revient dans Sioul à chaque passage.
-- Sioul ne crée un dossier Corbeille, Indésirables, Archives ou Envoyés que si le serveur n’en a pas, et ne supprime que les dossiers vides que vous avez créés.
+- Sioul ne crée un dossier Corbeille, Indésirables, Archives, Envoyés ou Brouillons que si le serveur n’en a pas (jamais sur Gmail, dont les libellés existent toujours), et ne supprime que les dossiers vides que vous avez créés.
 - Répondre depuis Sioul ne marque pas le courriel comme répondu sur le serveur.
-- Les brouillons restent sur votre appareil : les autres programmes ne les voient pas.
+- Les brouillons sont gardés dans Sioul et voyagent entre vos appareils par le partage ; une copie de chacun va dans le dossier Brouillons de votre serveur, si bien que les autres programmes la voient (celle d’un brouillon chiffré est chiffrée pour votre propre clé). Un brouillon qu’un autre programme y écrit reste celui de ce programme : Sioul ne le prend pas pour un des siens ([Écrire](mail.md#writing)).
 
 ## Agendas, tâches et contacts {#calendars-tasks-and-contacts}
 

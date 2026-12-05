@@ -4,6 +4,8 @@ description: Sioul n’est pas un écosystème. Il relie entre eux des standards
 
 # Sans Sioul : toutes les applications qui lisent ce que vous gardez {#every-app}
 
+*Cette page répond à : quelle application, sur quel système, ouvre ce que Sioul garde, et peut-elle le modifier sans risque ?* Ce que Sioul demande aux serveurs et aux programmes : [Fonctionne avec](compatibility.md). Ce qui reste utilisable sans Sioul, et le moyen d’en sortir : [Votre administratif reste utilisable sans Sioul](without-sioul.md).
+
 **Sioul n’est pas un écosystème.** C’est une interface qui relie des standards ouverts : IMAP et SMTP pour le courriel, CalDAV et CardDAV pour les agendas, les tâches et les contacts, WebDAV pour les fichiers, Markdown pour les notes, OpenPGP pour le courriel chiffré, Bitwarden pour les mots de passe, FIDO2 et WebAuthn pour les clés de sécurité, PDF et Factur-X pour les factures. Ce que Sioul ajoute, ce sont les liens qu’il garde entre vos choses (ce message concerne cette tâche, qui prépare ce rendez-vous, avec cette personne), et des règles qui agissent d’un standard à l’autre quand quelque chose arrive. Vos choses elles-mêmes restent à leur place standard.
 
 Ainsi **personne autour de vous n’est jamais enfermé dans Sioul**, et vous non plus :
@@ -21,7 +23,7 @@ Ainsi **personne autour de vous n’est jamais enfermé dans Sioul**, et vous no
 | Courriels, leurs dossiers et leurs marques, ce que vos filtres ont rangé | IMAP, SMTP | Lit et modifie : Thunderbird, Outlook, eM Client | Lit et modifie : Thunderbird, Evolution, KMail, Geary | Lit et modifie : Apple Mail, Thunderbird, Outlook | Lit et modifie : Apple Mail, Outlook | Lit et modifie : Thunderbird, FairEmail, l’application de courriel du téléphone |
 | Agenda (événements) | CalDAV, iCalendar | Lit et modifie : Thunderbird, l’Agenda de Nextcloud dans un navigateur. Lecture seule : Outlook classique avec le module CalDav Synchronizer. Non : le nouvel Outlook, qui n’a pas CalDAV | Lit et modifie : Thunderbird, Evolution, Agenda de GNOME, Nextcloud. Lecture seule : KOrganizer, Kontact, Merkuro | Lecture seule : Calendrier d’Apple, tant qu’il n’est pas essayé. Lit et modifie : Thunderbird, Nextcloud | Lecture seule : Calendrier d’Apple, tant qu’il n’est pas essayé | Lit et modifie : DAVx⁵ avec n’importe quelle application d’agenda (Etar, Fossify Calendar, celle du téléphone) |
 | Tâches | CalDAV, iCalendar | Lit et modifie : Thunderbird, les Tâches de Nextcloud | Lit et modifie : Thunderbird, Evolution, Nextcloud. Lecture seule : KOrganizer | Lecture seule : Rappels d’Apple, tant qu’ils ne sont pas essayés. Lit et modifie : Thunderbird, Nextcloud | Lecture seule : Rappels d’Apple, tant qu’ils ne sont pas essayés | Lit et modifie : Tasks.org, OpenTasks et jtx Board par DAVx⁵, Tasks.org seul |
-| Contacts | CardDAV, vCard | Lit et modifie : Thunderbird. Non : le nouvel Outlook | Lit et modifie : Thunderbird, Evolution, Contacts de GNOME, KAddressBook | Lit et modifie : Contacts d’Apple (les horaires d’un bureau pas encore vérifiés) | Lit et modifie : Contacts (de même) | Lit et modifie : les contacts du téléphone par DAVx⁵ |
+| Contacts | CardDAV, vCard | Lit et modifie : Thunderbird. Non : le nouvel Outlook | Lit et modifie : Thunderbird. Lecture seule, tant que non vérifiés : Evolution, Contacts de GNOME, KAddressBook | Lit et modifie : Contacts d’Apple (les horaires d’un bureau pas encore vérifiés) | Lit et modifie : Contacts (de même) | Lit et modifie : les contacts du téléphone par DAVx⁵ |
 | Notes | fichiers Markdown | Lit et modifie : Obsidian, n’importe quel éditeur de texte | de même | de même | Lit et modifie : Obsidian, Nextcloud Notes | Lit et modifie : Obsidian, Nextcloud Notes, Markor |
 | Papiers, courriers papier et leurs numérisations | PDF, images, dans vos dossiers | Lit et modifie : n’importe quel gestionnaire de fichiers, lecteur PDF ou visionneuse d’images | de même | de même | de même, une fois le dossier synchronisé | de même, une fois le dossier dans le stockage partagé du téléphone |
 | Factures que vous émettez | PDF/A-3 portant Factur-X (EN 16931) | Lecture seule : n’importe quel lecteur PDF ; les outils comptables qui importent Factur-X | de même | de même | de même | de même |
@@ -31,7 +33,29 @@ Ainsi **personne autour de vous n’est jamais enfermé dans Sioul**, et vous no
 | SMS | les messages du téléphone | Lecture seule : après `sioul texts export` | de même | de même | Non | Lit et modifie : votre application de messages |
 | Ce que seul Sioul garde : les listes de vos papiers et courriers, les favoris, les budgets et l’argent, les dossiers des clients et des patients, les projets, le temps, les réglages | fichiers texte (TOML, Markdown), scellés sur le disque | Lecture seule : après `sioul store export` ([plus bas](#leaving-with-everything)), dans un éditeur de texte, un tableur ou un lecteur SQLite | de même | de même | Non | Non |
 
-Ces applications ont été vérifiées en lisant leur code source publié, en octobre et en décembre 2026, pas en les essayant avec Sioul. Les applications d’Apple ne publient pas leur code : elles sont dites « lecture seule » tant que personne ne les a essayées.
+Chaque application ci-dessus a été vérifiée de l’une de trois façons, dites application par application plus bas : **code source lu** (ce qu’elle garde des lignes de Sioul, lu dans son code publié), **documentation lue** (celle de l’éditeur ou du protocole, pour une application fermée ou dont le code n’a pas été lu), ou **essayée avec Sioul** (utilisée avec Sioul sur un vrai compte ou un vrai appareil). Une application vérifiée seulement par sa documentation n’est jamais dite garder les lignes de Sioul.
+
+### Comment chaque application a été vérifiée {#how-each-app-was-checked}
+
+| Application | Comment elle a été vérifiée |
+|---|---|
+| Thunderbird (agenda, tâches, contacts) | code source lu, le 5 décembre 2026 |
+| Evolution, Agenda de GNOME (agenda, tâches) | code source lu (la partie agenda d’evolution-data-server), le 5 décembre 2026 |
+| KOrganizer, Kontact, Merkuro | code source lu (KCalendarCore), le 5 décembre 2026 |
+| Agenda et Tâches de Nextcloud | code source lu, le 6 octobre et le 26 novembre 2026 |
+| DAVx⁵, avec OpenTasks, jtx Board, Etar et Fossify Calendar ; Tasks.org | code source lu, le 5 décembre 2026 |
+| Outlook classique avec CalDav Synchronizer | code source du module lu, le 5 décembre 2026 (Outlook lui-même est fermé) |
+| Le nouvel Outlook | documentation de Microsoft sur les comptes qu’il prend en charge lue, le 5 décembre 2026 : IMAP, ni CalDAV ni CardDAV |
+| Calendrier, Rappels, Contacts et Mail d’Apple | code fermé : le guide de l’iPhone d’Apple lu (un iPhone ajoute des comptes CalDAV et CardDAV) ; rien ne dit ce qu’ils gardent des lignes de Sioul, ils sont donc dits « lecture seule » tant qu’ils ne sont pas essayés |
+| Les carnets d’adresses d’Evolution, de Contacts de GNOME et de KAddressBook | non lus : ils suivent la norme vCard, et sont dits « lecture seule » tant qu’ils ne sont pas vérifiés |
+| Les logiciels de courriel (Thunderbird, Outlook, eM Client, Evolution, KMail, Geary, Apple Mail, FairEmail, celui de votre téléphone) | les normes IMAP et SMTP qu’ils mettent en œuvre ; leur code non lu. La documentation d’eM Client non lue non plus |
+| Obsidian, Nextcloud Notes, Markor | les notes de Sioul testées sur des fichiers écrits comme Obsidian et Nextcloud Notes les écrivent ; la page de téléchargement d’Obsidian lue pour ses systèmes |
+| Bitwarden | essayé avec Sioul : un vrai coffre, lu chaque jour depuis le 6 octobre 2026 ; la page de téléchargement de Bitwarden lue pour ses applications |
+| GnuPG | essayé avec Sioul : clés et courriels chiffrés dans les deux sens, GnuPG 2.4 ; une YubiKey 5 sous Linux, le 8 octobre 2026 |
+| Kleopatra, OpenKeychain | non essayés : ils suivent la même norme OpenPGP ; l’avis d’OpenKeychain lu (plus développé) |
+| SMS Backup & Restore, DB Browser for SQLite, les tableurs | non essayés : ils lisent les formats qu’écrivent les commandes d’export de Sioul, que les tests de Sioul vérifient |
+
+Rien sur cette page n’a été essayé sur un téléphone ou un ordinateur pour elle ; ce qui est essayé avec un vrai service ou appareil, partie par partie, est sur la [page d’état](status.md).
 
 ## Bon à savoir {#good-to-know}
 

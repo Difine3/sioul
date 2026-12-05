@@ -4,6 +4,8 @@ description: What Sioul works with, feature by feature - mail and calendar serve
 
 # Works with
 
+*This page answers: will Sioul work with my servers, programs and devices?* What stays usable if you stop using Sioul: [Your admin stays usable without Sioul](without-sioul.md). Which app opens what Sioul keeps, system by system: [Every app that reads what you keep](every-app.md).
+
 Sioul speaks open standards, so it works with most servers, and beside the programs you already use. This page says, feature by feature, what each needs, and how sure that is:
 
 - **Tested**: tried with the server, program or device named.
@@ -78,9 +80,9 @@ Thunderbird, your phone's mail app and the webmail see the same mailbox:
 - Fetching marks nothing as read. Opening a message in Sioul marks it read on the server, as any mail program does.
 - Archive, delete, junk and move reach the server ten seconds after you act, as real moves: other programs see them. **Junk** and **Not junk** also mark the message for the server's spam filter.
 - What other programs do (read, flagged, moved, deleted) comes back to Sioul at each round.
-- Sioul makes a Trash, Junk, Archive or Sent folder only when the server has none, and deletes only empty folders you made.
+- Sioul makes a Trash, Junk, Archive, Sent or Drafts folder only when the server has none (never on Gmail, whose labels always exist), and deletes only empty folders you made.
 - Replying from Sioul does not mark the message as answered on the server.
-- Drafts stay on your device: other programs do not see them.
+- Drafts are kept in Sioul and travel between your devices through the sharing; a copy of each goes to your server's Drafts folder, so other programs see it (an encrypted draft's copy is encrypted to your own key). A draft another program writes there stays that program's: Sioul does not take it as one of its own ([Writing](mail.md#writing)).
 
 ## Calendars, tasks and contacts
 
