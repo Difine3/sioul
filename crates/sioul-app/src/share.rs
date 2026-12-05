@@ -1957,8 +1957,15 @@ pub(crate) fn keeper(part: &str, rule: sioul_sync::lease::Rule, active: i64, tak
     {
         keeps.insert(part.to_string(), keeper.mine && keeper.others > 0);
     }
+    if part == "health" {
+        DOSES_HERE.store(keeper.mine, std::sync::atomic::Ordering::Relaxed);
+    }
     (keeper, unwritten)
 }
+
+/// This computer keeps the doses, alone or not (`keeper`): near a dose, it
+/// pulls each minute (`computer_pace`).
+static DOSES_HERE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// The parts that follow you this computer keeps while another computer claims them too (`keeper`).
 static KEEPS: Mutex<std::collections::BTreeMap<String, bool>> = Mutex::new(std::collections::BTreeMap::new());
@@ -1975,12 +1982,22 @@ pub(crate) fn stir() {
 
 /// How this computer stands for the pace of its pulls (`remote::due`): a
 /// phone's pace is the step's, set where it pulls.
+///
+/// The computer that keeps the doses pulls each minute from ten minutes
+/// before a dose until it is marked (`health::dose_near_now`), alone too: the
+/// doses' knowing times a phone's news as coming within a minute or two
+/// (`Peer::wake`, `SKEW`, `FRESH`: docs/health.md, "Knowing"), so a dose
+/// marked on the phone must reach it as fast as before, or it reminds
+/// plainly a dose already taken. Outside those hours, a lone computer slows
+/// down at rest (review of the branch `ratelimits`, R1). A phone does the
+/// same from its side (`steps::keeps_close`).
 fn computer_pace(urgent: bool) -> sioul_sync::remote::Pace {
+    let keeps = KEEPS.lock().is_ok_and(|keeps| keeps.values().any(|k| *k)) || (DOSES_HERE.load(std::sync::atomic::Ordering::Relaxed) && crate::health::dose_near_now());
     sioul_sync::remote::Pace {
         urgent,
         stirred: STIRRED.load(std::sync::atomic::Ordering::Relaxed),
         here: crate::devices::someone_surely_here(),
-        keeps: KEEPS.lock().is_ok_and(|keeps| keeps.values().any(|k| *k)),
+        keeps,
         ..sioul_sync::remote::Pace::default()
     }
 }

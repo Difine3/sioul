@@ -2504,10 +2504,33 @@ pub(crate) fn dose_open_now() -> bool {
 /// of today's, its time come (twelve hours back at most), answered nowhere
 /// this device knows; the records unread, any such dose.
 fn dose_open(health: &Health, records: Option<(&HealthState, &DoseRecords)>, now: &Zoned) -> bool {
+    dose_open_within(health, records, now, 0)
+}
+
+/// How long before a dose's time the computer that keeps the doses pulls
+/// each minute (`dose_near_now`, seconds): a computer woken meanwhile, or
+/// you come to another one, is heard before the dose, as before 5 December
+/// 2026, when every computer pulled each minute.
+const NEAR_BEFORE: i64 = 10 * 60;
+
+/// Whether a dose is open (`dose_open_now`) or due within `NEAR_BEFORE`:
+/// the computer keeping the doses then pulls each minute
+/// (`share::computer_pace`; review of the branch `ratelimits`, R1).
+pub(crate) fn dose_near_now() -> bool {
+    let health = load();
+    if health.medicines.is_empty() {
+        return false;
+    }
+    let read = HealthState::read(&HealthState::default_path()).ok().zip(DoseRecords::read(&DoseRecords::default_path()).ok());
+    dose_open_within(&health, read.as_ref().map(|(state, records)| (state, records)), &Zoned::now(), NEAR_BEFORE)
+}
+
+/// `dose_open`, doses due within `ahead` seconds from now counted too.
+fn dose_open_within(health: &Health, records: Option<(&HealthState, &DoseRecords)>, now: &Zoned, ahead: i64) -> bool {
     let midnight = now.date().to_zoned(now.time_zone().clone()).unwrap_or_else(|_| now.clone());
     let back = now.checked_sub(Span::new().hours(MISSED_HOURS)).unwrap_or_else(|_| now.clone());
     let start = if back > midnight { back } else { midnight };
-    let end = now.checked_add(Span::new().seconds(1)).unwrap_or_else(|_| now.clone());
+    let end = now.checked_add(Span::new().seconds(ahead + 1)).unwrap_or_else(|_| now.clone());
     let mut come = health.doses(&start, &end).into_iter();
     match records {
         Some((state, records)) => come.any(|d| sioul_core::doses::answered(&d.key, state, records) == Answered::Open),
@@ -7823,6 +7846,10 @@ mod tests {
         assert!(!dose_open(&health, None, &at("2026-10-07T00:30[Europe/Paris]")), "unread, its day over: closed");
         assert!(!dose_open(&health, None, &at("2026-10-07T12:00[Europe/Paris]")), "unread, the next day before its time");
         assert!(!dose_open(&Health::default(), None, &at("2026-10-06T22:10[Europe/Paris]")), "unread, no medicine");
+        // Near (the keeper of the doses on a computer): ten minutes before its time too.
+        assert!(dose_open_within(&health, read, &at("2026-10-06T21:50[Europe/Paris]"), NEAR_BEFORE), "ten minutes before");
+        assert!(!dose_open_within(&health, read, &at("2026-10-06T21:49[Europe/Paris]"), NEAR_BEFORE), "eleven minutes before");
+        assert!(!dose_open_within(&health, Some((&taken, &none)), &at("2026-10-06T22:10[Europe/Paris]"), NEAR_BEFORE), "marked: no longer near");
         let _ = std::fs::remove_dir_all(&dir);
     }
 
