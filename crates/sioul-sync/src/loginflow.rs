@@ -395,8 +395,15 @@ pub fn keyring_name(login: &str, host: &str) -> String {
 
 /// The grant's app password kept in the keyring (`keyring_name`), replacing
 /// one kept there before for that login and server. Never in a file.
+///
+/// A new app password: what that server refused before may be asked again
+/// (`hostclock`). Without it, the sharing's own requests with the new one
+/// stopped before the network, read as the old one refused: signing in
+/// again could not rejoin (review of the branch `ratelimits`, R3).
 pub fn keep(grant: &Grant) -> Result<(), crate::SyncError> {
-    crate::secret::save_named(&keyring_name(&grant.login, &grant.host()), grant.password())
+    crate::secret::save_named(&keyring_name(&grant.login, &grant.host()), grant.password())?;
+    crate::hostclock::forgive_host(&crate::hostclock::of_url(&grant.server));
+    Ok(())
 }
 
 /// The app password kept for that login and server, from the keyring: none
@@ -509,6 +516,34 @@ mod tests {
         revoke(&second).unwrap();
         assert!(!fake.app_passwords.lock().unwrap().iter().any(|p| p == second.password()));
         assert!(matches!(homes_of(&second), Err(crate::SyncError::Login(_))));
+        let _ = std::fs::remove_dir_all(files);
+    }
+
+    /// An app password refused (given back on the web): the sharing's requests
+    /// with it stop before the network (`hostclock`); signing in again and
+    /// keeping the new one lets them go at once, the sharing found again.
+    #[test]
+    fn signing_in_again_lifts_a_refused_app_password() {
+        let (fake, files) = stand_in("again");
+        let base = address_of(&fake.base).unwrap();
+        let host = crate::hostclock::of_url(&base);
+        let flow = begin(&base, "Sioul (test)").unwrap();
+        fake.grant_flows();
+        let old = poll(&flow).unwrap().expect("signed in");
+        keep(&old).unwrap();
+        revoke(&old).unwrap();
+        let refused = crate::remote::seek(&old.login_for("")).unwrap_err();
+        assert!(refused.starts_with("login:"), "{refused}");
+        assert!(matches!(crate::hostclock::may_ask(&host, Some(USER)), Err(crate::SyncError::Login(_))));
+        // Signed in again: a new app password kept, the sharing's look goes to the server.
+        let flow = begin(&base, "Sioul (test)").unwrap();
+        fake.grant_flows();
+        let new = poll(&flow).unwrap().expect("signed in again");
+        keep(&new).unwrap();
+        let seen = fake.seen().len();
+        assert!(crate::remote::seek(&new.login_for("")).is_ok(), "the new app password goes");
+        assert!(fake.seen().len() > seen, "sent to the server");
+        assert!(crate::hostclock::may_ask(&host, Some(USER)).is_ok());
         let _ = std::fs::remove_dir_all(files);
     }
 
