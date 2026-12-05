@@ -1665,10 +1665,6 @@ SioulWindow {
         function onTryPause() {
             pauseCover.trial = true
         }
-        // The link where the rules' tab stood: the Rules page.
-        function onRulesAsked() {
-            window.showRules()
-        }
     }
 
     // "work" or "night": the review's sheet.

@@ -11028,9 +11028,6 @@ rules-runs-topic = Read each time mail's topics are given.
 rules-file-type-any = Every attachment
 rules-for-me = You
 # Rules, the last place of the menu: "when this happens, do that" (docs/rules.md, RulesTab.qml, RuleEditor.qml).
-settings-tab-rules = Rules
-settings-about-rules = The rules have their own place now, the last of the menu: one link to it.
-settings-rules-link = The rules have their own place, Rules, the last of the menu: open it
 rules-about = Rules say what Sioul does by itself when something happens, across your mail, agenda, tasks and calls: one rule a row, each thing it does said once, with Undo.
 rules-none = No rule yet. Add one here, or from a message: “Make a rule from this…” in its menu.
 rules-add = Add a rule…

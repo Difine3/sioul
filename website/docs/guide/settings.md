@@ -8,7 +8,7 @@ description: Sioul's settings - one place for what belongs to Sioul as a whole, 
 
 **Settings** is the sliders icon at the bottom of the left column; on a phone, and in any window under 720 pixels wide, the places are in the drawer that ☰ opens, and Settings is at its bottom. It holds what belongs to Sioul as a whole; what belongs to one page is on that page, behind its ⚙ ([below](#each-pages-own-settings)). Each setting says in one sentence what it changes, and is saved as soon as you change it: nothing to confirm, nothing to apply. Your settings follow you to your other devices when you share between them; your passwords never do.
 
-The Settings page has a tab for each of the sections below, from **Display** to **AI agents**, across the top of the page. What sets a phone up is on its card in **Devices**. **Rules**, after **What reaches you**, holds one link to the rules' own place, the last of the menu ([below](#rules)); **Words**, after it, holds the words Sioul recognises things by ([further down](#words)). The arrow keys move from one tab to the next once the row of tabs has the focus. In a window too narrow for every name, the row scrolls sideways: its cut end fades, and the arrow at that end brings the next tab into view.
+The Settings page has a tab for each of the sections below, from **Display** to **AI agents**, across the top of the page. What sets a phone up is on its card in **Devices**. **Words**, after **What reaches you**, holds the words Sioul recognises things by ([further down](#words)). The arrow keys move from one tab to the next once the row of tabs has the focus. In a window too narrow for every name, the row scrolls sideways: its cut end fades, and the arrow at that end brings the next tab into view.
 
 <figure markdown="span">
   [![Settings on a computer, on its first tab: across the top, the tabs Display, Hours, What reaches you, Words, Reminders, Pauses, Sharing, Devices, Invoices and AI agents; under Display, "Language and appearance" with Language, Colours, Show the places' names beside their icons and Show passwords as you type, each with its sentence; then "How text reads" with Font, Size and Line spacing.](../assets/screens/settings-tabs.png){ loading=lazy }](../assets/screens/settings-tabs.png "Open the picture at full size")
@@ -65,10 +65,6 @@ One page for when each thing reaches you: Sioul decides what gets through, and w
 - Folded: **Who is in which circle**, Always through beside the lists Safe, Restricted and Blocked; **What comes when, worked out**, every row at every time, read-only, a press saying which line decides a cell.
 
 See [What reaches you, and when](notifications.md).
-
-## Rules {#rules}
-
-The rules have their own place, **Rules**, the last of the menu ([Rules](rules.md)). Where their tab stood, one link opens it.
 
 ## Reminders {#reminders}
 

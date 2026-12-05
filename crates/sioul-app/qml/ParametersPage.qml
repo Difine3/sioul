@@ -3,9 +3,7 @@
 
 // What belongs to Sioul as a whole rather than to one page: language and
 // colours, working hours, the usual meals and sleep and days off, what
-// reaches you and when (ReachesTab.qml), one flat link to the Rules page
-// where the rules' tab stood (the rules have their own place since 5
-// December 2026, RulesPage.qml), the words Sioul looks for
+// reaches you and when (ReachesTab.qml), the words Sioul looks for
 // (WordsTab.qml), reminders, the pauses, your folder and sharing, your
 // devices (DevicesTab.qml: each phone's card, with what sets it up),
 // invoices, extensions (ExtensionsTab.qml). What one page alone reads is behind that page's ⚙ (SettingDoor.qml
@@ -38,8 +36,6 @@ Item {
     readonly property var share: shareLoader.item
     // The devices' tab, while it is shown.
     readonly property var devices: devicesLoader.item
-    // The Rules page asked for, from the link where the rules' tab stood (main.qml shows it).
-    signal rulesAsked
     property bool shareMade: page.section === "files"
     onSectionChanged: {
         if (page.section === "files")
@@ -64,7 +60,10 @@ Item {
     // Calls (the owner's word of 4 December 2026: easy to find): one step from the first page, it opens
     // the Calls of this phone's card, else of the first phone's, unfolded with its call screening
     // (`settings:devices.calls`); a place to reach them, no setting of its own.
-    readonly property var sections: ["look", "hours", "attention", "rules", "words", "reminders", "pauses", "files", "calls", "devices", "invoices", "extensions", "ai"]
+    // No tab for the rules: they have their own place, the last of the menu (RulesPage.qml, the
+    // owner's word of 5 December 2026), and a tab holding only a link to it would be a second door
+    // that says where they went (the interface's rule 1); SettingDoor.qml sends `rules` there.
+    readonly property var sections: ["look", "hours", "attention", "words", "reminders", "pauses", "files", "calls", "devices", "invoices", "extensions", "ai"]
     // On Android. The system's; the layout test of the tabs sets it to
     // measure a phone's row (tst_settingstabs.qml).
     property bool android: Qt.platform.os === "android"
@@ -82,8 +81,6 @@ Item {
             return page.sioul.text("settings-about-hours")
         case "attention":
             return page.sioul.text("settings-about-attention")
-        case "rules":
-            return page.sioul.text("settings-about-rules")
         case "words":
             return page.sioul.text("settings-about-words")
         case "reminders":
@@ -108,10 +105,9 @@ Item {
     // The pause's screen tried from its setup (main.qml shows it, nothing held).
     signal tryPause
     property string section: "look"
-    // What reaches you and the words draw their own rows (ReachesTab.qml, WordsTab.qml); the
-    // rules' tab holds one link to their page: none listed here.
+    // What reaches you and the words draw their own rows (ReachesTab.qml, WordsTab.qml): none listed here.
     // On a phone's list, none: the section's rows are made when it is opened.
-    readonly property var shown: page.listed || page.section === "attention" || page.section === "rules" || page.section === "words" ? [] : page.rows.filter(r => r.section === page.section)
+    readonly property var shown: page.listed || page.section === "attention" || page.section === "words" ? [] : page.rows.filter(r => r.section === page.section)
     // A view of What reaches you asked for before its tab was made: shown once it is.
     property string reachesAsked: ""
     // A list of the words asked for ("words.voicemail.operators") before its tab was made: its line opened once it is.
@@ -558,19 +554,6 @@ Item {
                             }
                         }
                     }
-                }
-
-                // The rules have their own page, the last of the menu (RulesPage.qml): where their
-                // tab stood, one flat link to it, and nothing else.
-                Link {
-                    objectName: "settingsRulesLink"
-                    visible: page.section === "rules"
-                    Layout.fillWidth: true
-                    Layout.topMargin: 6
-                    theme: page.theme
-                    text: page.sioul.text("settings-rules-link")
-                    wrapMode: Text.Wrap
-                    onActivated: page.rulesAsked()
                 }
 
                 // The words Sioul looks for (docs/words.md): the languages, then a line per thing recognised.

@@ -11,7 +11,7 @@
 // rows chosen and their bar, a row's menu, "Add a rule…" and its presets.
 // Every door that led to Settings ▸ Rules before (a link `settings:rules`,
 // a notice, a project's retired route, the guide) opens this page
-// (SettingDoor.qml); Settings keeps one flat link to it where its tab stood.
+// (SettingDoor.qml); Settings has no tab for them.
 
 pragma ComponentBehavior: Bound
 

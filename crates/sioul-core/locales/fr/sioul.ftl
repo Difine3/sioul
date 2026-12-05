@@ -11472,9 +11472,6 @@ rules-runs-topic = Lue chaque fois que les thèmes du courrier sont donnés.
 rules-file-type-any = Toutes les pièces jointes
 rules-for-me = Vous
 # Règles, la dernière place du menu : « quand ceci arrive, faire cela » (docs/rules.md, RulesTab.qml, RuleEditor.qml).
-settings-tab-rules = Règles
-settings-about-rules = Les règles ont maintenant leur propre place, la dernière du menu : un lien y mène.
-settings-rules-link = Les règles ont leur propre place, Règles, la dernière du menu : l’ouvrir
 rules-about = Les règles disent ce que Sioul fait de lui-même quand quelque chose arrive, à travers vos courriels, agendas, tâches et appels : une règle par ligne, chaque chose qu’elle fait dite une fois, avec Annuler.
 rules-none = Pas encore de règle. Ajoutez-en une ici, ou depuis un courriel : « Faire une règle de ceci… » dans son menu.
 rules-add = Ajouter une règle…
