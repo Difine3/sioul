@@ -12489,3 +12489,4 @@ rule-act-tied = { $wrote ->
         [no] { $Subject } was tied already.
        *[yes] { $Subject } tied.
     }
+rules-action-tied = { $type } tied to it: { $action }

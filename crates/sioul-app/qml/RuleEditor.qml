@@ -279,7 +279,18 @@ SafeDialog {
     readonly property var actionsHere: {
         const here = form.actions.filter(a => form.follows(a))
         const order = g => { const at = form.actionGroups.findIndex(x => x.id === g); return at < 0 ? form.actionGroups.length : at }
-        return here.map((a, i) => ({ a: a, i: i })).sort((x, y) => order(x.a.group) - order(y.a.group) || x.i - y.i).map(x => x.a)
+        // In each group the watched thing's own first, then what can be done now, then what comes later.
+        const when = form.draft ? form.draft.when.type : ""
+        const own = a => a.type === when ? 0 : 1
+        const later = a => a.available ? 0 : 1
+        return here.map((a, i) => ({ a: a, i: i })).sort((x, y) => order(x.a.group) - order(y.a.group) || own(x.a) - own(y.a) || later(x.a) - later(y.a) || x.i - y.i).map(x => x.a)
+    }
+    // An action on another thing than the one watched (a task's, after a note) acts on those tied to
+    // it: said so ("A task tied to it: mark it done"), so that two "give it a tag" read apart.
+    function actionName(a) {
+        const when = form.draft ? form.draft.when.type : ""
+        const type = form.typeOf(a.type)
+        return a.group === "self" && when !== "" && a.type !== when && type ? form.sioul.textArgs("rules-action-tied", JSON.stringify({ type: type.name, action: a.name })) : a.name
     }
     function groupName(id) {
         const group = form.actionGroups.find(g => g.id === id)
@@ -951,7 +962,7 @@ SafeDialog {
                     objectName: "ruleAction"
                     enabled: !form.viewOnly
                     Layout.fillWidth: true
-                    things: form.actionsHere.map(a => ({ id: a.type + "/" + a.action, name: a.name, available: a.available, section: form.groupName(a.group) }))
+                    things: form.actionsHere.map(a => ({ id: a.type + "/" + a.action, name: form.actionName(a), available: a.available, section: form.groupName(a.group) }))
                     chosen: form.draft && form.draft.then.action !== "" ? form.draft.then.type + "/" + form.draft.then.action : ""
                     placeholder: form.sioul.text("rules-choose-action")
                     Accessible.name: form.sioul.text("rules-then-action")

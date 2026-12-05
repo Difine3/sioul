@@ -12929,3 +12929,4 @@ rule-act-tied = { $wrote ->
         [no] { $Subject } était déjà relié.
        *[yes] { $Subject } : relié.
     }
+rules-action-tied = { $type } parmi ses liens : { $action }
