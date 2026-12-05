@@ -350,6 +350,8 @@ pub fn for_view(view: &str, config: &Config, tr: &Translator, lists: &[(String, 
                 .chain(lists.iter().map(|(id, name)| Choice { value: SettingValue::Text(id.clone()), label: name.clone() }))
                 .collect();
             s.places = places_of(&s.choices, crate::vdir::Kind::Calendars, config, tr);
+            // "Compare prices": the address opened for a product's EAN, `{ean}` standing for it.
+            b.push("supplies.compare", "supplies-compare", Kind::Text, SettingValue::Text(config.supplies.compare.clone().unwrap_or_else(|| crate::config::SupplySettings::COMPARE.to_string())));
         }
         "porch" => {
             // Which projects have their lane here; each is made, renamed and routed in Projects.
@@ -1827,7 +1829,7 @@ mod tests {
         assert_eq!(porch.iter().find(|s| s.key == "known").map(|s| s.group.as_str()), Some(tr.text("lane-people", None).as_str()), "under the people's lane");
         assert_eq!(keys("letters"), vec!["letters.folder", "letters.inbox"]);
         assert_eq!(keys("papers"), vec!["papers.folder"]);
-        assert_eq!(keys("supplies"), vec!["supplies.list"]);
+        assert_eq!(keys("supplies"), vec!["supplies.list", "supplies.compare"]);
         // No line says where another page's setting is: the lanes' help says it, by their mail.
         assert!(porch.iter().all(|s| !s.help.contains("Accounts") && !s.label.contains("Accounts") && !s.help.contains("Settings") && !s.label.contains("Settings ▸")), "{porch:?}");
         assert!(crate::view::lanes(&config, None, &tr).iter().any(|l| l.rules.contains(&tr.text("rule-where-shield", None))), "the lane's help still says where the shield is");
