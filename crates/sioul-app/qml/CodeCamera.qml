@@ -117,7 +117,8 @@ Item {
             id: torch
 
             objectName: "codeTorch"
-            visible: camera.isTorchModeSupported(Camera.TorchOn)
+            // Asked again once the camera runs: before, Android has not said what it has.
+            visible: camera.active && camera.isTorchModeSupported(Camera.TorchOn)
             checkable: true
             text: view.sioul ? view.sioul.text("supplies-camera-torch") : ""
             icon.name: "flashlight-on"
