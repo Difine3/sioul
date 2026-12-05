@@ -19,6 +19,8 @@ Beside the rules, Sioul keeps ties of its own that need no rule: a contact's car
 
 **On your devices, with no server.** Rules run where your data is, on your phone and your computers: the phone runs them as it fetches your mail in the background, so that your computer finds the work done. There is no server of Sioul's that reads your mail to sort it, and no account to make. Sioul's own files, your rules and what they did among them, are sealed on each device, and travel between your devices sealed too, through a folder your own sync app carries ([Sharing](sharing.md)); your notes, papers and letters stay plain files of yours, on purpose ([Your admin stays usable without Sioul](without-sioul.md)). We know of no other software that ties the things of your admin to one another this way, on your own devices, without a server.
 
+**What binds the standards.** Sioul is not an ecosystem but a binding interface between open standards ([Not an ecosystem](why.md#not-an-ecosystem)), and the rules are what binds them: each thing a rule ties stays in its own standard, the message on its IMAP server, the task in its CalDAV list, the event in its CalDAV calendar, readable by any other program and by the people you share them with. The tie is Sioul's; the things stay yours.
+
 **What comes next.** Today a rule starts from a message, a task, an appointment or a call. Rules over everything else Sioul keeps (contacts, notes, papers, paper letters, money, supplies, texts), and a rule that ties any of them to any other, are being built; a new rule's card already shows several of them, greyed, with "(later)".
 
 ## In short {#in-short}
