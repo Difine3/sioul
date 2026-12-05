@@ -250,7 +250,9 @@ fn of_pairs(pairs: &[(String, String)], today: jiff::civil::Date, link: String) 
                     "7003" => 2,
                     _ => 1,
                 };
-                if rank > expiry_rank && let Some(day) = gs1_day(&value[..value.len().min(6)], today) {
+                // Its first six characters, never a cut through one: a QR code's text may hold any.
+                let six: String = value.chars().take(6).collect();
+                if rank > expiry_rank && let Some(day) = gs1_day(&six, today) {
                     reading.expiry = day;
                     reading.best_before = ai == "15";
                     expiry_rank = rank;
@@ -368,6 +370,20 @@ mod tests {
         assert_eq!(r.kilograms.map(Qty::text).as_deref(), Some("1.75"));
         assert_eq!(reading("9780596008574", "EAN-13", false, today()).kind, Kind::Book);
         assert_eq!(reading("H15-03-34", "QR Code", false, today()).text, "H15-03-34");
+    }
+
+    /// A code made to harm (a QR code's text, a Digital Link's address): read
+    /// as what it is, or as a text, never a crash of the window.
+    #[test]
+    fn a_hostile_code_is_read_without_a_crash() {
+        let r = reading("(01)09520123456788(17)abcdeé(10)L1", "QRCode", false, today());
+        assert_eq!((r.kind, r.expiry.as_str(), r.batch.as_str()), (Kind::Gs1, "", "L1"));
+        let r = reading("https://id.example/01/09520123456788?17=éééé&15=27013é", "QRCode", false, today());
+        assert_eq!((r.kind, r.expiry.as_str()), (Kind::Gs1, ""));
+        for text in ["(17)ééééééé", "(01)", "(01)(", "((((", "(3103)é", "(3105)99999999999999999999", "(37)-5", "https://x/01/é/10/é", "%", "é%4"] {
+            let _ = reading(text, "DataMatrix", true, today());
+            let _ = reading(text, "QRCode", false, today());
+        }
     }
 
     #[test]
