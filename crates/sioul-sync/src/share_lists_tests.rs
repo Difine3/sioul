@@ -223,3 +223,65 @@ fn each_device_s_movements_of_supplies_travel_once_every_device_has_them() {
     let notes_records: Vec<String> = stores_of(&Config { notes_root: Some(desk_notes.display().to_string()), ..Config::default() }, &desk.roots, &|_| true).into_iter().filter(|s| s.name == "files/notes/").flat_map(|s| s.skip.iter().map(|n| n.to_string()).collect::<Vec<_>>()).collect();
     assert!(notes_records.iter().any(|n| n == sioul_core::supplies::FILE) && notes_records.iter().any(|n| n == sioul_core::supplies::MOVES), "{notes_records:?}");
 }
+
+/// Products and their items (docs/supplies.md, "Products and items"): the
+/// list in format 2 travels to a device of 0.1.0, which reads its supplies
+/// as before and writes a change of its own key by key; its save keeps the
+/// items, the new fields and the version, which come back whole, and the
+/// lines about an item give the same total on both. 0.1.0's own reader and
+/// writer are the ones of this build without the new keys (`List::of_text`
+/// passes over unknown keys, `change` writes key by key), so the older
+/// device is played by its file written as 0.1.0 writes it.
+#[test]
+fn products_and_their_items_survive_an_older_sioul_s_change() {
+    let base = scratch("supply-items-older");
+    let folder = base.join("Sync").join("Sioul");
+    let key = quick_key(&folder, "four words make a passphrase").unwrap();
+    let (desk, phone) = (Computer::new(base.as_path(), "desk"), Computer::new(base.as_path(), "phone"));
+    let (desk_notes, phone_notes) = (base.join("desk-notes"), base.join("phone-notes"));
+    std::fs::create_dir_all(&phone_notes).unwrap();
+    says_every_store(&desk, &folder, &key);
+    says_every_store(&phone, &folder, &key);
+    // The desk keeps stamps since before items, then moves its list and adds an item with an expiry.
+    put(&desk_notes.join(sioul_core::supplies::FILE), "[[supply]]\nid = \"stamps\"\nname = \"Stamps\"\nlow_at = 10\n");
+    sioul_core::supplies::record(&desk_notes, "desk", &[sioul_core::supplies::Move { id: "c1".into(), at: 100, supply: "stamps".into(), quantity: sioul_core::supplies::Qty::whole(12), ..Default::default() }], &[]).unwrap();
+    assert!(sioul_core::supplies::migrate(&desk_notes, "desk", 1000).unwrap());
+    let change = sioul_core::supplies::Change { ean: Some("4006381333931".into()), packaging: Some("Book of 12".into()), ..Default::default() };
+    sioul_core::supplies::change(&desk_notes, "stamps", &change).unwrap();
+    let expiry = sioul_core::supplies::ItemChange { expiry: Some("2027-06-30".into()), batch: Some("B7".into()), ..Default::default() };
+    let item = sioul_core::supplies::add_item(&desk_notes, "desk", "stamps", &expiry, sioul_core::supplies::Qty::whole(50), 2000).unwrap();
+    for at in [0, 1, 2] {
+        exchange_in(&desk, &folder, &key, NOW + at * 2 * MINUTE, &desk_notes);
+        exchange_in(&phone, &folder, &key, NOW + (at * 2 + 1) * MINUTE, &phone_notes);
+    }
+    let phone_list = phone_notes.join(sioul_core::supplies::FILE);
+    let text = std::fs::read_to_string(&phone_list).unwrap_or_default();
+    assert!(text.contains(&item) && text.contains("2027-06-30"), "the items reach the phone: {text}");
+    // The phone runs 0.1.0: it reads every supply with the fields it knows, and renames one key by key.
+    let older = sioul_core::supplies::List::of_text(&text).unwrap();
+    assert_eq!((older.supplies.len(), older.skipped), (1, 0));
+    let mut doc: toml_edit::DocumentMut = text.parse().unwrap();
+    doc["supply"].as_array_of_tables_mut().unwrap().iter_mut().next().unwrap().insert("name", toml_edit::value("Timbres"));
+    put(&phone_list, &doc.to_string());
+    // A use on the phone, written as 0.1.0 writes it: no item.
+    put(&phone_notes.join(sioul_core::supplies::MOVES).join(sioul_core::supplies::device_file("phone")), "[[move]]\nid = \"u1\"\nat = 3000\nsupply = \"stamps\"\nkind = \"used\"\nquantity = 2\n");
+    for at in [10, 11, 12] {
+        exchange_in(&phone, &folder, &key, NOW + at * 2 * MINUTE, &phone_notes);
+        exchange_in(&desk, &folder, &key, NOW + (at * 2 + 1) * MINUTE, &desk_notes);
+    }
+    let desk_list = sioul_core::supplies::List::load(&desk_notes).unwrap();
+    let stamps = desk_list.get("stamps").unwrap();
+    assert_eq!(stamps.name, "Timbres", "the older device's change came");
+    assert_eq!((stamps.ean.as_str(), stamps.packaging.as_str(), stamps.items.len()), ("4006381333931", "Book of 12", 2), "nothing of the new format lost: {stamps:?}");
+    assert!(std::fs::read_to_string(desk_notes.join(sioul_core::supplies::FILE)).unwrap().contains("version = 2"));
+    // The same total on both, as 0.1.0 works it out; the items share it out, the opening one first used.
+    for notes in [&desk_notes, &phone_notes] {
+        let latest = sioul_core::supplies::latest(&sioul_core::supplies::read_moves(notes, "desk").lines);
+        assert_eq!(sioul_core::supplies::stock_of(&sioul_core::supplies::lines_of(&latest, "stamps")).text(), "60", "on {}", notes.display());
+    }
+    let latest = sioul_core::supplies::latest(&sioul_core::supplies::read_moves(&desk_notes, "desk").lines);
+    let lots = sioul_core::supplies::lots(stamps, &sioul_core::supplies::lines_of(&latest, "stamps"), false);
+    let held: Vec<(String, String)> = lots.iter().map(|l| (l.item.id.clone(), l.quantity.text())).collect();
+    assert_eq!(held, vec![(item.clone(), "48".to_string()), (sioul_core::supplies::opening_id("stamps"), "12".to_string())], "the item that expires first gives first");
+    let _ = std::fs::remove_dir_all(&base);
+}

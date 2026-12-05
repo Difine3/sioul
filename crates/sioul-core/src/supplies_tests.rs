@@ -21,7 +21,7 @@ fn q(text: &str) -> Qty {
 }
 
 fn line(id: &str, at: i64, supply: &str, kind: Kind, quantity: &str) -> Move {
-    Move { id: id.into(), at, on: None, supply: supply.into(), kind, quantity: q(quantity), task: String::new(), for_row: String::new(), device: String::new() }
+    Move { id: id.into(), at, on: None, supply: supply.into(), kind, quantity: q(quantity), task: String::new(), for_row: String::new(), item: String::new(), device: String::new() }
 }
 
 fn stock(root: &Path, device: &str, supply: &str) -> Qty {
@@ -346,4 +346,106 @@ fn a_task_s_supplies_read_back_as_another_program_writes_them() {
     let task = task_of_text(text, &zone).unwrap();
     assert_eq!(task.supplies, [Use { id: "stamps".into(), quantity: q("1") }, Use { id: "cards".into(), quantity: q("3") }]);
     assert_eq!(task.resupply, "tape");
+}
+
+// ---------------------------------------------------------------- products and items
+
+fn item_line(id: &str, at: i64, supply: &str, kind: Kind, quantity: &str, item: &str) -> Move {
+    Move { item: item.into(), ..line(id, at, supply, kind, quantity) }
+}
+
+fn lots_of(root: &Path, supply: &str) -> Vec<Lot> {
+    let list = List::load(root).unwrap();
+    let moves = read_moves(root, "desk");
+    lots(list.get(supply).unwrap(), &lines_of(&latest(&moves.lines), supply), false)
+}
+
+#[test]
+fn items_share_out_the_product_s_stock_first_expired_first_out() {
+    let root = folder("lots");
+    three(&root);
+    change_item(&root, "cards", "box-a", &ItemChange { expiry: Some("2027-06-30".into()), batch: Some("L1".into()), ..ItemChange::default() }).unwrap();
+    change_item(&root, "cards", "box-b", &ItemChange { expiry: Some("2027-01-31".into()), ..ItemChange::default() }).unwrap();
+    record(&root, "desk", &[item_line("r1", 100, "cards", Kind::Received, "10", "box-a"), item_line("r2", 200, "cards", Kind::Received, "5", "box-b"), line("u1", 300, "cards", Kind::Used, "7")], &[]).unwrap();
+    let lots = lots_of(&root, "cards");
+    // The use of no item came out of the box that expires first, then the other.
+    assert_eq!(lots.iter().map(|l| (l.item.id.as_str(), l.quantity.text())).collect::<Vec<_>>(), vec![("box-a", "8".to_string())]);
+    assert_eq!(stock(&root, "desk", "cards"), q("8"), "the product's total is what an older Sioul works out");
+    assert_eq!(lots[0].item.batch, "L1");
+    // A count of one item: the product's total moves by the difference, the other items stay.
+    let list = List::load(&root).unwrap();
+    count_item(&root, "desk", list.get("cards").unwrap(), "box-b", q("2"), 400).unwrap();
+    let lots = lots_of(&root, "cards");
+    assert_eq!(lots.iter().map(|l| (l.item.id.as_str(), l.quantity.text())).collect::<Vec<_>>(), vec![("box-b", "2".to_string()), ("box-a", "8".to_string())]);
+    assert_eq!(stock(&root, "desk", "cards"), q("10"));
+    assert_eq!(nearest_expiry(&lots).as_deref(), Some("2027-01-31"));
+    // A whole count under the total takes from the nearest expiry first.
+    record(&root, "desk", &[line("c1", 500, "cards", Kind::Count, "9")], &[]).unwrap();
+    let lots = lots_of(&root, "cards");
+    assert_eq!(lots.iter().map(|l| (l.item.id.as_str(), l.quantity.text())).collect::<Vec<_>>(), vec![("box-b", "1".to_string()), ("box-a", "8".to_string())]);
+}
+
+#[test]
+fn a_new_item_with_what_a_code_said_adds_to_the_product() {
+    let root = folder("add-item");
+    three(&root);
+    let id = add_item(&root, "desk", "stamps", &ItemChange { expiry: Some("2028-03-31".into()), batch: Some("B7".into()), ..ItemChange::default() }, q("50"), 100).unwrap();
+    let lots = lots_of(&root, "stamps");
+    assert_eq!(lots.len(), 1);
+    assert_eq!((lots[0].item.id.as_str(), lots[0].quantity, lots[0].item.expiry.as_str()), (id.as_str(), q("50"), "2028-03-31"));
+    assert!(!lots[0].item.came_in.is_empty(), "its day in is its line's");
+    assert_eq!(change_item(&root, "stamps", &id, &ItemChange { expiry: Some("31/03/2028".into()), ..ItemChange::default() }).unwrap_err().word, "supplies-day-unreadable");
+}
+
+#[test]
+fn the_list_moves_to_items_once_and_an_older_sioul_reads_it_as_before() {
+    let root = folder("migrate");
+    three(&root);
+    // A supply kept before items: counted, received, used.
+    record(&root, "desk", &[line("c", 100, "stamps", Kind::Count, "12"), line("r", 200, "stamps", Kind::Received, "50"), line("u", 300, "stamps", Kind::Used, "2")], &[]).unwrap();
+    let before = std::fs::read_to_string(file_in(&root)).unwrap();
+    assert!(migrate(&root, "desk", 1000).unwrap());
+    assert!(!migrate(&root, "desk", 2000).unwrap(), "once");
+    let text = std::fs::read_to_string(file_in(&root)).unwrap();
+    assert!(text.contains("version = 2"), "{text}");
+    // Keys were only added: every line of the list before is still there.
+    for kept in before.lines().filter(|l| !l.trim().is_empty()) {
+        assert!(text.contains(kept), "{kept} kept");
+    }
+    // One item holds the whole stock; the supplies with no line got none.
+    let lots = lots_of(&root, "stamps");
+    assert_eq!(lots.len(), 1, "{lots:?}");
+    assert_eq!((lots[0].item.id.clone(), lots[0].quantity), (opening_id("stamps"), q("60")));
+    assert!(List::load(&root).unwrap().get("cards").unwrap().items.is_empty());
+    // After the move, something received is an item of its own.
+    record(&root, "desk", &[line("r2", 2000, "stamps", Kind::Received, "5")], &[]).unwrap();
+    assert_eq!(lots_of(&root, "stamps").len(), 2);
+    // An older Sioul (0.1.0) reads the list with its own reader: every supply, the same fields.
+    let old = List::of_text(&text).unwrap();
+    assert_eq!(old.supplies.len(), 3);
+    assert_eq!(old.skipped, 0);
+    // Its key-by-key writer keeps the items and the version: a change of a name made as 0.1.0 makes it.
+    change(&root, "stamps", &Change { name: Some("Timbres".into()), ..Change::default() }).unwrap();
+    let after = List::load(&root).unwrap();
+    assert_eq!(after.get("stamps").unwrap().items.len(), 1);
+    assert!(std::fs::read_to_string(file_in(&root)).unwrap().contains("version = 2"));
+}
+
+#[test]
+fn a_product_s_fields_are_written_key_by_key_and_a_wrong_ean_is_refused() {
+    let root = folder("fields");
+    three(&root);
+    let mut fields = BTreeMap::new();
+    fields.insert("colour".to_string(), toml::Value::String("Kraft".into()));
+    fields.insert("recycled".to_string(), toml::Value::Boolean(true));
+    change(&root, "envelopes", &Change { ean: Some("4006 3813 33931".into()), packaging: Some("Box of 100".into()), buy_vat: Some("12.00".into()), fields: Some(fields), ..Change::default() }).unwrap();
+    let list = List::load(&root).unwrap();
+    let envelopes = list.get("envelopes").unwrap();
+    assert_eq!((envelopes.ean.as_str(), envelopes.packaging.as_str(), envelopes.buy_vat.as_str()), ("4006381333931", "Box of 100", "12.00"));
+    assert_eq!(envelopes.fields.get("recycled"), Some(&toml::Value::Boolean(true)));
+    assert_eq!(change(&root, "envelopes", &Change { ean: Some("4006381333932".into()), ..Change::default() }).unwrap_err().word, "supplies-ean-unreadable");
+    let mut gone = BTreeMap::new();
+    gone.insert("colour".to_string(), toml::Value::String(String::new()));
+    change(&root, "envelopes", &Change { fields: Some(gone), ..Change::default() }).unwrap();
+    assert!(!List::load(&root).unwrap().get("envelopes").unwrap().fields.contains_key("colour"));
 }

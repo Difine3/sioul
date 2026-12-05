@@ -40,7 +40,7 @@ use crate::tasks::{Status, Task};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-use toml_edit::{ArrayOfTables, DocumentMut, Item};
+use toml_edit::{ArrayOfTables, DocumentMut, Item as Node};
 
 /// The list's file, beside `sioul-projects.toml`.
 pub const FILE: &str = "sioul-supplies.toml";
@@ -255,6 +255,50 @@ pub struct Supply {
     pub project: String,
     /// Kept with its history, out of the page's lists.
     pub archived: bool,
+    /// Its EAN, UPC or GTIN: 8, 12, 13 or 14 digits, its check digit right (`barcodes::gtin`).
+    pub ean: String,
+    /// A code of the person's or the shop's own (SKU), as typed.
+    pub sku: String,
+    /// How it comes: "box of 10", "500 g".
+    pub packaging: String,
+    /// The supplier's reference, as typed.
+    pub reference: String,
+    /// A unit's buying price with VAT, as typed (`buy` is before VAT).
+    pub buy_vat: String,
+    /// A web address for it: the supplier's page, a link a QR code held.
+    pub link: String,
+    /// A note of the person's, or a QR code's text.
+    pub note: String,
+    /// A small picture, as a `data:` address (a lookup's, on the person's press).
+    pub picture: String,
+    /// Its custom fields' values, by field id (`[supplies.field.<id>]` of the
+    /// configuration, the clients' records' field types), as written.
+    pub fields: BTreeMap<String, toml::Value>,
+    /// Its items: what is known of each lot or box that came in
+    /// (`[[supply.item]]`); how many each holds is worked out (`lots`).
+    pub items: Vec<Item>,
+}
+
+/// What is known of one item of a product: a lot or a box that came in.
+/// How many it holds is never stored: the movements say it (`lots`).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
+pub struct Item {
+    /// Its id: the id of the line that brought it in (`Move::item`, else the line's own id).
+    pub id: String,
+    /// The day it came in, "2026-12-05"; "" for the day of its line.
+    #[serde(rename = "in")]
+    pub came_in: String,
+    /// Its expiry or best-before day, "2027-01-31"; "" none.
+    pub expiry: String,
+    /// Its batch or lot number, as printed.
+    pub batch: String,
+    /// Its order: a number, or a web address.
+    pub order: String,
+    /// The order's or the invoice's mail, as a `mid:` address.
+    pub order_mail: String,
+    /// The item every supply kept before items existed became (`migrate`):
+    /// it holds what came in, with no item said, up to this moment (Unix seconds).
+    pub opening: Option<i64>,
 }
 
 impl Supply {
@@ -335,7 +379,40 @@ fn supply_of(table: &toml::Table) -> Option<Supply> {
         bought_by: quantity("bought_by").filter(|q| !q.is_zero()),
         project: text("project"),
         archived: table.get("archived").and_then(toml::Value::as_bool).unwrap_or(false),
+        ean: crate::barcodes::gtin(&text("ean")).unwrap_or_default(),
+        sku: text("sku"),
+        packaging: text("packaging"),
+        reference: text("reference"),
+        buy_vat: text("buy_vat"),
+        link: text("link"),
+        note: text("note"),
+        picture: text("picture"),
+        fields: table.get("fields").and_then(toml::Value::as_table).map(|t| t.iter().filter(|(k, _)| is_id(k)).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default(),
+        items: items_of(table),
     })
+}
+
+/// The items of a supply's table (`[[supply.item]]`), each leniently; one
+/// without an id, or with an id said twice, passed over.
+fn items_of(table: &toml::Table) -> Vec<Item> {
+    let mut out: Vec<Item> = Vec::new();
+    for value in table.get("item").and_then(toml::Value::as_array).map(Vec::as_slice).unwrap_or_default() {
+        let Some(t) = value.as_table() else { continue };
+        let text = |key: &str| t.get(key).and_then(toml::Value::as_str).map(str::trim).unwrap_or("").to_string();
+        let day = |key: &str| day_of(&text(key)).unwrap_or_default();
+        let id = text("id");
+        if id.is_empty() || out.iter().any(|i| i.id == id) {
+            continue;
+        }
+        out.push(Item { id, came_in: day("in"), expiry: day("expiry"), batch: text("batch"), order: text("order"), order_mail: text("order_mail"), opening: t.get("opening").and_then(toml::Value::as_integer) });
+    }
+    out
+}
+
+/// A day as written, "2026-12-05", checked; none when it is not one.
+pub fn day_of(text: &str) -> Option<String> {
+    let text = text.trim();
+    text.parse::<jiff::civil::Date>().ok().map(|d| d.to_string()).filter(|d| d == text)
 }
 
 /// The list's file in `root`.
@@ -370,6 +447,18 @@ pub struct Change {
     pub bought_by: Option<String>,
     pub project: Option<String>,
     pub archived: Option<bool>,
+    /// As typed: digits, spaces allowed; checked (`barcodes::gtin`).
+    pub ean: Option<String>,
+    pub sku: Option<String>,
+    pub packaging: Option<String>,
+    pub reference: Option<String>,
+    pub buy_vat: Option<String>,
+    pub link: Option<String>,
+    pub note: Option<String>,
+    pub picture: Option<String>,
+    /// Custom fields changed, by id: a text, a number or a yes-no; an empty
+    /// text takes the value out.
+    pub fields: Option<BTreeMap<String, toml::Value>>,
 }
 
 /// Why a change was refused, as a word of the translations, with what was typed.
@@ -424,14 +513,34 @@ pub fn change(root: &Path, id: &str, change: &Change) -> Result<String, Refused>
         } else {
             id.trim().to_string()
         };
-        let list = doc.entry(TABLE).or_insert(Item::ArrayOfTables(ArrayOfTables::new())).as_array_of_tables_mut().ok_or_else(|| Refused::new("supplies-unreadable", format!("{}: `{TABLE}`", file.display())))?;
+        let list = doc.entry(TABLE).or_insert(Node::ArrayOfTables(ArrayOfTables::new())).as_array_of_tables_mut().ok_or_else(|| Refused::new("supplies-unreadable", format!("{}: `{TABLE}`", file.display())))?;
         if new {
             let mut table = toml_edit::Table::new();
             table.insert("id", toml_edit::value(id.as_str()));
             list.push(table);
         }
-        let table = list.iter_mut().find(|t| t.get("id").and_then(Item::as_str) == Some(id.as_str())).ok_or_else(|| Refused::new("supplies-gone", id.clone()))?;
-        let texts: [(&str, &Option<String>); 7] = [("name", &change.name), ("category", &change.category), ("unit", &change.unit), ("buy", &change.buy), ("sell", &change.sell), ("project", &change.project), ("area", &change.area)];
+        let table = list.iter_mut().find(|t| t.get("id").and_then(Node::as_str) == Some(id.as_str())).ok_or_else(|| Refused::new("supplies-gone", id.clone()))?;
+        let ean = match &change.ean {
+            Some(typed) if !typed.trim().is_empty() => Some(crate::barcodes::gtin(typed).ok_or_else(|| Refused::new("supplies-ean-unreadable", typed.trim()))?),
+            other => other.clone(),
+        };
+        let texts: [(&str, &Option<String>); 15] = [
+            ("name", &change.name),
+            ("category", &change.category),
+            ("unit", &change.unit),
+            ("buy", &change.buy),
+            ("sell", &change.sell),
+            ("project", &change.project),
+            ("area", &change.area),
+            ("ean", &ean),
+            ("sku", &change.sku),
+            ("packaging", &change.packaging),
+            ("reference", &change.reference),
+            ("buy_vat", &change.buy_vat),
+            ("link", &change.link),
+            ("note", &change.note),
+            ("picture", &change.picture),
+        ];
         for (key, value) in texts {
             let Some(value) = value else { continue };
             let value = if key == "area" { Area::parse(value).filter(|a| !a.is_empty()).map(|a| a.id()).unwrap_or_default() } else { value.trim().to_string() };
@@ -448,7 +557,7 @@ pub fn change(root: &Path, id: &str, change: &Change) -> Result<String, Refused>
                 continue;
             }
             let quantity = Qty::parse(value).filter(|q| *q >= Qty::ZERO).ok_or_else(|| Refused::new("supplies-number-unreadable", value.trim()))?;
-            put(table, key, Item::Value(quantity.toml()));
+            put(table, key, Node::Value(quantity.toml()));
         }
         if let Some(archived) = change.archived {
             if archived {
@@ -456,6 +565,9 @@ pub fn change(root: &Path, id: &str, change: &Change) -> Result<String, Refused>
             } else {
                 table.remove("archived");
             }
+        }
+        if let Some(fields) = &change.fields {
+            set_fields(table, fields);
         }
         // What it now says must read back as the list, else nothing is written.
         let written = doc.to_string();
@@ -469,8 +581,40 @@ pub fn change(root: &Path, id: &str, change: &Change) -> Result<String, Refused>
     })
 }
 
+/// Custom fields' values written in a supply's table (`fields.<id>`), each
+/// key by key; an empty text takes the value out, and the table with its last.
+fn set_fields(table: &mut toml_edit::Table, fields: &BTreeMap<String, toml::Value>) {
+    if !table.contains_key("fields") {
+        let mut t = toml_edit::Table::new();
+        t.set_implicit(true);
+        table.insert("fields", Node::Table(t));
+    }
+    let Some(t) = table.get_mut("fields").and_then(Node::as_table_like_mut) else { return };
+    for (id, value) in fields.iter().filter(|(id, _)| is_id(id)) {
+        let value = match value {
+            toml::Value::String(text) if text.trim().is_empty() => None,
+            toml::Value::String(text) => Some(toml_edit::Value::from(text.trim())),
+            toml::Value::Boolean(on) => Some(toml_edit::Value::from(*on)),
+            toml::Value::Integer(n) => Some(toml_edit::Value::from(*n)),
+            toml::Value::Float(f) => Some(toml_edit::Value::from(*f)),
+            _ => None,
+        };
+        match value {
+            Some(value) => {
+                t.insert(id, Node::Value(value));
+            }
+            None => {
+                t.remove(id);
+            }
+        }
+    }
+    if t.is_empty() {
+        table.remove("fields");
+    }
+}
+
 /// `item` written at `key` of `table`: a key there keeps its place and the spaces around its value.
-fn put(table: &mut toml_edit::Table, key: &str, item: Item) {
+fn put(table: &mut toml_edit::Table, key: &str, item: Node) {
     match table.get_mut(key) {
         Some(old) => {
             let mut item = item;
@@ -496,10 +640,11 @@ fn write_whole(file: &Path, text: &str) -> Result<(), String> {
 // ---------------------------------------------------------------- the movements
 
 /// What a movement says.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Kind {
     /// There are `quantity` now.
+    #[default]
     Count,
     /// So many more.
     Received,
@@ -527,7 +672,7 @@ impl Kind {
 }
 
 /// One movement of a supply.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Move {
     pub id: String,
     /// When it was said, Unix seconds: of several lines of one id, the latest wins.
@@ -545,6 +690,11 @@ pub struct Move {
     /// `sioul:client/<id>/db/<kind>/<row>`, docs/clients.md); "" none.
     #[serde(rename = "for", skip_serializing_if = "String::is_empty")]
     pub for_row: String,
+    /// The item it is about (`Item::id`): what came in as that item, what
+    /// was taken from it, or a count that put it right; "" for the product
+    /// as a whole (an older Sioul's lines, a task's use).
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub item: String,
     /// The device whose file it was read from (not written).
     #[serde(skip)]
     pub device: String,
@@ -624,7 +774,7 @@ fn move_of(table: &toml::Table, device: &str) -> Option<Move> {
         return None;
     }
     let on = table.get("on").and_then(toml::Value::as_integer);
-    Some(Move { id, at, on, supply, kind, quantity, task: text("task"), for_row: text("for"), device: device.to_string() })
+    Some(Move { id, at, on, supply, kind, quantity, task: text("task"), for_row: text("for"), item: text("item"), device: device.to_string() })
 }
 
 /// A task to resupply made, kept so that it is never made again.
@@ -655,10 +805,10 @@ pub fn record(root: &Path, device: &str, lines: &[Move], made: &[Made]) -> Resul
         let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| format!("{}: {e}", file.display()))?;
         toml::from_str::<toml::Table>(&text).map_err(|e| format!("{}: {e}", file.display()))?;
         {
-            let list = doc.entry("move").or_insert(Item::ArrayOfTables(ArrayOfTables::new())).as_array_of_tables_mut().ok_or_else(|| format!("{}: `move`", file.display()))?;
+            let list = doc.entry("move").or_insert(Node::ArrayOfTables(ArrayOfTables::new())).as_array_of_tables_mut().ok_or_else(|| format!("{}: `move`", file.display()))?;
             for line in lines {
                 // An earlier word on this id, here, goes: the file holds each id once, its latest.
-                let earlier: Vec<usize> = list.iter().enumerate().filter(|(_, t)| t.get("id").and_then(Item::as_str) == Some(line.id.as_str()) && t.get("at").and_then(Item::as_integer).is_none_or(|at| at <= line.at)).map(|(i, _)| i).collect();
+                let earlier: Vec<usize> = list.iter().enumerate().filter(|(_, t)| t.get("id").and_then(Node::as_str) == Some(line.id.as_str()) && t.get("at").and_then(Node::as_integer).is_none_or(|at| at <= line.at)).map(|(i, _)| i).collect();
                 for i in earlier.into_iter().rev() {
                     list.remove(i);
                 }
@@ -670,20 +820,23 @@ pub fn record(root: &Path, device: &str, lines: &[Move], made: &[Made]) -> Resul
                 }
                 table.insert("supply", toml_edit::value(line.supply.as_str()));
                 table.insert("kind", toml_edit::value(line.kind.word()));
-                table.insert("quantity", Item::Value(line.quantity.toml()));
+                table.insert("quantity", Node::Value(line.quantity.toml()));
                 if !line.task.is_empty() {
                     table.insert("task", toml_edit::value(line.task.as_str()));
                 }
                 if !line.for_row.is_empty() {
                     table.insert("for", toml_edit::value(line.for_row.as_str()));
                 }
+                if !line.item.is_empty() {
+                    table.insert("item", toml_edit::value(line.item.as_str()));
+                }
                 list.push(table);
             }
         }
         if !made.is_empty() {
-            let list = doc.entry("made").or_insert(Item::ArrayOfTables(ArrayOfTables::new())).as_array_of_tables_mut().ok_or_else(|| format!("{}: `made`", file.display()))?;
+            let list = doc.entry("made").or_insert(Node::ArrayOfTables(ArrayOfTables::new())).as_array_of_tables_mut().ok_or_else(|| format!("{}: `made`", file.display()))?;
             for one in made {
-                if list.iter().any(|t| t.get("task").and_then(Item::as_str) == Some(one.task.as_str())) {
+                if list.iter().any(|t| t.get("task").and_then(Node::as_str) == Some(one.task.as_str())) {
                     continue;
                 }
                 let mut table = toml_edit::Table::new();
@@ -767,6 +920,296 @@ pub fn standing(supply: &Supply, latest: &BTreeMap<String, Move>, planned: &BTre
     Standing { stock, planned, free, low: !none_left && supply.low_at.is_some_and(|low| free <= low), none_left }
 }
 
+// ---------------------------------------------------------------- items
+
+/// One item of a product as it stands: what is known of it (`Item`, its
+/// day in from its first line when unsaid) and how many it holds.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Lot {
+    pub item: Item,
+    pub quantity: Qty,
+    /// When it came in, Unix seconds: its first line's moment, or its day in.
+    pub came: i64,
+}
+
+impl Lot {
+    /// Its expiry, else none: first in the order things are taken.
+    fn order_key(&self) -> (bool, String, i64, String) {
+        (self.item.expiry.is_empty(), self.item.expiry.clone(), self.came, self.item.id.clone())
+    }
+}
+
+/// The items of `supply`, from its lines in the order they happened
+/// (`lines_of`): each holds what came in as it, less what was taken from it.
+/// A line about no item (an older Sioul's, a task's use) is shared out:
+/// something received is an item of its own (or the opening item, when it
+/// came before the item was made, `migrate`); something used is taken from
+/// the item that expires first, then the oldest (first expired, first out);
+/// a count puts the product's total right, what it takes off taken the same
+/// way, what it adds given to the opening item, else the newest. A count
+/// about an item gives that item the difference, so that the product's
+/// total stays what every Sioul, older ones included, works out
+/// (`stock_of`). In the order they are taken, the empty ones left out
+/// unless `empty`.
+pub fn lots(supply: &Supply, lines: &[&Move], empty: bool) -> Vec<Lot> {
+    let mut lots: Vec<Lot> = Vec::new();
+    let opening = supply.items.iter().find(|i| i.opening.is_some()).cloned();
+    let known = |id: &str| supply.items.iter().find(|i| i.id == id).cloned();
+    fn index(lots: &mut Vec<Lot>, id: &str, made: impl FnOnce() -> Lot) -> usize {
+        match lots.iter().position(|l| l.item.id == id) {
+            Some(i) => i,
+            None => {
+                lots.push(made());
+                lots.len() - 1
+            }
+        }
+    }
+    let lot_of = |id: &str, when: i64| Lot { item: known(id).unwrap_or_else(|| Item { id: id.to_string(), ..Item::default() }), quantity: Qty::ZERO, came: when };
+    // What is taken from no item said: first expired, first out; what is left over off the newest.
+    fn take(lots: &mut [Lot], mut wanted: Qty) {
+        let mut order: Vec<usize> = (0..lots.len()).collect();
+        order.sort_by_key(|i| lots[*i].order_key());
+        for i in order {
+            if wanted <= Qty::ZERO {
+                return;
+            }
+            let there = lots[i].quantity;
+            if there > Qty::ZERO {
+                let taken = if there < wanted { there } else { wanted };
+                lots[i].quantity = there - taken;
+                wanted = wanted - taken;
+            }
+        }
+        if wanted > Qty::ZERO
+            && let Some(newest) = lots.iter_mut().max_by_key(|l| (l.came, l.item.id.clone()))
+        {
+            newest.quantity = newest.quantity - wanted;
+        }
+    }
+    for line in lines {
+        let when = line.when();
+        let before_opening = opening.as_ref().and_then(|o| o.opening).is_some_and(|upto| when <= upto);
+        match line.kind {
+            Kind::Received => {
+                let id = if !line.item.is_empty() {
+                    line.item.clone()
+                } else if before_opening {
+                    opening.as_ref().map(|o| o.id.clone()).unwrap_or_default()
+                } else {
+                    line.id.clone()
+                };
+                let i = index(&mut lots, &id, || lot_of(&id, when));
+                lots[i].quantity = lots[i].quantity + line.quantity;
+            }
+            Kind::Used => match lots.iter().position(|l| !line.item.is_empty() && l.item.id == line.item) {
+                Some(i) => lots[i].quantity = lots[i].quantity - line.quantity,
+                None if lots.is_empty() => {
+                    let i = index(&mut lots, &line.id, || lot_of(&line.id, when));
+                    lots[i].quantity = lots[i].quantity - line.quantity;
+                }
+                None => take(&mut lots, line.quantity),
+            },
+            Kind::Count => {
+                let total: Qty = lots.iter().map(|l| l.quantity).sum();
+                let difference = line.quantity - total;
+                if !line.item.is_empty() {
+                    let i = index(&mut lots, &line.item, || lot_of(&line.item, when));
+                    lots[i].quantity = lots[i].quantity + difference;
+                } else if difference < Qty::ZERO {
+                    take(&mut lots, Qty::ZERO - difference);
+                } else if difference > Qty::ZERO {
+                    let id = match (&opening, before_opening) {
+                        (Some(o), true) => o.id.clone(),
+                        _ => lots.iter().max_by_key(|l| (l.came, l.item.id.clone())).map(|l| l.item.id.clone()).unwrap_or_else(|| line.id.clone()),
+                    };
+                    let i = index(&mut lots, &id, || lot_of(&id, when));
+                    lots[i].quantity = lots[i].quantity + difference;
+                }
+            }
+        }
+    }
+    // Items known with nothing said of them yet (made by hand, a code read before its line came).
+    for item in &supply.items {
+        if !lots.iter().any(|l| l.item.id == item.id) {
+            lots.push(Lot { item: item.clone(), quantity: Qty::ZERO, came: i64::MAX });
+        }
+    }
+    let zone = crate::zone::current();
+    for lot in &mut lots {
+        if let Ok(day) = lot.item.came_in.parse::<jiff::civil::Date>()
+            && let Ok(at) = day.to_zoned(zone.clone())
+        {
+            lot.came = at.timestamp().as_second();
+        }
+        if lot.item.came_in.is_empty() && lot.came != i64::MAX {
+            lot.item.came_in = jiff::Timestamp::from_second(lot.came).map(|t| t.to_zoned(zone.clone()).date().to_string()).unwrap_or_default();
+        }
+    }
+    lots.retain(|l| empty || l.quantity != Qty::ZERO);
+    lots.sort_by_key(Lot::order_key);
+    lots
+}
+
+/// The nearest expiry among the items that hold something: "2027-01-31".
+pub fn nearest_expiry(lots: &[Lot]) -> Option<String> {
+    lots.iter().filter(|l| l.quantity > Qty::ZERO && !l.item.expiry.is_empty()).map(|l| l.item.expiry.clone()).min()
+}
+
+/// What an item's form changed, each field when it changed; an empty text takes its key out.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(default)]
+pub struct ItemChange {
+    #[serde(rename = "in")]
+    pub came_in: Option<String>,
+    pub expiry: Option<String>,
+    pub batch: Option<String>,
+    pub order: Option<String>,
+    pub order_mail: Option<String>,
+}
+
+impl ItemChange {
+    fn is_empty(&self) -> bool {
+        [&self.came_in, &self.expiry, &self.batch, &self.order, &self.order_mail].iter().all(|v| v.as_deref().is_none_or(|t| t.trim().is_empty()))
+    }
+}
+
+/// What is known of the item `item` of the supply `supply` changed key by
+/// key (its `[[supply.item]]` made when there is none yet), every other key
+/// kept, under the list's lock.
+pub fn change_item(root: &Path, supply: &str, item: &str, change: &ItemChange) -> Result<(), Refused> {
+    let file = file_in(root);
+    for day in [&change.came_in, &change.expiry].into_iter().flatten() {
+        if !day.trim().is_empty() && day_of(day).is_none() {
+            return Err(Refused::new("supplies-day-unreadable", day.trim()));
+        }
+    }
+    if item.trim().is_empty() {
+        return Err(Refused::new("supplies-gone", supply));
+    }
+    edit_list(&file, |doc| {
+        let table = supply_table(doc, supply)?;
+        if !table.contains_key("item") {
+            table.insert("item", Node::ArrayOfTables(ArrayOfTables::new()));
+        }
+        let items = table.get_mut("item").and_then(Node::as_array_of_tables_mut).ok_or_else(|| Refused::new("supplies-unreadable", supply))?;
+        if !items.iter().any(|t| t.get("id").and_then(Node::as_str) == Some(item)) {
+            let mut t = toml_edit::Table::new();
+            t.insert("id", toml_edit::value(item));
+            items.push(t);
+        }
+        let t = items.iter_mut().find(|t| t.get("id").and_then(Node::as_str) == Some(item)).ok_or_else(|| Refused::new("supplies-gone", item))?;
+        for (key, value) in [("in", &change.came_in), ("expiry", &change.expiry), ("batch", &change.batch), ("order", &change.order), ("order_mail", &change.order_mail)] {
+            let Some(value) = value else { continue };
+            if value.trim().is_empty() {
+                t.remove(key);
+            } else {
+                put(t, key, toml_edit::value(value.trim()));
+            }
+        }
+        Ok(())
+    })
+}
+
+/// A new item of `supply` come in: `quantity` received as it (its line's
+/// item, a new id), and what is known of it written when anything is.
+/// Returns its id.
+pub fn add_item(root: &Path, device: &str, supply: &str, item: &ItemChange, quantity: Qty, now: i64) -> Result<String, Refused> {
+    let id = crate::ids::new();
+    if !item.is_empty() {
+        change_item(root, supply, &id, item)?;
+    }
+    let line = Move { item: id.clone(), ..by_hand(supply, Kind::Received, quantity, now) };
+    record(root, device, &[line], &[]).map_err(|e| Refused::new("supplies-unreadable", e))?;
+    Ok(id)
+}
+
+/// An item counted again: there are `quantity` in it now. Written as a count
+/// of the whole product, the others as they stand, about that item: an
+/// older Sioul reads the product's new total, this one the item's.
+pub fn count_item(root: &Path, device: &str, supply: &Supply, item: &str, quantity: Qty, now: i64) -> Result<(), String> {
+    let moves = read_moves(root, device);
+    let latest = latest(&moves.lines);
+    let lots = lots(supply, &lines_of(&latest, &supply.id), true);
+    let others: Qty = lots.iter().filter(|l| l.item.id != item).map(|l| l.quantity).sum();
+    let line = Move { item: item.to_string(), ..by_hand(&supply.id, Kind::Count, others + quantity, now) };
+    record(root, device, &[line], &[])
+}
+
+/// The list's format: 2 since items (`Item`, 5 December 2026). A list
+/// without `version` is 1: each supply one record with its count.
+pub const VERSION: i64 = 2;
+
+/// The list moved to format 2, once (`VERSION`): each supply that has any
+/// line and no item yet gets its opening item, which holds what came in
+/// before (its count and what was received, `lots`), its day in the day of
+/// its latest count, else of its first line. Its id is made from the
+/// supply's, so that two devices moving the same list make the same item.
+/// Keys are added, none changed or taken out: an older Sioul reads the
+/// list as before. Returns whether it wrote.
+pub fn migrate(root: &Path, device: &str, now: i64) -> Result<bool, Refused> {
+    let file = file_in(root);
+    let Ok(Some(text)) = crate::files::read_list(&file) else { return Ok(false) };
+    let version = toml::from_str::<toml::Table>(&text).ok().and_then(|t| t.get("version").and_then(toml::Value::as_integer)).unwrap_or(1);
+    if version >= VERSION {
+        return Ok(false);
+    }
+    let moves = read_moves(root, device);
+    let latest = latest(&moves.lines);
+    let zone = crate::zone::current();
+    let day = |at: i64| jiff::Timestamp::from_second(at).map(|t| t.to_zoned(zone.clone()).date().to_string()).unwrap_or_default();
+    edit_list(&file, |doc| {
+        let read = List::of_text(&doc.to_string()).map_err(|e| Refused::new("supplies-unreadable", e))?;
+        for supply in read.supplies.iter().filter(|s| s.items.is_empty()) {
+            let lines = lines_of(&latest, &supply.id);
+            let Some(first) = lines.iter().rfind(|m| m.kind == Kind::Count).or(lines.first()) else { continue };
+            let table = supply_table(doc, &supply.id)?;
+            let mut items = ArrayOfTables::new();
+            let mut t = toml_edit::Table::new();
+            t.insert("id", toml_edit::value(opening_id(&supply.id)));
+            t.insert("in", toml_edit::value(day(first.when())));
+            t.insert("opening", toml_edit::value(now));
+            items.push(t);
+            table.insert("item", Node::ArrayOfTables(items));
+        }
+        doc.insert("version", toml_edit::value(VERSION));
+        Ok(())
+    })?;
+    Ok(true)
+}
+
+/// The opening item's id of a supply (`migrate`): the same on every device.
+pub fn opening_id(supply: &str) -> String {
+    crate::holders::uuid_v5(&crate::holders::NAMESPACE, &format!("opening\n{supply}"))
+}
+
+/// The list's file changed by `edit` under its lock, never over a file that
+/// does not read, and only when what it then says reads back as a list.
+fn edit_list(file: &Path, edit: impl FnOnce(&mut DocumentMut) -> Result<(), Refused>) -> Result<(), Refused> {
+    crate::filelock::with_lock(file, || {
+        let text = match crate::files::read_list(file) {
+            Ok(Some(text)) => text,
+            Ok(None) => String::new(),
+            Err(e) => return Err(Refused::new("supplies-unreadable", format!("{}: {e}", file.display()))),
+        };
+        let mut doc: DocumentMut = text.parse().map_err(|e: toml_edit::TomlError| Refused::new("supplies-unreadable", format!("{}: {e}", file.display())))?;
+        List::of_text(&text).map_err(|e| Refused::new("supplies-unreadable", format!("{}: {e}", file.display())))?;
+        edit(&mut doc)?;
+        let written = doc.to_string();
+        if written == text {
+            return Ok(());
+        }
+        List::of_text(&written).map_err(|e| Refused::new("supplies-unreadable", e))?;
+        write_whole(file, &written).map_err(|e| Refused::new("supplies-unreadable", e))?;
+        crate::changes::said(crate::changes::Kind::Supplies);
+        Ok(())
+    })
+}
+
+/// The table of the supply `id` in the list's document.
+fn supply_table<'a>(doc: &'a mut DocumentMut, id: &str) -> Result<&'a mut toml_edit::Table, Refused> {
+    doc.get_mut(TABLE).and_then(Node::as_array_of_tables_mut).and_then(|list| list.iter_mut().find(|t| t.get("id").and_then(Node::as_str) == Some(id))).ok_or_else(|| Refused::new("supplies-gone", id))
+}
+
 // ---------------------------------------------------------------- ids
 
 /// A use's id: the task, the supply and the task's completion stamp, the
@@ -788,7 +1231,7 @@ pub fn resupply_uid(supply: &str, line: &str) -> String {
 
 /// A movement said now by hand: a count, or something received; its id by chance.
 pub fn by_hand(supply: &str, kind: Kind, quantity: Qty, now: i64) -> Move {
-    Move { id: crate::ids::new(), at: now, on: None, supply: supply.to_string(), kind, quantity, task: String::new(), for_row: String::new(), device: String::new() }
+    Move { id: crate::ids::new(), at: now, on: None, supply: supply.to_string(), kind, quantity, task: String::new(), for_row: String::new(), item: String::new(), device: String::new() }
 }
 
 // ---------------------------------------------------------------- tasks
@@ -869,7 +1312,7 @@ pub fn settle(root: &Path, device: &str, tasks: &[Task], now: i64) -> Result<Vec
                     Some(line) => line.quantity != used.quantity && older(line),
                 };
                 if differs {
-                    out.push(Move { id, at: now, on: Some(stamp), supply: used.id.clone(), kind: Kind::Used, quantity: used.quantity, task: task.uid.clone(), for_row: String::new(), device: String::new() });
+                    out.push(Move { id, at: now, on: Some(stamp), supply: used.id.clone(), kind: Kind::Used, quantity: used.quantity, task: task.uid.clone(), for_row: String::new(), item: String::new(), device: String::new() });
                 }
             }
             if !task.resupply.is_empty() {
@@ -879,7 +1322,7 @@ pub fn settle(root: &Path, device: &str, tasks: &[Task], now: i64) -> Result<Vec
                 if !latest.contains_key(&id)
                     && let Some(brought) = list.get(&task.resupply).and_then(|s| s.bought_by)
                 {
-                    out.push(Move { id, at: now, on: Some(stamp), supply: task.resupply.clone(), kind: Kind::Received, quantity: brought, task: task.uid.clone(), for_row: String::new(), device: String::new() });
+                    out.push(Move { id, at: now, on: Some(stamp), supply: task.resupply.clone(), kind: Kind::Received, quantity: brought, task: task.uid.clone(), for_row: String::new(), item: String::new(), device: String::new() });
                 }
             }
         }
@@ -945,7 +1388,7 @@ pub fn said_used(uses: &[Use], list: &List, tr: &crate::i18n::Translator) -> Str
 /// at once (the task comes back open, and no other device can read the
 /// turn). Returns the lines written.
 pub fn turn_done(root: &Path, device: &str, task: &Task, stamp: i64, now: i64) -> Result<Vec<Move>, String> {
-    let lines: Vec<Move> = task.supplies.iter().filter(|u| !u.quantity.is_zero()).map(|u| Move { id: used_id(&task.uid, &u.id, stamp), at: now, on: Some(stamp), supply: u.id.clone(), kind: Kind::Used, quantity: u.quantity, task: task.uid.clone(), for_row: String::new(), device: String::new() }).collect();
+    let lines: Vec<Move> = task.supplies.iter().filter(|u| !u.quantity.is_zero()).map(|u| Move { id: used_id(&task.uid, &u.id, stamp), at: now, on: Some(stamp), supply: u.id.clone(), kind: Kind::Used, quantity: u.quantity, task: task.uid.clone(), for_row: String::new(), item: String::new(), device: String::new() }).collect();
     record(root, device, &lines, &[])?;
     Ok(lines)
 }
@@ -955,7 +1398,7 @@ pub fn turn_done(root: &Path, device: &str, task: &Task, stamp: i64, now: i64) -
 pub fn turn_used(root: &Path, device: &str, task: &str, stamp: i64, uses: &[Use], now: i64) -> Result<(), String> {
     let moves = read_moves(root, device);
     let latest = latest(&moves.lines);
-    let mut lines: Vec<Move> = merged(uses.to_vec()).into_iter().map(|u| Move { id: used_id(task, &u.id, stamp), at: now, on: Some(stamp), supply: u.id, kind: Kind::Used, quantity: u.quantity, task: task.to_string(), for_row: String::new(), device: String::new() }).collect();
+    let mut lines: Vec<Move> = merged(uses.to_vec()).into_iter().map(|u| Move { id: used_id(task, &u.id, stamp), at: now, on: Some(stamp), supply: u.id, kind: Kind::Used, quantity: u.quantity, task: task.to_string(), for_row: String::new(), item: String::new(), device: String::new() }).collect();
     for line in latest.values().filter(|m| m.task == task && m.kind == Kind::Used && m.when() == stamp) {
         if !lines.iter().any(|l| l.id == line.id) {
             lines.push(Move { at: now, quantity: Qty::ZERO, device: String::new(), ..line.clone() });
@@ -972,7 +1415,7 @@ pub fn arrived(root: &Path, device: &str, task: &Task, quantity: Qty, now: i64) 
     if task.resupply.is_empty() {
         return Err("not a task to resupply".into());
     }
-    let line = Move { id: received_id(&task.uid, &task.resupply, stamp), at: now, on: Some(stamp), supply: task.resupply.clone(), kind: Kind::Received, quantity, task: task.uid.clone(), for_row: String::new(), device: String::new() };
+    let line = Move { id: received_id(&task.uid, &task.resupply, stamp), at: now, on: Some(stamp), supply: task.resupply.clone(), kind: Kind::Received, quantity, task: task.uid.clone(), for_row: String::new(), item: String::new(), device: String::new() };
     record(root, device, &[line], &[])
 }
 

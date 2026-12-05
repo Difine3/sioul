@@ -248,9 +248,10 @@ pub mod qobject {
         fn supply_card(self: &Sioul, id: &QString) -> QString;
 
         /// A supply saved from its card (new when `id` is empty), with a first
-        /// count for a new one ("" for none); returns {id} or {error}.
+        /// count for a new one ("" for none) and what is known of that first
+        /// item (JSON, "{}" for nothing); returns {id} or {error}.
         #[qinvokable]
-        fn save_supply(self: Pin<&mut Sioul>, id: &QString, change: &QString, first: &QString) -> QString;
+        fn save_supply(self: Pin<&mut Sioul>, id: &QString, change: &QString, first: &QString, item: &QString) -> QString;
 
         /// "Received…" (`kind` "received") or "Count again…" ("count") on a
         /// supply's card; returns what went wrong, else "".
@@ -269,6 +270,38 @@ pub mod qobject {
         /// How many came in, for a task to resupply done; returns what went wrong, else "".
         #[qinvokable]
         fn supply_arrived(self: Pin<&mut Sioul>, uid: &QString, quantity: &QString) -> QString;
+
+        /// The supplies' own fields, as JSON (`supplies::fields`), for a new supply's form.
+        #[qinvokable]
+        fn supply_fields(self: &Sioul) -> QString;
+
+        /// What is known of a supply's item changed (JSON `supplies::ItemChange`); returns what went wrong, else "".
+        #[qinvokable]
+        fn supply_item_changed(self: Pin<&mut Sioul>, supply: &QString, item: &QString, change: &QString) -> QString;
+
+        /// A new item of a supply come in: what is known of it (JSON) and how many; returns what went wrong, else "".
+        #[qinvokable]
+        fn supply_item_added(self: Pin<&mut Sioul>, supply: &QString, change: &QString, quantity: &QString) -> QString;
+
+        /// A supply's item counted again; returns what went wrong, else "".
+        #[qinvokable]
+        fn supply_item_counted(self: Pin<&mut Sioul>, supply: &QString, item: &QString, quantity: &QString) -> QString;
+
+        /// What the codes a reader found say (JSON [{text, format, gs1}]), for a supply's card or the page ("").
+        #[qinvokable]
+        fn supply_code_read(self: &Sioul, supply: &QString, codes: &QString) -> QString;
+
+        /// "Look it up", on the person's press: the answer comes by `supply_found`.
+        #[qinvokable]
+        fn supply_look_up(self: Pin<&mut Sioul>, ean: &QString);
+
+        /// "Compare prices": the address of the web search for an EAN (Settings ▸ Supplies).
+        #[qinvokable]
+        fn supply_compare(self: &Sioul, ean: &QString) -> QString;
+
+        /// The supplies' own fields changed: "add" (a name, a type), "rename", "remove", "back", "choice"; returns what went wrong, else "".
+        #[qinvokable]
+        fn supply_field(self: Pin<&mut Sioul>, action: &QString, id: &QString, name: &QString, kind: &QString) -> QString;
 
         /// A project's models of task, for its routes' lines, as JSON
         /// (`routetasks::models`): [{id, name, summary, missing}].
@@ -3645,6 +3678,10 @@ pub mod qobject {
         #[qsignal]
         fn supplies_changed(self: Pin<&mut Sioul>);
 
+        /// "Look it up" answered, for an EAN: JSON {name, packaging, picture, source}, {none, line} or {error}.
+        #[qsignal]
+        fn supply_found(self: Pin<&mut Sioul>, ean: QString, found: QString);
+
         /// Your rules or what they did changed (`changes`): Settings ▸ Rules reads them again.
         #[qsignal]
         fn rules_changed(self: Pin<&mut Sioul>);
@@ -5943,8 +5980,40 @@ impl qobject::Sioul {
         QString::from(&crate::supplies::card(&self.shared(), &id.to_string()))
     }
 
-    fn save_supply(self: Pin<&mut Self>, id: &QString, change: &QString, first: &QString) -> QString {
-        QString::from(&crate::supplies::save(&id.to_string(), &change.to_string(), &first.to_string()))
+    fn save_supply(self: Pin<&mut Self>, id: &QString, change: &QString, first: &QString, item: &QString) -> QString {
+        QString::from(&crate::supplies::save(&id.to_string(), &change.to_string(), &first.to_string(), &item.to_string()))
+    }
+
+    fn supply_fields(&self) -> QString {
+        QString::from(&crate::supplies::fields())
+    }
+
+    fn supply_item_changed(self: Pin<&mut Self>, supply: &QString, item: &QString, change: &QString) -> QString {
+        QString::from(&crate::supplies::item_changed(&supply.to_string(), &item.to_string(), &change.to_string()))
+    }
+
+    fn supply_item_added(self: Pin<&mut Self>, supply: &QString, change: &QString, quantity: &QString) -> QString {
+        QString::from(&crate::supplies::item_added(&self.qt_thread(), &self.shared(), &supply.to_string(), &change.to_string(), &quantity.to_string()))
+    }
+
+    fn supply_item_counted(self: Pin<&mut Self>, supply: &QString, item: &QString, quantity: &QString) -> QString {
+        QString::from(&crate::supplies::item_counted(&self.qt_thread(), &self.shared(), &supply.to_string(), &item.to_string(), &quantity.to_string()))
+    }
+
+    fn supply_code_read(&self, supply: &QString, codes: &QString) -> QString {
+        QString::from(&crate::supplies::code_read(&supply.to_string(), &codes.to_string()))
+    }
+
+    fn supply_look_up(self: Pin<&mut Self>, ean: &QString) {
+        crate::supplies::look_up(&self.qt_thread(), &ean.to_string());
+    }
+
+    fn supply_compare(&self, ean: &QString) -> QString {
+        QString::from(&crate::supplies::compare_address(&ean.to_string()))
+    }
+
+    fn supply_field(self: Pin<&mut Self>, action: &QString, id: &QString, name: &QString, kind: &QString) -> QString {
+        QString::from(&crate::supplies::field_changed(&action.to_string(), &id.to_string(), &name.to_string(), &kind.to_string()))
     }
 
     fn supply_moved(self: Pin<&mut Self>, id: &QString, kind: &QString, quantity: &QString) -> QString {

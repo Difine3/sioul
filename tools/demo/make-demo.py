@@ -311,6 +311,14 @@ class Profile:
             os.utime(path, (unix(moment), unix(moment)))
 
 
+def opening_id_of(supply: str) -> str:
+    """The opening item's id of a supply (`supplies::opening_id`): a name-based
+    UUID of Sioul's namespace, as `holders::uuid_v5` makes it."""
+    import uuid
+    namespace = uuid.UUID(bytes=bytes([0x4e, 0x66, 0xfa, 0x6a, 0xc3, 0x06, 0x5f, 0xbd, 0x9d, 0xd4, 0x35, 0x14, 0xf3, 0x55, 0x30, 0xcf]))
+    return str(uuid.uuid5(namespace, f"opening\n{supply}"))
+
+
 def toml_string(text: str) -> str:
     return json.dumps(text, ensure_ascii=False)
 
@@ -2369,6 +2377,96 @@ Illustrateur, Atelier L'Encrier. Déjeuner presque tous les vendredis. Voir [[Sa
                          (t("memos/Choir warm-up.ogg", "memos/Échauffement de la chorale.ogg"), stamp(-16, "18:40"))):
         p.write(n / name, b"OggS\x00\x02" + bytes(58), moment)
 
+    # Supplies (docs/supplies.md): products and their items, invented; the cat food's two items
+    # expire on different days, the stamps and envelopes kept since before items (one opening item).
+    supply_day = lambda days: c.day(days).isoformat()
+    p.write(n / "sioul-supplies.toml", f"""# Supplies (docs/supplies.md), invented.
+version = 2
+
+[[supply]]
+id = "cat-food"
+name = {toml_string(t("Cat food, chicken", "Pâtée pour chat, poulet"))}
+category = {toml_string(t("Home", "Maison"))}
+ean = "9520123456788"
+packaging = {toml_string(t("12 pouches of 85 g", "12 sachets de 85 g"))}
+low_at = 6
+bought_by = 12
+buy = "0.62"
+buy_vat = "0.65"
+
+[[supply.item]]
+id = "demo-cat-food-a"
+in = "{supply_day(-94)}"
+expiry = "{supply_day(57)}"
+batch = "L0912"
+
+[[supply.item]]
+id = "demo-cat-food-b"
+in = "{supply_day(-2)}"
+expiry = "{supply_day(207)}"
+batch = "L1203"
+order = "CMD-20418"
+
+[[supply]]
+id = "stamps"
+name = {toml_string(t("Stamps", "Timbres"))}
+category = {toml_string(t("Post", "Poste"))}
+area = "work"
+low_at = 10
+bought_by = 50
+buy = "1.39"
+
+[[supply.item]]
+id = "{opening_id_of("stamps")}"
+in = "{supply_day(-30)}"
+opening = {int(unix(stamp(-1, "08:00")))}
+
+[[supply]]
+id = "envelopes"
+name = {toml_string(t("Envelopes C5", "Enveloppes C5"))}
+category = {toml_string(t("Post", "Poste"))}
+area = "work"
+packaging = {toml_string(t("Box of 100", "Boîte de 100"))}
+low_at = 20
+""", stamp(-1, "08:00"))
+    p.write(n / "sioul-supplies-moves" / "demo-desk.toml", f"""[[move]]
+id = "demo-in-a"
+at = {int(unix(stamp(-94, "10:00")))}
+supply = "cat-food"
+kind = "received"
+quantity = 12
+item = "demo-cat-food-a"
+
+[[move]]
+id = "demo-used-a"
+at = {int(unix(stamp(-10, "19:00")))}
+supply = "cat-food"
+kind = "used"
+quantity = 9
+
+[[move]]
+id = "demo-in-b"
+at = {int(unix(stamp(-2, "11:00")))}
+supply = "cat-food"
+kind = "received"
+quantity = 12
+item = "demo-cat-food-b"
+
+[[move]]
+id = "demo-stamps"
+at = {int(unix(stamp(-30, "09:00")))}
+supply = "stamps"
+kind = "count"
+quantity = 22
+
+[[move]]
+id = "demo-envelopes"
+at = {int(unix(stamp(-30, "09:05")))}
+supply = "envelopes"
+kind = "count"
+quantity = 64
+""", stamp(-2, "11:00"))
+
     # Projects.
     p.write(n / "sioul-projects.toml", f"""# Projects (docs/notes-folder.md, docs/projects.md).
 
@@ -3475,13 +3573,18 @@ def move_lists(p: Profile, documents_at: str):
     Each file keeps its time. The notes folder holds the notes alone."""
     records, documents = p.data / "records", p.root / "documents"
     lists = ["sioul-projects.toml", "sioul-cases.toml", "sioul-clients.toml", "sioul-budgets.toml", "sioul-bank.toml",
-             "sioul-movements.toml", "sioul-contracts.toml", "sioul-papers.toml"]
+             "sioul-movements.toml", "sioul-contracts.toml", "sioul-papers.toml", "sioul-supplies.toml"]
     def move(source: Path, target: Path):
         target.parent.mkdir(parents=True, exist_ok=True)
         os.replace(source, target)
     for name in lists:
         if (p.notes / name).is_file():
             move(p.notes / name, records / name)
+    # The supplies' movements, a file per device, beside their list.
+    for path in sorted((p.notes / "sioul-supplies-moves").glob("*.toml")):
+        move(path, records / "sioul-supplies-moves" / path.name)
+    if (p.notes / "sioul-supplies-moves").is_dir():
+        (p.notes / "sioul-supplies-moves").rmdir()
     for old, folder in (("papers", t("Papers", "Papiers")), ("letters", t("Letters", "Courrier"))):
         top = p.notes / old
         for path in sorted(f for f in top.rglob("*") if f.is_file()) if top.is_dir() else []:

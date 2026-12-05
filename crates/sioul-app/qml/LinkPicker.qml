@@ -17,6 +17,10 @@ SafeDialog {
     required property var theme
     property var source: null
     property string kind: ""
+    // Choosing only (a supply's item's order mail): the thing chosen is given, nothing is tied.
+    property bool chooseOnly: false
+
+    signal chosen(var item)
     property var found: []
     readonly property var kinds: ["", "task", "event", "mail", "note", "contact", "budget", "project", "site"]
 
@@ -50,6 +54,11 @@ SafeDialog {
     }
 
     function choose(item) {
+        if (picker.chooseOnly) {
+            picker.chosen(item)
+            picker.close()
+            return
+        }
         if (item.linked || picker.source === null)
             return
         picker.sioul.linkThings(picker.source.uri, item.uri)

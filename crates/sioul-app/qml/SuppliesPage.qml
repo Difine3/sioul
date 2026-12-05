@@ -51,6 +51,27 @@ Item {
         supplyCard.now().show(id)
     }
 
+    // "Read a code": the camera on a phone; `camera` shows its card so anywhere (the tour's picture).
+    function readCode(camera) {
+        const scan = codeScan.now()
+        if (camera)
+            scan.camera = true
+        scan.begin()
+    }
+
+    // A code read from the page: the product with its EAN opened, its item
+    // offered; else a new product, its EAN filled (`supplies::code_read`).
+    function fromCode(codes) {
+        const read = JSON.parse(page.sioul.supplyCodeRead("", JSON.stringify(codes)))
+        if (read.nothing)
+            return
+        if (read.product !== null)
+            page.open(read.product.id)
+        else
+            page.startNew()
+        supplyCard.now().fromCode(read)
+    }
+
     onVisibleChanged: if (visible) page.reload()
     Component.onCompleted: page.reload()
 
@@ -106,6 +127,17 @@ Item {
                     text: page.sioul.text("supplies-new")
                     icon.name: "list-add"
                     onClicked: page.startNew()
+                }
+                // A product found or made from its barcode or QR code.
+                Button {
+                    objectName: "suppliesReadCode"
+                    enabled: page.shown.store
+                    text: page.sioul.text("supplies-code-read")
+                    icon.name: "view-barcode-qr"
+                    icon.color: page.theme.text
+                    display: page.narrow ? AbstractButton.IconOnly : AbstractButton.TextBesideIcon
+                    Accessible.name: text
+                    onClicked: page.readCode(false)
                 }
                 // Where the tasks to resupply go (`supplies.list`).
                 SettingsButton {
@@ -276,6 +308,18 @@ Item {
                     text: page.theme.plain(modelData.name)
                     onClicked: page.open(modelData.id)
                 }
+            }
+        }
+    }
+
+    Later {
+        id: codeScan
+
+        sourceComponent: Component {
+            CodeScan {
+                sioul: page.sioul
+                theme: page.theme
+                onRead: codes => page.fromCode(codes)
             }
         }
     }

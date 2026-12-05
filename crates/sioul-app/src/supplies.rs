@@ -61,6 +61,38 @@ struct Row {
     word: String,
     /// What is free, "4 planned", the word: one line.
     line: String,
+    ean: String,
+    sku: String,
+    packaging: String,
+    reference: String,
+    buy_vat: String,
+    link: String,
+    note: String,
+    /// A small picture, as a `data:` address.
+    picture: String,
+    /// Its custom fields' values, by id: a text or a yes-no.
+    fields: BTreeMap<String, serde_json::Value>,
+    /// The nearest expiry among its items that hold something, "2027-01-31", and in words.
+    expiry: String,
+    expiry_text: String,
+}
+
+/// A day in words, "31 January 2027" (today's year left out), for an expiry.
+fn day_words(day: &str) -> String {
+    let today = sioul_core::zone::now().date();
+    day.parse::<jiff::civil::Date>().map(|d| tr().day_in(d, today)).unwrap_or_default()
+}
+
+/// The supply's row with its items' nearest expiry: what the page and the card show.
+fn row_of(supply: &Supply, standing: &supplies::Standing, projects: &[(String, String)], latest: &BTreeMap<String, supplies::Move>) -> Row {
+    let lots = supplies::lots(supply, &supplies::lines_of(latest, &supply.id), false);
+    let mut row = row(supply, standing, projects);
+    if let Some(expiry) = supplies::nearest_expiry(&lots) {
+        row.expiry_text = say("supplies-expires", &[("day", day_words(&expiry))]);
+        row.line = [row.line.clone(), row.expiry_text.clone()].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
+        row.expiry = expiry;
+    }
+    row
 }
 
 fn row(supply: &Supply, standing: &supplies::Standing, projects: &[(String, String)]) -> Row {
@@ -90,6 +122,21 @@ fn row(supply: &Supply, standing: &supplies::Standing, projects: &[(String, Stri
         free_text,
         word,
         line,
+        ean: supply.ean.clone(),
+        sku: supply.sku.clone(),
+        packaging: supply.packaging.clone(),
+        reference: supply.reference.clone(),
+        buy_vat: supply.buy_vat.clone(),
+        link: supply.link.clone(),
+        note: supply.note.clone(),
+        picture: supply.picture.clone(),
+        fields: supply.fields.iter().map(|(id, v)| (id.clone(), match v {
+            toml::Value::Boolean(on) => serde_json::Value::Bool(*on),
+            toml::Value::String(text) => serde_json::Value::String(text.clone()),
+            other => serde_json::Value::String(other.to_string()),
+        })).collect(),
+        expiry: String::new(),
+        expiry_text: String::new(),
     }
 }
 
@@ -176,7 +223,7 @@ pub(crate) fn page(shared: &Shared) -> String {
     let mut archived = Vec::new();
     let mut elsewhere = 0;
     for supply in &list.supplies {
-        let row = row(supply, &supplies::standing(supply, &latest, &plans), &projects);
+        let row = row_of(supply, &supplies::standing(supply, &latest, &plans), &projects, &latest);
         if supply.archived {
             archived.push(row);
             continue;
@@ -248,6 +295,87 @@ struct Card {
     resupply: Option<Tied>,
     /// A stock under zero, said as it is, with "Count again…".
     under_zero: bool,
+    /// Its items that hold something, first expired first; then those used up.
+    items: Vec<ItemRow>,
+    used_up: Vec<ItemRow>,
+    /// The supplies' own fields (`[supplies.field.<id>]`), in their order.
+    field_defs: Vec<FieldRow>,
+    /// Another supply with the same EAN, by id and name: "Open it".
+    same_ean: Option<Choice>,
+}
+
+/// One item of a product, as its card shows it.
+#[derive(Debug, Clone, Default, Serialize)]
+struct ItemRow {
+    id: String,
+    quantity: f64,
+    quantity_text: String,
+    came_in: String,
+    came_in_text: String,
+    expiry: String,
+    expiry_text: String,
+    batch: String,
+    order: String,
+    order_mail: String,
+    /// The order's mail, by its subject, when this device has it.
+    order_mail_title: String,
+    opening: bool,
+    /// Its line: "12 · in on 5 December · use by 31 January 2027 · batch L1".
+    line: String,
+}
+
+/// A field of the supplies' own, for the card.
+#[derive(Debug, Clone, Default, Serialize)]
+struct FieldRow {
+    id: String,
+    name: String,
+    /// The clients' records' field type: "line", "text", "number", "amount", "day", "duration", "choice", "choices", "yes-no".
+    kind: String,
+    unit: String,
+    choices: Vec<Choice>,
+}
+
+fn item_row(lot: &supplies::Lot, unit: &str, world: Option<&sioul_core::links::World>) -> ItemRow {
+    let item = &lot.item;
+    let quantity_text = amount(lot.quantity, unit);
+    let came_in_text = if item.came_in.is_empty() { String::new() } else { say("supplies-item-in", &[("day", day_words(&item.came_in))]) };
+    let expiry_text = if item.expiry.is_empty() { String::new() } else { say("supplies-expires", &[("day", day_words(&item.expiry))]) };
+    let batch_text = if item.batch.is_empty() { String::new() } else { say("supplies-item-batch", &[("batch", item.batch.clone())]) };
+    let line = [quantity_text.clone(), came_in_text.clone(), expiry_text.clone(), batch_text].into_iter().filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" · ");
+    let order_mail_title = match world {
+        Some(world) if !item.order_mail.is_empty() => world.describe(&item.order_mail).title,
+        _ => String::new(),
+    };
+    ItemRow {
+        id: item.id.clone(),
+        quantity: lot.quantity.as_f64(),
+        quantity_text,
+        came_in: item.came_in.clone(),
+        came_in_text,
+        expiry: item.expiry.clone(),
+        expiry_text,
+        batch: item.batch.clone(),
+        order: item.order.clone(),
+        order_mail: item.order_mail.clone(),
+        order_mail_title,
+        opening: item.opening.is_some(),
+        line,
+    }
+}
+
+/// The supplies' own fields, in their order.
+fn field_defs() -> Vec<FieldRow> {
+    let config = load_config();
+    config
+        .supplies
+        .fields()
+        .into_iter()
+        .map(|(id, f)| {
+            let mut choices: Vec<(&String, &sioul_core::clients::template::ChoiceDef)> = f.choice.iter().filter(|(_, c)| c.archived == 0).collect();
+            choices.sort_by_key(|(id, c)| (c.place, (*id).clone()));
+            FieldRow { id: id.clone(), name: f.name.clone(), kind: f.kind.id().to_string(), unit: f.unit.clone(), choices: choices.into_iter().map(|(id, c)| Choice { id: id.clone(), title: c.name.clone() }).collect() }
+        })
+        .collect()
 }
 
 /// A supply's card (`SupplyCard.qml`), as JSON; "null" when it is gone.
@@ -309,13 +437,197 @@ pub(crate) fn card(shared: &Shared, id: &str) -> String {
         .filter(|(t, stamp)| !latest.contains_key(&supplies::received_id(&t.uid, &supply.id, *stamp)))
         .max_by_key(|(_, stamp)| *stamp)
         .map(|(t, stamp)| Tied { uid: t.uid.clone(), title: t.title.clone(), day: day(stamp), quantity: String::new() });
-    json(&Card { row: row(supply, &standing, &projects), planned_tasks, history, resupplied, resupply, under_zero: standing.stock < Qty::ZERO })
+    let world = loaded.world();
+    let lots = supplies::lots(supply, &supplies::lines_of(&latest, &supply.id), true);
+    let (held, empty): (Vec<&supplies::Lot>, Vec<&supplies::Lot>) = lots.iter().partition(|l| l.quantity != Qty::ZERO);
+    let items = held.into_iter().map(|l| item_row(l, &supply.unit, Some(&world))).collect();
+    let mut used_up: Vec<ItemRow> = empty.into_iter().map(|l| item_row(l, &supply.unit, Some(&world))).collect();
+    used_up.reverse();
+    let same_ean = if supply.ean.is_empty() { None } else { list.supplies.iter().find(|s| s.id != supply.id && sioul_core::barcodes::same_gtin(&s.ean, &supply.ean)).map(|s| Choice { id: s.id.clone(), title: s.name_shown().to_string() }) };
+    json(&Card { row: row_of(supply, &standing, &projects, &latest), planned_tasks, history, resupplied, resupply, under_zero: standing.stock < Qty::ZERO, items, used_up, field_defs: field_defs(), same_ean })
+}
+
+/// The supplies' own fields alone, for a new supply's form.
+pub(crate) fn fields() -> String {
+    json(&field_defs())
+}
+
+/// What is known of an item changed from its card (`supplies::ItemChange`,
+/// JSON); returns what went wrong, else "".
+pub(crate) fn item_changed(supply: &str, item: &str, change: &str) -> String {
+    let Some(root) = root() else { return tr().text("error-no-store", None) };
+    let change: supplies::ItemChange = match serde_json::from_str(change) {
+        Ok(change) => change,
+        Err(e) => return e.to_string(),
+    };
+    match supplies::change_item(&root, supply, item, &change) {
+        Ok(()) => String::new(),
+        Err(refused) => refused.sentence(tr()),
+    }
+}
+
+/// A new item come in ("Received…", or what a code said): how many, as
+/// typed, and what is known of it (JSON); returns what went wrong, else "".
+pub(crate) fn item_added(qt: &QtThread, shared: &Arc<Shared>, supply: &str, change: &str, quantity: &str) -> String {
+    let Some(root) = root() else { return tr().text("error-no-store", None) };
+    let Some(quantity) = Qty::parse(quantity).filter(|q| *q >= Qty::ZERO) else { return say("supplies-number-unreadable", &[("what", quantity.trim().to_string())]) };
+    let change: supplies::ItemChange = match serde_json::from_str(change) {
+        Ok(change) => change,
+        Err(e) => return e.to_string(),
+    };
+    let now = sioul_core::zone::now().timestamp().as_second();
+    match supplies::add_item(&root, &device(), supply, &change, quantity, now) {
+        Ok(_) => {
+            crate::work::show_work(qt, shared);
+            String::new()
+        }
+        Err(refused) => refused.sentence(tr()),
+    }
+}
+
+/// An item counted again ("there are so many in it now"); returns what went wrong, else "".
+pub(crate) fn item_counted(qt: &QtThread, shared: &Arc<Shared>, supply: &str, item: &str, quantity: &str) -> String {
+    let Some(root) = root() else { return tr().text("error-no-store", None) };
+    let Some(quantity) = Qty::parse(quantity).filter(|q| *q >= Qty::ZERO) else { return say("supplies-number-unreadable", &[("what", quantity.trim().to_string())]) };
+    let Ok(list) = List::load(&root) else { return say("supplies-unreadable", &[("what", supplies::FILE.to_string())]) };
+    let Some(found) = list.get(supply) else { return say("supplies-gone", &[("what", supply.to_string())]) };
+    match supplies::count_item(&root, &device(), found, item, quantity, sioul_core::zone::now().timestamp().as_second()) {
+        Ok(()) => {
+            crate::work::show_work(qt, shared);
+            String::new()
+        }
+        Err(e) => e,
+    }
+}
+
+/// What a code read says, for a supply's card (`supply`, "" from the page):
+/// the code chosen among those read (a GS1 one first, it says more), what it
+/// fills (`barcodes::Reading`), in words, and the product that already has
+/// its EAN, if any.
+#[derive(Debug, Default, Serialize)]
+struct CodeRead {
+    reading: sioul_core::barcodes::Reading,
+    /// "EAN 4006381333931 · use by 31 January 2027 · batch L1 · 12".
+    line: String,
+    /// The product with this EAN (this one, or another), by id and name.
+    product: Option<Choice>,
+    /// The reading's count, as typed in the item's field ("12", "0.5" for kilograms in a unit of kg).
+    count: String,
+    /// A lookup may send its EAN (not a shop's own code, not a book).
+    can_look_up: bool,
+    /// Nothing could be read.
+    nothing: bool,
+}
+
+/// The codes a reader found (JSON [{text, format, gs1}]), made into what they fill.
+pub(crate) fn code_read(supply: &str, codes: &str) -> String {
+    let codes: Vec<serde_json::Value> = serde_json::from_str(codes).unwrap_or_default();
+    let today = sioul_core::zone::now().date();
+    let readings: Vec<sioul_core::barcodes::Reading> = codes
+        .iter()
+        .map(|c| sioul_core::barcodes::reading(c["text"].as_str().unwrap_or(""), c["format"].as_str().unwrap_or(""), c["gs1"].as_bool().unwrap_or(false), today))
+        .filter(|r| !(r.kind == sioul_core::barcodes::Kind::Text && r.text.is_empty()))
+        .collect();
+    // A GS1 code says more than its EAN beside it; then a product's code; then anything.
+    let rank = |r: &sioul_core::barcodes::Reading| match r.kind {
+        sioul_core::barcodes::Kind::Gs1 => 0,
+        sioul_core::barcodes::Kind::Product | sioul_core::barcodes::Kind::Shop | sioul_core::barcodes::Kind::Book => 1,
+        _ => 2,
+    };
+    let Some(reading) = readings.into_iter().min_by_key(rank) else { return json(&CodeRead { nothing: true, ..CodeRead::default() }) };
+    let list = root().and_then(|r| List::load(&r).ok()).unwrap_or_default();
+    let product = if reading.gtin.is_empty() {
+        None
+    } else {
+        // This card's product first, when it has the EAN; then any other.
+        let mut with: Vec<&Supply> = list.supplies.iter().filter(|s| sioul_core::barcodes::same_gtin(&s.ean, &reading.gtin)).collect();
+        with.sort_by_key(|s| (s.id != supply, s.archived));
+        with.first().map(|s| Choice { id: s.id.clone(), title: s.name_shown().to_string() })
+    };
+    let unit = list.get(supply).or_else(|| product.as_ref().and_then(|p| list.get(&p.id))).map(|s| s.unit.trim().to_lowercase()).unwrap_or_default();
+    let count = match (reading.count, reading.kilograms) {
+        (Some(count), _) => count.text(),
+        (None, Some(kg)) if unit == "kg" => kg.text(),
+        (None, Some(kg)) if unit == "g" => Qty::of_f64(kg.as_f64() * 1000.0).map(Qty::text).unwrap_or_default(),
+        _ => String::new(),
+    };
+    let mut words: Vec<String> = Vec::new();
+    if !reading.gtin.is_empty() {
+        words.push(say("supplies-code-ean", &[("ean", reading.gtin.clone())]));
+    }
+    if !reading.expiry.is_empty() {
+        words.push(say(if reading.best_before { "supplies-best-before" } else { "supplies-expires" }, &[("day", day_words(&reading.expiry))]));
+    }
+    if !reading.batch.is_empty() {
+        words.push(say("supplies-item-batch", &[("batch", reading.batch.clone())]));
+    }
+    if let Some(count) = reading.count {
+        words.push(say("supplies-code-count", &[("quantity", count.shown(tr()))]));
+    }
+    if let Some(kg) = reading.kilograms {
+        words.push(say("supplies-code-weight", &[("quantity", kg.shown(tr()))]));
+    }
+    match reading.kind {
+        sioul_core::barcodes::Kind::Shop => words.push(tr().text("supplies-code-shop", None)),
+        sioul_core::barcodes::Kind::Book => words.push(tr().text("supplies-code-book", None)),
+        sioul_core::barcodes::Kind::Link if reading.gtin.is_empty() => words.push(reading.link.clone()),
+        sioul_core::barcodes::Kind::Text => words.push(reading.text.clone()),
+        _ => {}
+    }
+    let can_look_up = reading.can_look_up();
+    json(&CodeRead { line: words.join(" · "), reading, product, count, can_look_up, nothing: false })
+}
+
+/// "Look it up" (`sioul_sync::products`), on the person's press: asked on
+/// a thread of its own, its answer given to the window by `supply_found`
+/// (the EAN, and JSON {name, packaging, picture, source} or {error} or {none}).
+pub(crate) fn look_up(qt: &QtThread, ean: &str) {
+    let ean = ean.to_string();
+    let qt = qt.clone();
+    std::thread::spawn(move || {
+        let answer = match sioul_sync::products::look_up(&ean) {
+            Ok(Some(found)) => serde_json::to_value(&found).unwrap_or_default(),
+            Ok(None) => serde_json::json!({ "none": true, "line": tr().text("supplies-look-up-none", None) }),
+            Err(e) => serde_json::json!({ "error": say("supplies-look-up-failed", &[("what", e)]) }),
+        };
+        let text = answer.to_string();
+        let _ = qt.queue(move |mut sioul| sioul.as_mut().supply_found(cxx_qt_lib::QString::from(&ean), cxx_qt_lib::QString::from(&text)));
+    });
+}
+
+/// "Compare prices": the address of the search for `ean`, from
+/// Settings ▸ Supplies (`supplies.compare`), opened in the browser by the window.
+pub(crate) fn compare_address(ean: &str) -> String {
+    load_config().supplies.compare_address(ean)
+}
+
+/// A field added to every supply (a name, a type of the clients' records),
+/// removed or brought back; returns what went wrong, else "".
+pub(crate) fn field_changed(action: &str, id: &str, name: &str, kind: &str) -> String {
+    let path = sioul_core::config::default_path();
+    let done = match action {
+        "add" => sioul_core::clients::template::add_supply_field(&path, name, kind).map(|_| ()),
+        "rename" => sioul_core::clients::template::rename_supply_field(&path, id, name).map(|_| ()),
+        "remove" => sioul_core::clients::template::remove_supply_field(&path, id, true).map(|_| ()),
+        "back" => sioul_core::clients::template::remove_supply_field(&path, id, false).map(|_| ()),
+        "choice" => sioul_core::clients::template::add_supply_choice(&path, id, name).map(|_| ()),
+        _ => Err(format!("{action}: no such change")),
+    };
+    match done {
+        Ok(()) => {
+            sioul_core::changes::said(sioul_core::changes::Kind::Supplies);
+            String::new()
+        }
+        Err(e) => e,
+    }
 }
 
 /// A supply saved from its card's fields (`supplies::Change`, JSON), new
 /// when `id` is empty; with a first count for a new one (`first`, as
-/// typed, "" for none). Returns {id} or {error}.
-pub(crate) fn save(id: &str, change: &str, first: &str) -> String {
+/// typed, "" for none), its first item what `item` says (JSON
+/// `supplies::ItemChange`, "{}" for nothing: a code's expiry and batch).
+/// Returns {id} or {error}.
+pub(crate) fn save(id: &str, change: &str, first: &str, item: &str) -> String {
     let answer = |id: String, error: String| json(&serde_json::json!({ "id": id, "error": error }));
     let Some(root) = root() else { return answer(String::new(), tr().text("error-no-store", None)) };
     let change: Change = match serde_json::from_str(change) {
@@ -334,7 +646,14 @@ pub(crate) fn save(id: &str, change: &str, first: &str) -> String {
     };
     if let Some(Some(count)) = count {
         let now = sioul_core::zone::now().timestamp().as_second();
-        if let Err(e) = supplies::record(&root, &device(), &[supplies::by_hand(&saved, Kind::Count, count, now)], &[]) {
+        // Its first item: what a code said of it (expiry, batch), else a count alone.
+        let item: supplies::ItemChange = serde_json::from_str(item).unwrap_or_default();
+        let made = if item == supplies::ItemChange::default() {
+            supplies::record(&root, &device(), &[supplies::by_hand(&saved, Kind::Count, count, now)], &[])
+        } else {
+            supplies::add_item(&root, &device(), &saved, &item, count, now).map(|_| ()).map_err(|r| r.sentence(tr()))
+        };
+        if let Err(e) = made {
             return answer(saved, e);
         }
     }
@@ -511,6 +830,10 @@ pub(crate) fn upkeep(qt: &QtThread, shared: &Arc<Shared>, tasks: &[Task]) {
     let Some(root) = root() else { return };
     let device = device();
     let now = sioul_core::zone::now();
+    // The list moved to products and their items, once (format 2, `supplies::migrate`).
+    if let Err(refused) = supplies::migrate(&root, &device, now.timestamp().as_second()) {
+        eprintln!("sioul: supplies: {}", refused.sentence(tr()));
+    }
     if let Err(e) = supplies::settle(&root, &device, tasks, now.timestamp().as_second()) {
         eprintln!("sioul: supplies: {e}");
     }

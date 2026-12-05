@@ -10,7 +10,11 @@
 // one kept, a field saved as it changes, "Received…" and "Count again…" in
 // place, its planned tasks and history as links. What a task done used
 // (SuppliesUsed.qml, SupplyLines.qml): a line changed, added, taken off, and
-// "How many came in?" filled with what it is bought by. Run by tools/qml-test.sh.
+// "How many came in?" filled with what it is bought by. Products and their
+// items: the items first expired first, their details, Received… with an
+// expiry and a batch; "More"; a code read from the page (a known EAN opens
+// its product with "Add an item", an unknown one a new product with its EAN);
+// "Look it up" filling what is empty only. Run by tools/qml-test.sh.
 
 import QtQuick
 import QtQuick.Controls.Basic
@@ -34,13 +38,14 @@ Item {
 
         signal suppliesChanged
         signal tasksChanged
+        signal supplyFound(string ean, string found)
         property bool keeps: true
         property var calls: []
         // What the movement asked in place answers ("" for done).
         property string movedAnswer: ""
 
         function row(id, name, category, line, word) {
-            return { id: id, name: name, category: category, area: "work", unit: "", buy: "1.39", sell: "", low_at: "10", bought_by: "50", project: "", project_title: "", archived: false, stock: 12, planned: 3, free: 9, stock_text: "12", planned_text: "3 planned", free_text: "9 left", word: word, line: line }
+            return { id: id, name: name, category: category, area: "work", unit: "", buy: "1.39", sell: "", low_at: "10", bought_by: "50", project: "", project_title: "", archived: false, stock: 12, planned: 3, free: 9, stock_text: "12", planned_text: "3 planned", free_text: "9 left", word: word, line: line, ean: "", sku: "", packaging: "", reference: "", buy_vat: "", link: "", note: "", picture: "", fields: {}, expiry: "", expiry_text: "" }
         }
         function suppliesPage() {
             if (!mock.keeps)
@@ -58,11 +63,49 @@ Item {
             card.resupplied = null
             card.resupply = null
             card.under_zero = false
+            card.ean = id === "envelopes" ? "4006381333931" : ""
+            card.items = [{ id: "box-b", quantity: 2, quantity_text: "2", came_in: "2026-09-02", came_in_text: "supplies-item-in", expiry: "2027-01-31", expiry_text: "supplies-expires", batch: "L0912", order: "", order_mail: "", order_mail_title: "", opening: true, line: "2 · in on 2 September · use by 31 January 2027 · batch L0912" }, { id: "box-a", quantity: 10, quantity_text: "10", came_in: "2026-12-03", came_in_text: "", expiry: "2027-06-30", expiry_text: "", batch: "", order: "", order_mail: "", order_mail_title: "", opening: false, line: "10 · in on 3 December · use by 30 June 2027" }]
+            card.used_up = [{ id: "box-0", quantity: 0, quantity_text: "0", came_in: "2026-06-01", came_in_text: "", expiry: "", expiry_text: "", batch: "", order: "", order_mail: "", order_mail_title: "", opening: false, line: "0 · in on 1 June" }]
+            card.field_defs = [{ id: "colour", name: "Colour", kind: "line", unit: "", choices: [] }]
+            card.same_ean = null
             return JSON.stringify(card)
         }
-        function saveSupply(id, change, first) {
-            mock.calls.push({ what: "saveSupply", id: id, change: JSON.parse(change), first: first })
+        function saveSupply(id, change, first, item) {
+            mock.calls.push({ what: "saveSupply", id: id, change: JSON.parse(change), first: first, item: JSON.parse(item) })
             return JSON.stringify({ id: id === "" ? "gift-cards" : id, error: "" })
+        }
+        function supplyFields() {
+            return JSON.stringify([{ id: "colour", name: "Colour", kind: "line", unit: "", choices: [] }])
+        }
+        function supplyItemAdded(id, change, quantity) {
+            mock.calls.push({ what: "supplyItemAdded", id: id, change: JSON.parse(change), quantity: quantity })
+            return mock.movedAnswer
+        }
+        function supplyItemChanged(id, item, change) {
+            mock.calls.push({ what: "supplyItemChanged", id: id, item: item, change: JSON.parse(change) })
+            return ""
+        }
+        function supplyItemCounted(id, item, quantity) {
+            mock.calls.push({ what: "supplyItemCounted", id: id, item: item, quantity: quantity })
+            return ""
+        }
+        // A code read: the envelopes' EAN is known; any other is not; a GS1 code holds an expiry and a batch.
+        function supplyCodeRead(supply, codes) {
+            const text = JSON.parse(codes)[0].text
+            const known = text.indexOf("4006381333931") >= 0
+            const gs1 = text.startsWith("(01)")
+            const reading = { kind: gs1 ? "gs1" : "product", gtin: known ? "4006381333931" : "9520123456788", expiry: gs1 ? "2027-01-31" : "", best_before: false, batch: gs1 ? "ABC1" : "", count: null, kilograms: null, link: "", text: "" }
+            return JSON.stringify({ reading: reading, line: "EAN " + reading.gtin, product: known ? { id: "envelopes", title: "Envelopes" } : null, count: gs1 ? "12" : "", can_look_up: true, nothing: false })
+        }
+        function supplyLookUp(ean) {
+            mock.calls.push({ what: "supplyLookUp", ean: ean })
+        }
+        function supplyCompare(ean) {
+            return "https://www.google.com/search?tbm=shop&q=" + ean
+        }
+        function supplyField(action, id, name, kind) {
+            mock.calls.push({ what: "supplyField", action: action, id: id, name: name, kind: kind })
+            return ""
         }
         function supplyMoved(id, kind, quantity) {
             mock.calls.push({ what: "supplyMoved", id: id, kind: kind, quantity: quantity })
@@ -123,6 +166,16 @@ Item {
         sioul: mock
         theme: testTheme
         window: shell
+    }
+
+    CodeScan {
+        id: scan
+
+        sioul: mock
+        theme: testTheme
+        camera: false
+        property var got: null
+        onRead: codes => scan.got = codes
     }
 
     SuppliesUsed {
@@ -273,15 +326,16 @@ Item {
             const saved = mock.calls.filter(c => c.what === "saveSupply")
             compare(saved.length, 1, JSON.stringify(mock.calls))
             compare(JSON.stringify(saved[0].change), JSON.stringify({ low_at: "8" }), "the field alone")
-            mouseClick(find(card.contentItem, "supplyReceived"))
+            // Pressed (the card is taller than a phone: the button may sit below the fold).
+            find(card.contentItem, "supplyReceived").clicked()
             compare(card.asking, "received")
             const field = find(card.contentItem, "supplyMovedField")
             verify(field.visible)
             field.text = "50"
-            mouseClick(find(card.contentItem, "supplyMovedOk"))
-            const moved = mock.calls.filter(c => c.what === "supplyMoved")
-            compare(moved.length, 1)
-            compare([moved[0].id, moved[0].kind, moved[0].quantity].join("|"), "stamps|received|50")
+            find(card.contentItem, "supplyMovedOk").clicked()
+            const moved = mock.calls.filter(c => c.what === "supplyItemAdded")
+            compare(moved.length, 1, JSON.stringify(mock.calls))
+            compare([moved[0].id, JSON.stringify(moved[0].change), moved[0].quantity].join("|"), "stamps|{}|50", "a new item, nothing known of it but its count")
             compare(card.asking, "", "done: the field goes")
             // Count again, refused: said, the field kept.
             mock.movedAnswer = "supplies-number-unreadable"
@@ -291,6 +345,118 @@ Item {
             compare(card.problem, "supplies-number-unreadable")
             compare(card.asking, "count")
             card.close()
+        }
+
+        // Its items, first expired first, the used up folded; an item's details and its count;
+        // Received… with an expiry and a batch.
+        function test_a_product_s_items() {
+            page.open("stamps")
+            const card = page.card.item
+            tryVerify(() => card.opened)
+            const items = find(card.contentItem, "supplyItems")
+            verify(items !== null && items.visible)
+            let shown = labels(items, [])
+            verify(shown.indexOf("2 · in on 2 September · use by 31 January 2027 · batch L0912") >= 0, shown.join(" | "))
+            verify(shown.indexOf("2 · in on 2 September · use by 31 January 2027 · batch L0912") < shown.indexOf("10 · in on 3 December · use by 30 June 2027"), "first expired first")
+            verify(shown.indexOf("0 · in on 1 June") < 0, "the used up folded")
+            card.usedUpShown = true
+            waitForRendering(card.contentItem)
+            verify(labels(items, []).indexOf("0 · in on 1 June") >= 0)
+            card.countItem("box-a", "9")
+            const counted = mock.calls.filter(c => c.what === "supplyItemCounted")
+            compare(counted.length, 1)
+            compare([counted[0].item, counted[0].quantity].join("|"), "box-a|9")
+            card.itemChange("box-b", "batch", "L0913")
+            const changed = mock.calls.filter(c => c.what === "supplyItemChanged")
+            compare(JSON.stringify(changed[0].change), JSON.stringify({ batch: "L0913" }))
+            // Received… with its expiry and batch.
+            card.ask("received")
+            find(card.contentItem, "supplyMovedField").text = "24"
+            find(card.contentItem, "supplyItemExpiry").date = "2027-03-31"
+            find(card.contentItem, "supplyItemBatch").text = "L1"
+            card.moved()
+            const added = mock.calls.filter(c => c.what === "supplyItemAdded")
+            compare([JSON.stringify(added[0].change), added[0].quantity].join("|"), JSON.stringify({ expiry: "2027-03-31", batch: "L1" }) + "|24")
+            card.close()
+        }
+
+        // "More" shows the rest of the fields, its own fields among them; they hide again.
+        function test_more_shows_the_rest() {
+            page.open("stamps")
+            const card = page.card.item
+            tryVerify(() => card.opened)
+            verify(find(card.contentItem, "supplyEan").visible, "the EAN first")
+            verify(find(card.contentItem, "supplyPackaging").visible, "the packaging first")
+            verify(!labels(card.contentItem, []).some(t => t === "supplies-field-buy-vat"), "prices behind More")
+            mouseClick(find(card.contentItem, "supplyMore"))
+            waitForRendering(card.contentItem)
+            const shown = labels(card.contentItem, [])
+            verify(shown.indexOf("supplies-field-buy-vat") >= 0 && shown.indexOf("supplies-field-sku") >= 0 && shown.indexOf("Colour") >= 0, shown.join(" | "))
+            compare(past(card.contentItem, []).join("; "), "", "nothing past a phone's edge")
+            card.fieldChanged("colour", "Kraft")
+            const saved = mock.calls.filter(c => c.what === "saveSupply")
+            compare(JSON.stringify(saved[0].change), JSON.stringify({ fields: { colour: "Kraft" } }))
+            card.close()
+        }
+
+        // A code read from the page: a known EAN opens its product, an item offered with what a
+        // GS1 code said; an unknown one starts a new product, its EAN filled, its first item's expiry kept.
+        function test_a_code_read_from_the_page() {
+            page.fromCode([{ text: "(01)04006381333931(17)270131(10)ABC1", format: "Data Matrix", gs1: true }])
+            const card = page.card.item
+            tryVerify(() => card.opened)
+            compare(card.supplyId, "envelopes")
+            const from = find(card.contentItem, "supplyFromCode")
+            verify(from !== null && from.visible)
+            find(card.contentItem, "supplyCodeItem").clicked()
+            compare(card.asking, "received")
+            compare(find(card.contentItem, "supplyMovedField").text, "12", "the code's count")
+            compare(find(card.contentItem, "supplyItemExpiry").date, "2027-01-31")
+            compare(find(card.contentItem, "supplyItemBatch").text, "ABC1")
+            card.close()
+            page.fromCode([{ text: "(01)09520123456788(17)270131(10)ABC1", format: "Data Matrix", gs1: true }])
+            tryVerify(() => card.opened)
+            verify(card.fresh)
+            compare(find(card.contentItem, "supplyEan").text, "9520123456788")
+            compare(find(card.contentItem, "supplyFirstCount").text, "12")
+            find(card.contentItem, "supplyName").text = "Hand cream"
+            card.make()
+            const saved = mock.calls.filter(c => c.what === "saveSupply")
+            compare(saved[0].change.ean, "9520123456788")
+            compare(JSON.stringify(saved[0].item), JSON.stringify({ expiry: "2027-01-31", batch: "ABC1" }), "its first item's expiry and batch")
+            card.close()
+        }
+
+        // "Look it up" only on a press, and what it found fills only what is empty.
+        function test_look_it_up_fills_what_is_empty() {
+            page.startNew()
+            const card = page.card.item
+            tryVerify(() => card.opened)
+            find(card.contentItem, "supplyEan").text = "4006381333931"
+            find(card.contentItem, "supplyName").text = "My envelopes"
+            compare(mock.calls.filter(c => c.what === "supplyLookUp").length, 0, "nothing asked by itself")
+            mouseClick(find(card.contentItem, "supplyLookUp"))
+            compare(mock.calls.filter(c => c.what === "supplyLookUp").length, 1)
+            mock.supplyFound("4006381333931", JSON.stringify({ name: "Kraft envelopes", packaging: "100 pieces", picture: "", source: "Open Products Facts" }))
+            compare(find(card.contentItem, "supplyName").text, "My envelopes", "what was typed stays")
+            compare(find(card.contentItem, "supplyPackaging").text, "100 pieces", "what was empty is filled")
+            compare(card.lookedUp, "supplies-look-up-found: Open Products Facts")
+            card.close()
+        }
+
+        // "Read a code" on a computer: an image with no code says so in one line, the card
+        // stays; a pasted image with a code gives it once and the card closes. No camera there.
+        function test_read_a_code_from_an_image() {
+            scan.got = null
+            scan.begin()
+            tryVerify(() => scan.opened)
+            verify(!find(scan.contentItem, "codeCamera").visible, "no camera on a computer")
+            scan.fromImage([])
+            compare(scan.problem, "supplies-code-none")
+            verify(scan.opened)
+            scan.found([{ text: "4006381333931", format: "EAN-13", gs1: false }])
+            compare(scan.got.length, 1)
+            tryVerify(() => !scan.opened)
         }
 
         // What a task done used: a line changed, one added, one taken off, then saved.
