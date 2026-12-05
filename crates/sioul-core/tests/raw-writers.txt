@@ -306,6 +306,7 @@ sioul-core/src/sealed/store.rs	sweep_old	1	std::fs::remove_file(entry.path())
 
 # sioul-core/src/supplies.rs: the supplies' list and this device's file of their movements (docs/supplies.md), beside the projects: no item.
 sioul-core/src/supplies.rs	change	1	write_whole(&file, &written)
+sioul-core/src/supplies.rs	edit_list	1	write_whole(file, &written)
 sioul-core/src/supplies.rs	write_whole	1	crate::files::write_whole(file, &temporary, text)
 sioul-core/src/supplies.rs	record	1	write_whole(&file, &doc.to_string())
 

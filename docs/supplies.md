@@ -99,7 +99,7 @@ A barcode or a QR code fills what it holds ([research.md](research.md), finding 
 
 ## Compare prices
 
-**Compare prices**, beside the EAN, only on the person's press (decided 4 December 2026): the browser opens a web search for the EAN. The address is a template with `{ean}`, **Settings ▸ Supplies** ▸ "Compare prices with" (`supplies.compare`); unsaid, Google Shopping, `https://www.google.com/search?tbm=shop&q={ean}` (checked 5 December 2026). No API, no connector: a link.
+**Compare prices**, beside the EAN, only on the person's press (decided 4 December 2026): the browser opens a web search for the EAN. The address is a template with `{ean}`, **Settings ▸ Supplies** ▸ "Compare prices with" (`supplies.compare`); unsaid, Google Shopping, `https://www.google.com/search?tbm=shop&q={ean}` (checked 5 December 2026: Google sends a browser on to its Shopping tab, `udm=28`). No API, no connector: a link.
 
 ## The movements
 

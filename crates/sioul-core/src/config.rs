@@ -1073,7 +1073,8 @@ pub struct SupplySettings {
 }
 
 impl SupplySettings {
-    /// "Compare prices" by default: Google Shopping's search (checked 5 December 2026).
+    /// "Compare prices" by default: Google Shopping's search (checked 5 December
+    /// 2026: Google sends a browser on to its Shopping tab, `udm=28`).
     pub const COMPARE: &'static str = "https://www.google.com/search?tbm=shop&q={ean}";
 
     /// The address that compares prices for `ean`: the setting's, else
