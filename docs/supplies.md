@@ -40,6 +40,9 @@ Since 5 December 2026 (format 2 of the list), a supply is a **product**, what is
 ```toml
 version = 2              # the list's format; none: 1
 
+[opening]                # when each supply kept before items moved to format 2 (below)
+envelopes = 1796457600
+
 [[supply]]
 id = "envelopes"
 name = "Envelopes C5"
@@ -62,13 +65,12 @@ expiry = "2027-06-30"    # use by, or best before
 batch = "L2412"
 order = "CMD-1234"       # a number, or a page
 order_mail = "mid:…"     # the order's or the invoice's mail
-opening = 1796457600     # only the item a supply kept before items became (below)
 ```
 
-- **How many each item holds is never stored**: the movements say it (`supplies::lots`). A movement line may name its item (`item = "<id>"`): what came in as it, a count that put it right. A line that names none (a task's use, an older Sioul's line) is shared out: something received is an item of its own, its id the line's; something used is taken from the item that expires first, then the oldest (first expired, first out); a count of the whole product takes what it lowers the same way and gives what it raises to the newest item. **Counting an item again** writes a count of the whole product, the others as they stand, about that item: an older Sioul reads the product's new total, this one the item's. So the product's total (`stock_of`) is the same on every Sioul, older ones included, and the items share it out.
+- **How many each item holds is never stored**: the movements say it (`supplies::lots`). A movement line may name its item (`item = "<id>"`): what came in as it, a count that put it right. A line that names none (a task's use, an older Sioul's line) is shared out: up to the supply's move to format 2, all of it is its **opening item**'s; after it, something received is an item of its own, its id the line's; something used is taken from the item that expires first, then the oldest (first expired, first out); a count of the whole product takes what it lowers the same way and gives what it raises to the newest item. **Counting an item again** writes a count of the whole product, the others as they stand, about that item: an older Sioul reads the product's new total, this one the item's. So the product's total (`stock_of`) is the same on every Sioul, older ones included, and the items share it out.
 - **The product** shows its total and its **nearest expiry** among the items that hold something ("9 left · use by 31 January"). Running low, the task to resupply and the tasks' uses stay the product's.
 - **Received…** asks how many came in, with the item's expiry and batch when known (a code fills them); each item's card row opens its details: its day in, its expiry, its batch, its order, its order's mail (chosen among your mail with "Link to…" in its choosing mode, nothing tied), and **Count** for that item alone. The used up are folded.
-- **The move to format 2** (`supplies::migrate`, at the window's first upkeep): each supply that has any movement and no item gets its **opening item**, which holds what came in, with no item named, up to that moment: its count and what was received, as one item. Its day in is the day of its latest count, else of its first line; its id is made from the supply's (`opening_id`), so that two devices moving the same list make the same item. Keys are added, none changed or removed; `version = 2` is written at the top.
+- **The move to format 2** (`supplies::migrate`, at the window's first upkeep): each supply that has any movement gets the moment of the move in the list's `[opening]` table, by its id. What came in before it, with no item named, is its **opening item**: its count and what was received, as one item, worked out, never written. Its day in is the day of its latest count then, else of its first line; its id is made from the supply's (`opening_id`), the same on every device; what you type on it (an expiry, a batch) is written as any item's. Nothing is written into a supply's own table: the sharing carries each `[[supply]]` whole, and a device that moves its list before it has read another's changes would replace them (the review of 5 December 2026 found it: `share_lists_tests::two_devices_moving_the_list_keep_what_the_first_changed`); each moment is an entry of its own, and two devices moving the same list end with the later moment on both. Keys are added at the top, none changed or removed; `version = 2` is written there too.
 - **An older Sioul** (0.1.0 to 0.1.x) reads the list as before: it passes over `version`, the new fields and `[[supply.item]]`, and writes its own changes key by key, so it keeps them, and the sharing carries each supply whole with them (`share_lists_tests::products_and_their_items_survive_an_older_sioul_s_change`). Until it is updated it shows each product with its total, which is right, and no item, expiry, EAN or new field; its "Received…" makes a line with no item, which a newer device shows as an item of its own; its tasks' uses are taken from the items that expire first.
 
 ## Fields

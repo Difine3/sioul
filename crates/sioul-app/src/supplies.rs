@@ -319,7 +319,6 @@ struct ItemRow {
     order_mail: String,
     /// The order's mail, by its subject, when this device has it.
     order_mail_title: String,
-    opening: bool,
     /// Its line: "12 · in on 5 December · use by 31 January 2027 · batch L1".
     line: String,
 }
@@ -358,7 +357,6 @@ fn item_row(lot: &supplies::Lot, unit: &str, world: Option<&sioul_core::links::W
         order: item.order.clone(),
         order_mail: item.order_mail.clone(),
         order_mail_title,
-        opening: item.opening.is_some(),
         line,
     }
 }

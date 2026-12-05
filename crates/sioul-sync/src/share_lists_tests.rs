@@ -272,7 +272,7 @@ fn products_and_their_items_survive_an_older_sioul_s_change() {
     let desk_list = sioul_core::supplies::List::load(&desk_notes).unwrap();
     let stamps = desk_list.get("stamps").unwrap();
     assert_eq!(stamps.name, "Timbres", "the older device's change came");
-    assert_eq!((stamps.ean.as_str(), stamps.packaging.as_str(), stamps.items.len()), ("4006381333931", "Book of 12", 2), "nothing of the new format lost: {stamps:?}");
+    assert_eq!((stamps.ean.as_str(), stamps.packaging.as_str(), stamps.items.len(), stamps.opening), ("4006381333931", "Book of 12", 1, Some(1000)), "nothing of the new format lost: {stamps:?}");
     assert!(std::fs::read_to_string(desk_notes.join(sioul_core::supplies::FILE)).unwrap().contains("version = 2"));
     // The same total on both, as 0.1.0 works it out; the items share it out, the opening one first used.
     for notes in [&desk_notes, &phone_notes] {
@@ -283,5 +283,54 @@ fn products_and_their_items_survive_an_older_sioul_s_change() {
     let lots = sioul_core::supplies::lots(stamps, &sioul_core::supplies::lines_of(&latest, "stamps"), false);
     let held: Vec<(String, String)> = lots.iter().map(|l| (l.item.id.clone(), l.quantity.text())).collect();
     assert_eq!(held, vec![(item.clone(), "48".to_string()), (sioul_core::supplies::opening_id("stamps"), "12".to_string())], "the item that expires first gives first");
+    let _ = std::fs::remove_dir_all(&base);
+}
+
+/// Two devices moving the same list to format 2, the second before it has
+/// read the first's changes (its first upkeep after an update, the sharing
+/// not yet through): the move writes nothing a supply's entry carries, so
+/// what the first device changed since, the product's fields and its items,
+/// stays on both, and both share the same opening item out.
+#[test]
+fn two_devices_moving_the_list_keep_what_the_first_changed() {
+    use sioul_core::supplies::{self as s, Qty};
+    let base = scratch("supply-items-two-moves");
+    let folder = base.join("Sync").join("Sioul");
+    let key = quick_key(&folder, "four words make a passphrase").unwrap();
+    let (desk, phone) = (Computer::new(base.as_path(), "desk"), Computer::new(base.as_path(), "phone"));
+    let (desk_notes, phone_notes) = (base.join("desk-notes"), base.join("phone-notes"));
+    std::fs::create_dir_all(&phone_notes).unwrap();
+    says_every_store(&desk, &folder, &key);
+    says_every_store(&phone, &folder, &key);
+    // Format 1 on both: stamps counted on the desk, then a use on the phone.
+    put(&desk_notes.join(s::FILE), "[[supply]]\nid = \"stamps\"\nname = \"Stamps\"\nlow_at = 10\n");
+    s::record(&desk_notes, "desk", &[s::Move { id: "c1".into(), at: 100, supply: "stamps".into(), quantity: Qty::whole(12), ..Default::default() }], &[]).unwrap();
+    for at in [0, 1, 2] {
+        exchange_in(&desk, &folder, &key, NOW + at * 2 * MINUTE, &desk_notes);
+        exchange_in(&phone, &folder, &key, NOW + (at * 2 + 1) * MINUTE, &phone_notes);
+    }
+    assert!(std::fs::read_to_string(phone_notes.join(s::FILE)).unwrap_or_default().contains("stamps"), "the list reached the phone");
+    // The desk is updated first: it moves its list, gives the stamps an EAN and an item with an expiry, and says so.
+    assert!(s::migrate(&desk_notes, "desk", 1000).unwrap());
+    s::change(&desk_notes, "stamps", &s::Change { ean: Some("4006381333931".into()), packaging: Some("Book of 12".into()), ..Default::default() }).unwrap();
+    let item = s::add_item(&desk_notes, "desk", "stamps", &s::ItemChange { expiry: Some("2027-06-30".into()), ..Default::default() }, Qty::whole(50), 2000).unwrap();
+    exchange_in(&desk, &folder, &key, NOW + 10 * MINUTE, &desk_notes);
+    // The phone is updated later and moves its own copy before its first exchange.
+    std::thread::sleep(std::time::Duration::from_millis(1100));
+    assert!(s::migrate(&phone_notes, "phone", 3000).unwrap());
+    for at in [6, 7, 8] {
+        exchange_in(&phone, &folder, &key, NOW + (at * 2 + 1) * MINUTE, &phone_notes);
+        exchange_in(&desk, &folder, &key, NOW + (at * 2 + 2) * MINUTE, &desk_notes);
+    }
+    for notes in [&desk_notes, &phone_notes] {
+        let list = s::List::load(notes).unwrap();
+        let stamps = list.get("stamps").unwrap();
+        assert_eq!((stamps.ean.as_str(), stamps.packaging.as_str()), ("4006381333931", "Book of 12"), "the desk's change stays on {}", notes.display());
+        assert!(stamps.items.iter().any(|i| i.id == item && i.expiry == "2027-06-30"), "the desk's item stays on {}: {stamps:?}", notes.display());
+        let latest = s::latest(&s::read_moves(notes, "desk").lines);
+        let lots = s::lots(stamps, &s::lines_of(&latest, "stamps"), false);
+        let held: Vec<(String, String)> = lots.iter().map(|l| (l.item.id.clone(), l.quantity.text())).collect();
+        assert_eq!(held, vec![(item.clone(), "50".to_string()), (s::opening_id("stamps"), "12".to_string())], "the same items on {}", notes.display());
+    }
     let _ = std::fs::remove_dir_all(&base);
 }

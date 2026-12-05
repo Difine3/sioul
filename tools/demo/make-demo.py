@@ -311,14 +311,6 @@ class Profile:
             os.utime(path, (unix(moment), unix(moment)))
 
 
-def opening_id_of(supply: str) -> str:
-    """The opening item's id of a supply (`supplies::opening_id`): a name-based
-    UUID of Sioul's namespace, as `holders::uuid_v5` makes it."""
-    import uuid
-    namespace = uuid.UUID(bytes=bytes([0x4e, 0x66, 0xfa, 0x6a, 0xc3, 0x06, 0x5f, 0xbd, 0x9d, 0xd4, 0x35, 0x14, 0xf3, 0x55, 0x30, 0xcf]))
-    return str(uuid.uuid5(namespace, f"opening\n{supply}"))
-
-
 def toml_string(text: str) -> str:
     return json.dumps(text, ensure_ascii=False)
 
@@ -2383,6 +2375,11 @@ Illustrateur, Atelier L'Encrier. Déjeuner presque tous les vendredis. Voir [[Sa
     p.write(n / "sioul-supplies.toml", f"""# Supplies (docs/supplies.md), invented.
 version = 2
 
+# When the list moved to items: what the stamps and envelopes held then is their opening item.
+[opening]
+stamps = {int(unix(stamp(-1, "08:00")))}
+envelopes = {int(unix(stamp(-1, "08:00")))}
+
 [[supply]]
 id = "cat-food"
 name = {toml_string(t("Cat food, chicken", "Pâtée pour chat, poulet"))}
@@ -2415,11 +2412,6 @@ area = "work"
 low_at = 10
 bought_by = 50
 buy = "1.39"
-
-[[supply.item]]
-id = "{opening_id_of("stamps")}"
-in = "{supply_day(-30)}"
-opening = {int(unix(stamp(-1, "08:00")))}
 
 [[supply]]
 id = "envelopes"

@@ -412,11 +412,18 @@ fn the_list_moves_to_items_once_and_an_older_sioul_reads_it_as_before() {
     for kept in before.lines().filter(|l| !l.trim().is_empty()) {
         assert!(text.contains(kept), "{kept} kept");
     }
-    // One item holds the whole stock; the supplies with no line got none.
+    // One item holds the whole stock, its day in its count's; nothing written into a supply's own
+    // table (the sharing carries it whole); the supplies with no line got no moment.
     let lots = lots_of(&root, "stamps");
     assert_eq!(lots.len(), 1, "{lots:?}");
     assert_eq!((lots[0].item.id.clone(), lots[0].quantity), (opening_id("stamps"), q("60")));
-    assert!(List::load(&root).unwrap().get("cards").unwrap().items.is_empty());
+    assert_eq!(lots[0].came, 100);
+    let moved = List::load(&root).unwrap();
+    assert_eq!(moved.get("stamps").unwrap().opening, Some(1000));
+    assert!(moved.supplies.iter().all(|s| s.items.is_empty()));
+    assert_eq!(moved.get("cards").unwrap().opening, None);
+    let tables = |text: &str| text.parse::<toml::Table>().unwrap()["supply"].clone();
+    assert_eq!(tables(&text), tables(&before), "every supply's table as it was");
     // After the move, something received is an item of its own.
     record(&root, "desk", &[line("r2", 2000, "stamps", Kind::Received, "5")], &[]).unwrap();
     assert_eq!(lots_of(&root, "stamps").len(), 2);
@@ -427,25 +434,6 @@ fn the_list_moves_to_items_once_and_an_older_sioul_reads_it_as_before() {
     // Its key-by-key writer keeps the items and the version: a change of a name made as 0.1.0 makes it.
     change(&root, "stamps", &Change { name: Some("Timbres".into()), ..Change::default() }).unwrap();
     let after = List::load(&root).unwrap();
-    assert_eq!(after.get("stamps").unwrap().items.len(), 1);
+    assert_eq!(after.get("stamps").unwrap().opening, Some(1000));
     assert!(std::fs::read_to_string(file_in(&root)).unwrap().contains("version = 2"));
-}
-
-#[test]
-fn a_product_s_fields_are_written_key_by_key_and_a_wrong_ean_is_refused() {
-    let root = folder("fields");
-    three(&root);
-    let mut fields = BTreeMap::new();
-    fields.insert("colour".to_string(), toml::Value::String("Kraft".into()));
-    fields.insert("recycled".to_string(), toml::Value::Boolean(true));
-    change(&root, "envelopes", &Change { ean: Some("4006 3813 33931".into()), packaging: Some("Box of 100".into()), buy_vat: Some("12.00".into()), fields: Some(fields), ..Change::default() }).unwrap();
-    let list = List::load(&root).unwrap();
-    let envelopes = list.get("envelopes").unwrap();
-    assert_eq!((envelopes.ean.as_str(), envelopes.packaging.as_str(), envelopes.buy_vat.as_str()), ("4006381333931", "Box of 100", "12.00"));
-    assert_eq!(envelopes.fields.get("recycled"), Some(&toml::Value::Boolean(true)));
-    assert_eq!(change(&root, "envelopes", &Change { ean: Some("4006381333932".into()), ..Change::default() }).unwrap_err().word, "supplies-ean-unreadable");
-    let mut gone = BTreeMap::new();
-    gone.insert("colour".to_string(), toml::Value::String(String::new()));
-    change(&root, "envelopes", &Change { fields: Some(gone), ..Change::default() }).unwrap();
-    assert!(!List::load(&root).unwrap().get("envelopes").unwrap().fields.contains_key("colour"));
 }

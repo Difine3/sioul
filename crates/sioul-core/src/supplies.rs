@@ -48,6 +48,12 @@ pub const FILE: &str = "sioul-supplies.toml";
 pub const MOVES: &str = "sioul-supplies-moves";
 /// The table each supply is written in.
 const TABLE: &str = "supply";
+/// The table of the moments each supply moved to format 2 at (`migrate`),
+/// by the supply's id: a table of its own at the top of the list, so that
+/// the sharing carries each moment as an entry apart from the supply's
+/// (`[[supply]]` travels whole: a move written into it would replace what
+/// another device changed in it meanwhile).
+const OPENING: &str = "opening";
 /// The tag of a task to resupply.
 pub const TAG: &str = "supplies";
 /// The line that marks a task to resupply, with the supply's id.
@@ -277,6 +283,11 @@ pub struct Supply {
     /// Its items: what is known of each lot or box that came in
     /// (`[[supply.item]]`); how many each holds is worked out (`lots`).
     pub items: Vec<Item>,
+    /// When the list moved to format 2 with this supply in it (`migrate`),
+    /// Unix seconds, from the list's `[opening]` table: what came in with no
+    /// item said up to then is its opening item's (`opening_id`). None for a
+    /// supply made since, or never moved.
+    pub opening: Option<i64>,
 }
 
 /// What is known of one item of a product: a lot or a box that came in.
@@ -296,9 +307,6 @@ pub struct Item {
     pub order: String,
     /// The order's or the invoice's mail, as a `mid:` address.
     pub order_mail: String,
-    /// The item every supply kept before items existed became (`migrate`):
-    /// it holds what came in, with no item said, up to this moment (Unix seconds).
-    pub opening: Option<i64>,
 }
 
 impl Supply {
@@ -339,9 +347,13 @@ impl List {
     pub fn of_text(text: &str) -> Result<List, String> {
         let table: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
         let mut list = List::default();
+        let opening = table.get(OPENING).and_then(toml::Value::as_table);
         for item in table.get(TABLE).and_then(toml::Value::as_array).map(Vec::as_slice).unwrap_or_default() {
             match item.as_table().and_then(supply_of) {
-                Some(supply) if !list.supplies.iter().any(|s| s.id == supply.id) => list.supplies.push(supply),
+                Some(mut supply) if !list.supplies.iter().any(|s| s.id == supply.id) => {
+                    supply.opening = opening.and_then(|t| t.get(&supply.id)).and_then(toml::Value::as_integer);
+                    list.supplies.push(supply);
+                }
                 _ => list.skipped += 1,
             }
         }
@@ -389,6 +401,7 @@ fn supply_of(table: &toml::Table) -> Option<Supply> {
         picture: text("picture"),
         fields: table.get("fields").and_then(toml::Value::as_table).map(|t| t.iter().filter(|(k, _)| is_id(k)).map(|(k, v)| (k.clone(), v.clone())).collect()).unwrap_or_default(),
         items: items_of(table),
+        opening: None,
     })
 }
 
@@ -404,7 +417,7 @@ fn items_of(table: &toml::Table) -> Vec<Item> {
         if id.is_empty() || out.iter().any(|i| i.id == id) {
             continue;
         }
-        out.push(Item { id, came_in: day("in"), expiry: day("expiry"), batch: text("batch"), order: text("order"), order_mail: text("order_mail"), opening: t.get("opening").and_then(toml::Value::as_integer) });
+        out.push(Item { id, came_in: day("in"), expiry: day("expiry"), batch: text("batch"), order: text("order"), order_mail: text("order_mail") });
     }
     out
 }
@@ -942,18 +955,19 @@ impl Lot {
 /// The items of `supply`, from its lines in the order they happened
 /// (`lines_of`): each holds what came in as it, less what was taken from it.
 /// A line about no item (an older Sioul's, a task's use) is shared out:
-/// something received is an item of its own (or the opening item, when it
-/// came before the item was made, `migrate`); something used is taken from
-/// the item that expires first, then the oldest (first expired, first out);
-/// a count puts the product's total right, what it takes off taken the same
-/// way, what it adds given to the opening item, else the newest. A count
-/// about an item gives that item the difference, so that the product's
-/// total stays what every Sioul, older ones included, works out
+/// up to the moment the list moved to format 2 (`Supply::opening`), all of
+/// it is the opening item's (`opening_id`), what the supply held before
+/// items; after it, something received is an item of its own, something
+/// used is taken from the item that expires first, then the oldest (first
+/// expired, first out), and a count puts the product's total right, what it
+/// takes off taken the same way, what it adds given to the newest item. A
+/// count about an item gives that item the difference, so that the
+/// product's total stays what every Sioul, older ones included, works out
 /// (`stock_of`). In the order they are taken, the empty ones left out
 /// unless `empty`.
 pub fn lots(supply: &Supply, lines: &[&Move], empty: bool) -> Vec<Lot> {
     let mut lots: Vec<Lot> = Vec::new();
-    let opening = supply.items.iter().find(|i| i.opening.is_some()).cloned();
+    let opening = opening_id(&supply.id);
     let known = |id: &str| supply.items.iter().find(|i| i.id == id).cloned();
     fn index(lots: &mut Vec<Lot>, id: &str, made: impl FnOnce() -> Lot) -> usize {
         match lots.iter().position(|l| l.item.id == id) {
@@ -986,15 +1000,20 @@ pub fn lots(supply: &Supply, lines: &[&Move], empty: bool) -> Vec<Lot> {
             newest.quantity = newest.quantity - wanted;
         }
     }
+    // The opening item's day in: its latest count's, else its first line's.
+    let mut opening_came: Option<i64> = None;
     for line in lines {
         let when = line.when();
-        let before_opening = opening.as_ref().and_then(|o| o.opening).is_some_and(|upto| when <= upto);
+        let before_opening = supply.opening.is_some_and(|upto| when <= upto);
+        if before_opening && line.item.is_empty() && (opening_came.is_none() || line.kind == Kind::Count) {
+            opening_came = Some(when);
+        }
         match line.kind {
             Kind::Received => {
                 let id = if !line.item.is_empty() {
                     line.item.clone()
                 } else if before_opening {
-                    opening.as_ref().map(|o| o.id.clone()).unwrap_or_default()
+                    opening.clone()
                 } else {
                     line.id.clone()
                 };
@@ -1004,7 +1023,8 @@ pub fn lots(supply: &Supply, lines: &[&Move], empty: bool) -> Vec<Lot> {
             Kind::Used => match lots.iter().position(|l| !line.item.is_empty() && l.item.id == line.item) {
                 Some(i) => lots[i].quantity = lots[i].quantity - line.quantity,
                 None if lots.is_empty() => {
-                    let i = index(&mut lots, &line.id, || lot_of(&line.id, when));
+                    let id = if before_opening { opening.clone() } else { line.id.clone() };
+                    let i = index(&mut lots, &id, || lot_of(&id, when));
                     lots[i].quantity = lots[i].quantity - line.quantity;
                 }
                 None => take(&mut lots, line.quantity),
@@ -1018,15 +1038,15 @@ pub fn lots(supply: &Supply, lines: &[&Move], empty: bool) -> Vec<Lot> {
                 } else if difference < Qty::ZERO {
                     take(&mut lots, Qty::ZERO - difference);
                 } else if difference > Qty::ZERO {
-                    let id = match (&opening, before_opening) {
-                        (Some(o), true) => o.id.clone(),
-                        _ => lots.iter().max_by_key(|l| (l.came, l.item.id.clone())).map(|l| l.item.id.clone()).unwrap_or_else(|| line.id.clone()),
-                    };
+                    let id = if before_opening { opening.clone() } else { lots.iter().max_by_key(|l| (l.came, l.item.id.clone())).map(|l| l.item.id.clone()).unwrap_or_else(|| line.id.clone()) };
                     let i = index(&mut lots, &id, || lot_of(&id, when));
                     lots[i].quantity = lots[i].quantity + difference;
                 }
             }
         }
+    }
+    if let (Some(came), Some(lot)) = (opening_came, lots.iter_mut().find(|l| l.item.id == opening)) {
+        lot.came = came;
     }
     // Items known with nothing said of them yet (made by hand, a code read before its line came).
     for item in &supply.items {
@@ -1140,12 +1160,15 @@ pub fn count_item(root: &Path, device: &str, supply: &Supply, item: &str, quanti
 pub const VERSION: i64 = 2;
 
 /// The list moved to format 2, once (`VERSION`): each supply that has any
-/// line and no item yet gets its opening item, which holds what came in
-/// before (its count and what was received, `lots`), its day in the day of
-/// its latest count, else of its first line. Its id is made from the
-/// supply's, so that two devices moving the same list make the same item.
-/// Keys are added, none changed or taken out: an older Sioul reads the
-/// list as before. Returns whether it wrote.
+/// line gets the moment of the move in the list's `[opening]` table, by its
+/// id; what came in before it with no item said is its opening item's
+/// (`lots`, `opening_id`), its day in the day of its latest count then, else
+/// of its first line. Nothing is written into a supply's own table: the
+/// sharing carries each `[[supply]]` whole, and a device moving its list
+/// before it has read another's changes would otherwise replace them; the
+/// moments are entries of their own, and two devices moving the same list
+/// end with the later's on both. Keys are added at the top, none changed or
+/// taken out: an older Sioul reads the list as before. Returns whether it wrote.
 pub fn migrate(root: &Path, device: &str, now: i64) -> Result<bool, Refused> {
     let file = file_in(root);
     let Ok(Some(text)) = crate::files::read_list(&file) else { return Ok(false) };
@@ -1155,23 +1178,19 @@ pub fn migrate(root: &Path, device: &str, now: i64) -> Result<bool, Refused> {
     }
     let moves = read_moves(root, device);
     let latest = latest(&moves.lines);
-    let zone = crate::zone::current();
-    let day = |at: i64| jiff::Timestamp::from_second(at).map(|t| t.to_zoned(zone.clone()).date().to_string()).unwrap_or_default();
     edit_list(&file, |doc| {
         let read = List::of_text(&doc.to_string()).map_err(|e| Refused::new("supplies-unreadable", e))?;
-        for supply in read.supplies.iter().filter(|s| s.items.is_empty()) {
-            let lines = lines_of(&latest, &supply.id);
-            let Some(first) = lines.iter().rfind(|m| m.kind == Kind::Count).or(lines.first()) else { continue };
-            let table = supply_table(doc, &supply.id)?;
-            let mut items = ArrayOfTables::new();
-            let mut t = toml_edit::Table::new();
-            t.insert("id", toml_edit::value(opening_id(&supply.id)));
-            t.insert("in", toml_edit::value(day(first.when())));
-            t.insert("opening", toml_edit::value(now));
-            items.push(t);
-            table.insert("item", Node::ArrayOfTables(items));
-        }
+        let moved: Vec<&str> = read.supplies.iter().filter(|s| s.opening.is_none() && !lines_of(&latest, &s.id).is_empty()).map(|s| s.id.as_str()).collect();
         doc.insert("version", toml_edit::value(VERSION));
+        if !moved.is_empty() {
+            if !doc.contains_key(OPENING) {
+                doc.insert(OPENING, Node::Table(toml_edit::Table::new()));
+            }
+            let table = doc.get_mut(OPENING).and_then(Node::as_table_mut).ok_or_else(|| Refused::new("supplies-unreadable", format!("{}: `{OPENING}`", file.display())))?;
+            for id in moved {
+                table.insert(id, toml_edit::value(now));
+            }
+        }
         Ok(())
     })?;
     Ok(true)
