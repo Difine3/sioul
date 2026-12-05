@@ -1230,13 +1230,17 @@ struct PresetStart {
     then: String,
     /// The whole sentence, for a screen reader.
     sentence: String,
-    /// One of your rules already does exactly what it says (the same "when" and "then").
+    /// It is done already: Sioul runs it now (its row is on), or one of your
+    /// rules has exactly its "when" and "then".
     star: bool,
 }
 
 /// The presets a rule can start from now (`Preset::offered`), each named,
-/// said by its parts, and ★ when one of your rules (`list`) already is it.
-fn preset_starts(presets: &[declare::Preset], list: &Rules, names: &words::Names) -> Vec<PresetStart> {
+/// said by its parts, and ★ when it is done already: the engine runs it now
+/// (`running`: its row in the table is on, marked ★ there too), or one of
+/// your rules (`list`) has exactly its "when" and "then". Picking a starred
+/// one makes a twin.
+fn preset_starts(presets: &[declare::Preset], list: &Rules, running: &dyn Fn(&str) -> bool, names: &words::Names) -> Vec<PresetStart> {
     presets
         .iter()
         .filter(|p| p.offered)
@@ -1250,7 +1254,7 @@ fn preset_starts(presets: &[declare::Preset], list: &Rules, names: &words::Names
                 when: if conditions.is_empty() { heading } else { say("rules-presets-when", &[("when", heading), ("conditions", conditions)]) },
                 then: words::then_part(rule, names, tr()),
                 sentence: tr().own(&format!("rule-preset-{}", p.id)).unwrap_or_default(),
-                star: list.rules.iter().any(|r| r.when == rule.when && r.then == rule.then),
+                star: (p.runs == "engine" && running(p.id)) || list.rules.iter().any(|r| r.when == rule.when && r.then == rule.then),
             }
         })
         .collect()
@@ -1271,7 +1275,8 @@ pub(crate) fn starts(qt: &QtThread, shared: &Arc<Shared>) {
         let messages = admitted(found, &seen_by_rules(&judged));
         let list = rules().unwrap_or_default();
         let projects = project_store(&config);
-        let presets = preset_starts(&declare::presets(), &list, &names(&config, projects.as_ref(), &list, Some(&*shared)));
+        let running = |id: &str| sioul_core::wiring::call::preset_on(&config, id);
+        let presets = preset_starts(&declare::presets(), &list, &running, &names(&config, projects.as_ref(), &list, Some(&*shared)));
         let json = json(&serde_json::json!({ "messages": messages, "presets": presets }));
         let _ = qt.queue(move |mut sioul| sioul.as_mut().rules_starts_found(QString::from(&json)));
     });
@@ -1341,14 +1346,23 @@ mod tests {
         let first = offered[0];
         let mut list = Rules::default();
         list.rules = vec![Rule { id: "mine".into(), ..first.rule.clone() }];
-        let lines = preset_starts(&presets, &list, &words::Names::default());
+        let off = |_: &str| false;
+        let lines = preset_starts(&presets, &list, &off, &words::Names::default());
         assert_eq!(lines.len(), offered.len());
         let line = lines.iter().find(|l| l.id == first.id).unwrap();
         assert!(line.star && !line.name.is_empty() && !line.when.is_empty() && !line.then.is_empty() && !line.sentence.is_empty(), "{line:?}");
         assert!(lines.iter().filter(|l| l.id != first.id).all(|l| !l.star));
         list.rules[0].then.action = "tell".into();
         list.rules[0].then.kind = "none".into();
-        assert!(!preset_starts(&presets, &list, &words::Names::default()).iter().any(|l| l.star), "another action: not that preset");
+        assert!(!preset_starts(&presets, &list, &off, &words::Names::default()).iter().any(|l| l.star), "another action: not that preset");
+        // One Sioul runs now is done already: its row in the table is on, ★ there; never one it does not run.
+        let engine = offered.iter().find(|p| p.runs == "engine").expect("a preset the engine runs is offered");
+        let on = |id: &str| id == engine.id;
+        let lines = preset_starts(&presets, &Rules::default(), &on, &words::Names::default());
+        assert!(lines.iter().all(|l| l.star == (l.id == engine.id)), "{lines:?}");
+        let every = |_: &str| true;
+        let lines = preset_starts(&presets, &Rules::default(), &every, &words::Names::default());
+        assert!(lines.iter().all(|l| l.star == (presets.iter().find(|p| p.id == l.id).unwrap().runs == "engine")), "{lines:?}");
     }
 
     /// A selection's acts: several rules taken out at once, as they were,
