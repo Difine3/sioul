@@ -6316,6 +6316,28 @@ SioulWindow {
                     if (window.phoneGrab)
                         window.height = 891
                 },
+                // What you keep (phase 3): a note's events, then what can follow under its four headings.
+                () => {
+                    const form = grabber.rulesEditor()
+                    form.draft = form.blank()
+                    form.changed()
+                    form.pickType("note")
+                },
+                () => {},
+                () => grabber.saveWindow("rules-editor-note-events"),
+                () => grabber.rulesEditor().chooseWhen("note", "box-ticked"),
+                () => {
+                    const action = grabber.named(grabber.rulesEditor().contentItem, "ruleAction")
+                    if (action)
+                        action.popup.open()
+                },
+                () => {},
+                () => grabber.saveWindow("rules-editor-then-groups"),
+                () => {
+                    const action = grabber.named(grabber.rulesEditor().contentItem, "ruleAction")
+                    if (action)
+                        action.popup.close()
+                },
                 () => grabber.rulesEditor().close(),
                 // "Add a rule…": the new rule's card, its starts found off the window's thread; a message
                 // chosen as what happens, so that its own start (a message of the last 30 days) shows.

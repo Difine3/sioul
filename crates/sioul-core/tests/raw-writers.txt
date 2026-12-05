@@ -847,7 +847,8 @@ sioul-core/src/wiring/engine.rs	papers	1	crate::filelock::remove_wiping(path)
 sioul-core/src/wiring/engine.rs	papers	2	crate::files::write(&file, bytes)
 sioul-core/src/wiring/engine.rs	papers	1	crate::files::remove_dir(&folder)
 sioul-core/src/wiring/engine.rs	remove_paper	1	crate::filelock::remove_wiping(&file)
-sioul-core/src/wiring/engine.rs	put_back	1	crate::files::remove_file(&file)
+# sioul-core/src/wiring/dispatch.rs: a paper a rule kept from a message, taken back by Undo (files of Papers): no item.
+sioul-core/src/wiring/dispatch.rs	back_paper	1	crate::files::remove_file(&file)
 # sioul-core/src/wiring/store.rs: the list of your rules, written whole and read again (settings of the rules): no item.
 sioul-core/src/wiring/store.rs	write	1	crate::files::write(&temporary, &text)
 # sioul-sync/src/antivirus.rs: the antivirus's signatures: no item.
@@ -1235,8 +1236,11 @@ sioul-sync/src/storekey.rs	set_aside_sealed	1	crate::files::rename(folders.store
 sioul-sync/src/storekey.rs	put_back_set_aside	1	crate::files::rename(&aside, folders.sealed(root))
 sioul-sync/src/storekey.rs	put_back_set_aside	1	crate::files::rename(&first, folders.store_file())
 
-# sioul-core/src/wiring/items.rs: the starts of events this device saw, for the rules about a move (state, its own): no item.
-sioul-core/src/wiring/items.rs	save	1	crate::files::write(&self.path, &text)
+# sioul-core/src/wiring/objects.rs: what this device saw of the things rules read, for the rules about a change (state, its own): no item.
+sioul-core/src/wiring/objects.rs	save	1	crate::files::write_whole(&self.path, &temporary, text)
+# sioul-core/src/wiring/items.rs: the next moment a pass must not miss, beside that memory (state, its own): no item.
+sioul-core/src/wiring/items.rs	on_items	1	crate::files::write(&memory.next_path(), next.to_string())
+sioul-core/src/wiring/items.rs	on_items	1	crate::files::remove_file(&memory.next_path())
 
 # sioul-core/src/wiring/engine.rs: the moment this device first ran the presets of phase 2 (state, its own), written whole: no item.
 sioul-core/src/wiring/engine.rs	presets_since	1	crate::files::write_whole(&path, &temporary, now.to_string())
