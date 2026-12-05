@@ -160,6 +160,8 @@ pub mod photo;
 pub mod plain;
 // What the computer says of itself (power, saving, idle, a metered connection): the spam filter's training by itself.
 pub mod power;
+// "Look it up": a product asked of Open Food Facts and its sisters, on the person's press (docs/supplies.md).
+pub mod products;
 // The sharing folder fetched from its server too, beside the sync app (docs/database.md).
 pub mod remote;
 pub mod renumbered;
