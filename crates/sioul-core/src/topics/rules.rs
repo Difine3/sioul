@@ -366,7 +366,7 @@ mod tests {
         use super::super::presets::{By, Matcher, TopicPresets};
         let presets: TopicPresets = serde_json::from_str(r#"{"checked": "2026-12-04", "topics": [
             {"id": "bank", "name": {"en": "Bank"}, "area": "admin", "rules": {"domains": [{"domain": "bank.example", "source": "https://bank.example/"}]}},
-            {"id": "sign-in", "name": {"en": "Sign-in and security"}, "area": "admin", "adopts": ["login", "mot de passe"], "rules": {"subjects": [{"words": "code de vérification", "language": "fr", "source": "s"}, {"words": "verification code", "language": "en", "source": "s"}]}},
+            {"id": "sign-in", "name": {"en": "Sign-in and security"}, "area": "admin", "adopts": ["login", "passwords", "mot de passe"], "rules": {"subjects": [{"words": "code de vérification", "language": "fr", "source": "s"}, {"words": "verification code", "language": "en", "source": "s"}]}},
             {"id": "orders", "name": {"en": "Orders"}, "area": "admin", "rules": {"subjects": [{"words": "order", "language": "en", "source": "s"}, {"words": "commande", "language": "fr", "source": "s"}]}}]}"#).unwrap();
         let matcher = Matcher::new(&presets, &crate::presets::Presets::default());
         let topics = vec![
