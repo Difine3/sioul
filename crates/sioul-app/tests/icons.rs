@@ -31,6 +31,10 @@ fn main() {
     // nothing of yours is read.
     let empty = std::env::temp_dir().join(format!("sioul-icons-test-{}", std::process::id()));
     std::fs::create_dir_all(&empty).expect("an empty folder for the XDG folders");
+    // Marked as made for tests: Sioul's folders are
+    // read from it, and the guard of the tests' folders stops a test without the
+    // mark (CI, 5 December 2026). The mark is no icon, and no theme reads it.
+    std::fs::write(empty.join(sioul_core::config::STAND_IN_MARK), "A folder made for Sioul's tests.\n").expect("the stand-in's mark");
     // SAFETY: nothing else runs yet: no thread of this program reads the environment.
     unsafe {
         std::env::set_var("QT_QPA_PLATFORM", "offscreen");
