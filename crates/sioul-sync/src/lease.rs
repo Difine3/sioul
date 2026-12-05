@@ -8,11 +8,17 @@
 //!
 //! Through the sharing folder: each computer writes its own claim on a part,
 //! sealed like the records (`leases/<part>/<computer>.lease`), one writer per
-//! file so the sync never makes conflicted copies; renewed each minute while
-//! Sioul runs, alive five minutes after its last renewal, taken out when Sioul
-//! quits, or is put away on a phone: then it says so (`close`) with how far
-//! it wrote its records, so the others know it marks nothing until it is
-//! back (docs/health.md, "Knowing"). Every computer reads the same claims the same way:
+//! file so the sync never makes conflicted copies; renewed every ten minutes
+//! while Sioul runs, alive half an hour after its last renewal, given back
+//! when Sioul quits, or is put away on a phone: then it says so (`close`)
+//! with how far it wrote its records, so the others know it marks nothing
+//! until it is back (docs/health.md, "Knowing"). A claim is written sooner
+//! only when it says something the others must hear (`renew_with`): taken
+//! on purpose, its keeper changed by your coming to this computer, a number
+//! of a series raised, records written since (once a minute at most). Until
+//! 5 December 2026 each computer wrote its claims each minute, and every
+//! other device listed the folder again each minute for them: the largest
+//! load Sioul put on a host (docs/servers.md). Every computer reads the same claims the same way:
 //! - a part that follows you (medicines) is kept by the live claim used most
 //!   recently: the computer you are at;
 //! - a part that stays put (invoices) is kept by the live claim taken last,
@@ -28,13 +34,22 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// How long a claim lives after its last renewal.
-pub const ALIVE: i64 = 5 * 60;
+/// How long a claim lives after its last renewal: three renewals.
+pub const ALIVE: i64 = 30 * 60;
 /// How long a computer keeps a part before acting on it.
 pub const SETTLING: i64 = 90;
-/// How often the window renews its claims (each minute): a claim not
-/// renewed for two of these is no running window's.
-pub const RENEWED_EVERY: i64 = 60;
+/// How often a running window renews its claims when they say nothing new
+/// (every ten minutes): a claim not renewed for two of these is no running
+/// window's.
+pub const RENEWED_EVERY: i64 = 10 * 60;
+/// A claim saying how far its computer wrote its records, renewed for that
+/// at most this often (seconds): the doses know a device's news up to its
+/// claim (docs/health.md, "Knowing"), as soon as before 5 December 2026
+/// while it writes, and nothing is written while it does not.
+pub const NEWS_RENEWED: i64 = 60;
+/// How lately every other computer holding the invoices must have been
+/// heard from for this one to number (`may_number`): two renewals.
+pub const HEARD_WITHIN: i64 = 2 * RENEWED_EVERY;
 /// How long a claim on a part that stays put (invoices) still holds it once
 /// lapsed, unless it says it closed: a computer whose sync stopped, or whose
 /// claims a phone's sync app brings half an hour late, may still be numbering
@@ -220,7 +235,9 @@ fn choose<'a>(claims: &'a [Claim], rule: Rule, now: i64) -> Option<&'a Claim> {
     }
 }
 
-/// Since when this computer keeps each part, as seen here: (part → (keeper, since)).
+/// Since when each part is kept by its keeper, as seen by this computer:
+/// (part and the computer asking → (keeper, since)). One computer per
+/// process but in tests, where two computers share a process.
 static KEPT: Mutex<BTreeMap<String, (String, i64)>> = Mutex::new(BTreeMap::new());
 
 /// This computer's claim on `part`, renewed (made the first time): `active`
@@ -245,6 +262,15 @@ pub struct Renewal {
 
 /// `renew`, with each series' last number for invoices: the claim carries
 /// the larger of what it said and what is known now, never less.
+///
+/// Written only when it says something the others must hear (`must_write`):
+/// none here yet, lapsed or closed; taken on purpose; `RENEWED_EVERY` since
+/// the last one (or a clock set back); a series' number raised; the keeper
+/// changed by it (you came to this computer: `active`); records written since
+/// it last said, `NEWS_RENEWED` after it. Else the claim stays as it is in
+/// the folder, and the keeper is read from the claims as the others read
+/// them: every write changes the folder, and every other device lists it
+/// again for it.
 pub fn renew_with(folder: &Path, key: &[u8; 32], part: &str, computer: &str, renewal: Renewal) -> Result<Keeper, String> {
     let Renewal { now, active, take, rule, wrote, series } = renewal;
     let mut claims = read(folder, key, part);
@@ -258,10 +284,30 @@ pub fn renew_with(folder: &Path, key: &[u8; 32], part: &str, computer: &str, ren
         *at = (*at).max(last);
     }
     let claim = Claim { computer: computer.to_string(), name: host_name(), since, renewed: now, until: now + ALIVE, active: active.max(old.as_ref().map_or(0, |c| c.active)), taken, wrote, series: kept, closed: false, pad: String::new() };
+    // Nothing the others must hear: the claim as they read it.
+    if old.as_ref().is_some_and(|old| !must_write(old, &claim, &claims, take, rule, now)) {
+        return Ok(keeper(&claims, part, computer, rule, now));
+    }
     write(folder, key, part, computer, &claim)?;
     claims.retain(|c| c.computer != computer);
     claims.push(claim);
     Ok(keeper(&claims, part, computer, rule, now))
+}
+
+/// Whether a renewal into `new` must be written over `old`, this computer's
+/// claim as the folder holds it, among `claims` (`renew_with`).
+fn must_write(old: &Claim, new: &Claim, claims: &[Claim], take: bool, rule: Rule, now: i64) -> bool {
+    let lapsed = old.closed || old.until <= now;
+    let due = now - old.renewed >= RENEWED_EVERY || now < old.renewed;
+    let raised = new.series.iter().any(|(sequence, last)| old.series.get(sequence).is_none_or(|was| last > was));
+    let news = new.wrote != old.wrote && now - old.renewed >= NEWS_RENEWED;
+    // Who keeps the part, with this claim as the folder holds it and as it would be.
+    let with = |claim: &Claim| {
+        let mut all: Vec<Claim> = claims.iter().filter(|c| c.computer != claim.computer).cloned().collect();
+        all.push(claim.clone());
+        choose(&all, rule, now).map(|c| c.computer.clone())
+    };
+    lapsed || take || due || raised || news || old.name != new.name || with(old) != with(new)
 }
 
 /// A claim sealed into its file, its size changed from the one there (`share::pad_for`).
@@ -289,6 +335,10 @@ pub fn look(folder: &Path, key: &[u8; 32], part: &str, computer: &str, now: i64,
     keeper(&read(folder, key, part), part, computer, rule, now)
 }
 
+fn kept_key(part: &str, computer: &str) -> String {
+    format!("{part}{}{computer}", '\u{1f}')
+}
+
 fn keeper(claims: &[Claim], part: &str, computer: &str, rule: Rule, now: i64) -> Keeper {
     let others: Vec<&Claim> = claims.iter().filter(|c| c.computer != computer && holds(c, rule, now)).collect();
     let heard = others.iter().map(|c| c.renewed);
@@ -303,7 +353,7 @@ let Some(chosen) = choose(claims, rule, now) else { return Keeper::alone(compute
     // Settled: this computer has kept it, as seen here, for the settling time.
     let (settled, since) = match KEPT.lock() {
         Ok(mut kept) => {
-            let entry = kept.entry(part.to_string()).or_insert_with(|| (chosen.computer.clone(), now));
+            let entry = kept.entry(kept_key(part, computer)).or_insert_with(|| (chosen.computer.clone(), now));
             if entry.0 != chosen.computer {
                 *entry = (chosen.computer.clone(), now);
             }
@@ -339,8 +389,8 @@ pub enum Numbering {
 /// keeper; kept long enough for the others to know it, counted from when
 /// it claimed without a break or took the invoices on purpose, whichever is
 /// later (`SETTLING`); no other computer closed with records not read here
-/// (`closed_unread`); every other computer holding them heard from in the
-/// last three minutes. The window and the command line ask the same.
+/// (`closed_unread`); every other computer holding them heard from within
+/// two renewals (`HEARD_WITHIN`). The window and the command line ask the same.
 pub fn may_number(claims: &[Claim], computer: &str, now: i64, read: impl Fn(&str, (u32, u64)) -> bool) -> Numbering {
     let Some(own) = claims.iter().find(|c| c.computer == computer && !c.closed && c.until > now && now - c.renewed <= 2 * RENEWED_EVERY) else { return Numbering::NotRunning };
     let Some(chosen) = choose(claims, Rule::StaysPut, now) else { return Numbering::NotRunning };
@@ -354,7 +404,7 @@ pub fn may_number(claims: &[Claim], computer: &str, now: i64, read: impl Fn(&str
     if closed_unread(claims, computer, now, read).is_some() {
         return Numbering::Settling;
     }
-    if others.iter().map(|c| c.renewed).min().is_some_and(|heard| now - heard > 3 * 60) {
+    if others.iter().map(|c| c.renewed).min().is_some_and(|heard| now - heard > HEARD_WITHIN) {
         return Numbering::OthersSilent;
     }
     Numbering::Yes
@@ -380,7 +430,7 @@ pub fn close_with(folder: &Path, key: &[u8; 32], part: &str, computer: &str, now
     let claim = Claim { computer: computer.to_string(), name: host_name(), since: now, renewed: now, until: now, active: old.as_ref().map_or(0, |c| c.active), taken: old.as_ref().map_or(0, |c| c.taken), wrote, series, closed: true, pad: String::new() };
     write(folder, key, part, computer, &claim)?;
     if let Ok(mut kept) = KEPT.lock() {
-        kept.remove(part);
+        kept.remove(&kept_key(part, computer));
     }
     Ok(())
 }
@@ -512,7 +562,7 @@ mod tests {
         assert!(look(&dir, &key, "invoices", "phone", 2001 + UNCLOSED, Rule::StaysPut).mine);
         // A part that follows you (medicines; its own name here, as `KEPT` is the process's): a lapsed claim keeps nothing, as before.
         renew(&dir, &key, "follows", "desktop", 1000, 1000, false, Rule::FollowsYou, None).unwrap();
-        assert!(renew(&dir, &key, "follows", "phone", 1600, 1600, false, Rule::FollowsYou, None).unwrap().mine);
+        assert!(renew(&dir, &key, "follows", "phone", 1000 + ALIVE + 1, 900, false, Rule::FollowsYou, None).unwrap().mine);
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -531,8 +581,137 @@ mod tests {
         // Taken on purpose ten seconds ago, the laptop still holding them: settling, whatever the claim's age.
         let both = [claim("desk", 1000, now - 5, now - 10), claim("laptop", 2000, now - 20, 0)];
         assert_eq!(may_number(&both, "desk", now, read_all), Numbering::Settling);
-        let silent = [claim("desk", 1000, now - 5, now - 200), claim("laptop", 2000, now - 250, 0)];
+        let silent = [claim("desk", 1000, now - 5, now - 200), claim("laptop", 2000, now - HEARD_WITHIN - 1, 0)];
         assert_eq!(may_number(&silent, "desk", now, read_all), Numbering::OthersSilent, "the laptop not heard from lately");
         assert_eq!(may_number(&both, "laptop", now, read_all), Numbering::Elsewhere("desk".into()));
+    }
+
+    /// 5 December 2026: a claim is written only when it says something the
+    /// others must hear; every write changes the folder, and every other
+    /// device lists it again for it.
+    #[test]
+    fn a_claim_is_written_only_when_it_says_something_new() {
+        let dir = folder("rarely");
+        let key = [6u8; 32];
+        let file = folder_of(&dir, "rarely").join("desk.lease");
+        let bytes = || std::fs::read(&file).unwrap();
+        let renewal = |now: i64, active: i64, take: bool, wrote: Option<(u32, u64)>, series: Option<BTreeMap<String, u64>>| Renewal { now, active, take, rule: Rule::StaysPut, wrote, series };
+        let t = 10_000;
+        renew_with(&dir, &key, "rarely", "desk", renewal(t, t, false, Some((1, 1)), None)).unwrap();
+        let first = bytes();
+        // Each minute for nine minutes, you at it, nothing new: nothing written.
+        for m in 1..10 {
+            renew_with(&dir, &key, "rarely", "desk", renewal(t + m * 60, t + m * 60, false, Some((1, 1)), None)).unwrap();
+            assert_eq!(bytes(), first, "minute {m}");
+        }
+        // Ten minutes on: renewed.
+        renew_with(&dir, &key, "rarely", "desk", renewal(t + RENEWED_EVERY, t + RENEWED_EVERY, false, Some((1, 1)), None)).unwrap();
+        let renewed = bytes();
+        assert_ne!(renewed, first);
+        assert_eq!(claims(&dir, &key, "rarely")[0].until, t + RENEWED_EVERY + ALIVE);
+        // Records written: within a minute of the last renewal, not yet; a minute on, said.
+        let t = t + RENEWED_EVERY;
+        renew_with(&dir, &key, "rarely", "desk", renewal(t + 30, t, false, Some((1, 2)), None)).unwrap();
+        assert_eq!(bytes(), renewed, "records said once a minute at most");
+        renew_with(&dir, &key, "rarely", "desk", renewal(t + NEWS_RENEWED, t, false, Some((1, 2)), None)).unwrap();
+        assert_eq!(claims(&dir, &key, "rarely")[0].wrote, Some((1, 2)));
+        // A number raised: at once; the same number: nothing.
+        let t = t + NEWS_RENEWED;
+        let said = |n: u64| Some(BTreeMap::from([("A".to_string(), n)]));
+        renew_with(&dir, &key, "rarely", "desk", renewal(t + 1, t, false, Some((1, 2)), said(4))).unwrap();
+        assert_eq!(claims(&dir, &key, "rarely")[0].series, said(4).unwrap());
+        let raised = bytes();
+        renew_with(&dir, &key, "rarely", "desk", renewal(t + 2, t, false, Some((1, 2)), said(4))).unwrap();
+        assert_eq!(bytes(), raised);
+        // Taken on purpose: at once.
+        renew_with(&dir, &key, "rarely", "desk", renewal(t + 3, t, true, Some((1, 2)), None)).unwrap();
+        assert_eq!(claims(&dir, &key, "rarely")[0].taken, t + 3);
+        // Closed, then renewed a moment later: open again at once.
+        close(&dir, &key, "rarely", "desk", t + 4, Some((1, 2))).unwrap();
+        renew_with(&dir, &key, "rarely", "desk", renewal(t + 5, t + 5, false, Some((1, 2)), None)).unwrap();
+        assert!(!claims(&dir, &key, "rarely")[0].closed);
+        // A clock set back: written at once, never "renewed" ahead of now.
+        renew_with(&dir, &key, "rarely", "desk", renewal(t - 3_600, t, false, Some((1, 2)), None)).unwrap();
+        assert_eq!(claims(&dir, &key, "rarely")[0].renewed, t - 3_600);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Two computers, each with its own copy of the folder, a sync app
+    /// bringing the other's files a minute later; you go from one to the
+    /// other at odd times for six hours; each renews its claim on the
+    /// medicines at each minute's tick, as the window does. Never do both
+    /// keep them, settled, at once; one keeps them again within two minutes
+    /// of your moving; and at rest each writes its claim every ten minutes.
+    #[test]
+    fn two_computers_never_both_keep_the_medicines() {
+        let base = folder("two");
+        let (desk, laptop) = (base.join("desk"), base.join("laptop"));
+        let key = [8u8; 32];
+        let part = "two-computers";
+        // What the other's sync app brings: the other's own claim, as written a minute ago.
+        let bring = |from: &Path, to: &Path, id: &str| {
+            let (src, dst) = (folder_of(from, part).join(format!("{id}.lease")), folder_of(to, part).join(format!("{id}.lease")));
+            if let Ok(bytes) = std::fs::read(&src) {
+                std::fs::create_dir_all(dst.parent().unwrap()).unwrap();
+                std::fs::write(&dst, bytes).unwrap();
+            }
+        };
+        let written = |dir: &Path, id: &str| std::fs::read(folder_of(dir, part).join(format!("{id}.lease"))).ok();
+        let start = 1_000_000;
+        // Where you are each minute: a walk of odd lengths, 3 to 40 minutes.
+        let mut seed: u64 = 7;
+        let mut at_desk = true;
+        let mut next_move = 0;
+        let (mut desk_active, mut laptop_active) = (start, 0);
+        let (mut writes, mut neither_run, mut longest_neither, mut moves) = (0, 0, 0, 0);
+        let mut last = (None, None);
+        for m in 0..360_i64 {
+            let now = start + m * 60;
+            if m == next_move {
+                if m > 0 {
+                    at_desk = !at_desk;
+                    moves += 1;
+                }
+                seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                next_move = m + 3 + (seed >> 33) as i64 % 38;
+            }
+            if at_desk { desk_active = now } else { laptop_active = now }
+            bring(&desk, &laptop, "desk");
+            bring(&laptop, &desk, "laptop");
+            let d = renew(&desk, &key, part, "desk", now, desk_active, false, Rule::FollowsYou, None).unwrap();
+            // The laptop opened two minutes after the desk (two opened in the same minute, neither seeing the other yet, both keep them a minute, as before).
+            let l = if m >= 2 { renew(&laptop, &key, part, "laptop", now, laptop_active, false, Rule::FollowsYou, None).unwrap() } else { Keeper::default() };
+            assert!(!(d.mine && d.settled && l.mine && l.settled), "minute {m}: both keep the medicines: {d:?} {l:?}");
+            if (d.mine && d.settled) || (l.mine && l.settled) {
+                neither_run = 0;
+            } else {
+                neither_run += 1;
+                longest_neither = longest_neither.max(neither_run);
+            }
+            let now_written = (written(&desk, "desk"), written(&laptop, "laptop"));
+            writes += usize::from(now_written.0 != last.0) + usize::from(now_written.1 != last.1);
+            last = now_written;
+        }
+        assert!(moves >= 10, "{moves} moves");
+        assert!(longest_neither <= 2, "nobody kept them for {longest_neither} minutes in a row");
+        // Six hours: two computers at rest would write 2 × 36; each move writes one more.
+        assert!(writes <= 2 * 37 + moves, "{writes} writes for {moves} moves in six hours (each minute before: 720)");
+        eprintln!("two computers, six hours, {moves} moves: {writes} claims written (720 before), nobody keeping for {longest_neither} minute(s) at most");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A computer gone without a word (a crash, its sync stopped): its claim
+    /// lapses after its half hour, and the other takes the medicines over,
+    /// as before.
+    #[test]
+    fn a_claim_not_renewed_is_taken_over_once_it_lapsed() {
+        let dir = folder("lapse");
+        let key = [2u8; 32];
+        renew(&dir, &key, "lapse", "desk", 1000, 1000, false, Rule::FollowsYou, None).unwrap();
+        let laptop = renew(&dir, &key, "lapse", "laptop", 1000 + ALIVE - 1, 900, false, Rule::FollowsYou, None).unwrap();
+        assert!(!laptop.mine, "the desk's claim still alive");
+        let laptop = renew(&dir, &key, "lapse", "laptop", 1000 + ALIVE, 900, false, Rule::FollowsYou, None).unwrap();
+        assert!(laptop.mine && laptop.settled, "lapsed: the laptop alone keeps them, at once: {laptop:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

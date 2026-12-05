@@ -3617,11 +3617,11 @@ fn send_lane(lane: Lane, memory: &Path, folder: &Path, own: &str, login: &Login,
             pulled.problem = Some(format!("waiting:{host}"));
             return pulled;
         }
-        // A start or a wake (no send tried for two renewals): the times files
-        // were left to a desktop sync app are stale and would read as an app
-        // not carrying them; forgotten, each is waited for afresh (the second
-        // review of 24 November 2026, S2).
-        if sending.tried > 0 && now - sending.tried > 2 * crate::lease::RENEWED_EVERY {
+        // A start or a wake (no send tried for two of the exchange's minutes):
+        // the times files were left to a desktop sync app are stale and would
+        // read as an app not carrying them; forgotten, each is waited for
+        // afresh (the second review of 24 November 2026, S2).
+        if sending.tried > 0 && now - sending.tried > 2 * 60 {
             sending.beside.clear();
         }
         sending.tried = now;
@@ -3849,16 +3849,17 @@ pub(crate) const BESIDE_WAIT: std::time::Duration = std::time::Duration::from_se
 const BESIDE_LONGEST: i64 = 15 * 60;
 
 /// The same for this device's claims, which live `lease::ALIVE` once renewed
-/// and are renewed each minute: asked of the server at each send (a claim is
-/// one small file), and sent by Sioul itself once the copy there is three
-/// renewals behind the claim here, by that copy's own time
-/// (`BESIDE_CLAIMS_STALE`, `Item::modified`). What the others hold of it is
-/// then never older than three renewals and a send, within its life, so that
-/// a claim never lapses on them for want of the app (the review of 24
+/// and are renewed every `lease::RENEWED_EVERY`: asked of the server at each
+/// send (a claim is one small file), and sent by Sioul itself once the copy
+/// there is more than a renewal behind the claim here, by that copy's own
+/// time (`BESIDE_CLAIMS_STALE`, `Item::modified`). What the others hold of
+/// it is then never older than two renewals and a send, within its life, so
+/// that a claim never lapses on them for want of the app (the review of 24
 /// November 2026, must-fix 1: fifteen minutes against a claim's five; the
 /// second review, S1: counted from when Sioul noticed a copy, a claim could
-/// still be six minutes old there before Sioul sent it).
-const BESIDE_CLAIMS_STALE: i64 = 3 * crate::lease::RENEWED_EVERY;
+/// still be six minutes old there before Sioul sent it). Until 5 December
+/// 2026 claims were renewed each minute, and this was three renewals.
+const BESIDE_CLAIMS_STALE: i64 = crate::lease::RENEWED_EVERY + 2 * 60;
 const _: () = assert!(BESIDE_WAIT.as_secs() as i64 <= BESIDE_CLAIMS_STALE && BESIDE_CLAIMS_STALE + crate::lease::RENEWED_EVERY < crate::lease::ALIVE);
 
 /// How long whether a desktop sync app carries a folder is taken as last
@@ -7233,8 +7234,8 @@ mod tests {
     /// (stopped, signed out, its host full): Sioul leaves this device's files
     /// to it for the wait, then asks the server, finds its copies never
     /// carried, and sends them itself from then on (`Sending::unaided`): the
-    /// doses' claim never lapses on the others, sent within three renewals
-    /// once the app carried none (`BESIDE_CLAIMS_STALE`), within its life
+    /// doses' claim never lapses on the others, sent once more than a
+    /// renewal behind after the app carried none (`BESIDE_CLAIMS_STALE`), within its life
     /// (`lease::ALIVE`); a
     /// run that left everything and reached nobody leaves the panel's "last
     /// at" as it was (the review of 24 November 2026, must-fix 1).
@@ -7248,7 +7249,7 @@ mod tests {
         State::choose(&w.desk.memory, |s| s.given = "Documents/Sioul".into()).unwrap();
         assert!(find_with(&w.desk.memory, &desk_folder, &[w.fake.login()], &[], DUE, TEST).confirmed_for(&desk_folder));
         let mut left = 0;
-        for minute in 0..12 {
+        for minute in 0..crate::lease::ALIVE / 60 + 12 {
             let now = DUE + minute * 60;
             w.desk.exchange(&desk_folder, now);
             crate::lease::renew(&desk_folder, &KEY, "health", &w.desk.id, now, now, false, crate::lease::Rule::FollowsYou, crate::share::written(&w.desk.memory, &w.desk.id)).unwrap();
@@ -7272,8 +7273,8 @@ mod tests {
     /// A client that carries this device's files, then stops, then comes
     /// back (the second review of 24 November 2026, S1 and S2). While it
     /// carries, Sioul sends none of them and no copy is kept aside. Once it
-    /// stops, Sioul sends the doses' claim before the copy there is three
-    /// renewals behind, by that copy's own time there, so that two devices
+    /// stops, Sioul sends the doses' claim once the copy there is more than a
+    /// renewal behind, by that copy's own time there, so that two devices
     /// never remind the same dose. Once it is back, Sioul finds it within a
     /// quarter of an hour (its entry left to it two minutes) and stands back.
     /// Each file of this device's is dated the minute it is written in, as a
@@ -7314,7 +7315,8 @@ mod tests {
         for m in 12..32 {
             let age = minute(&mut client, m, false).expect("the claim there");
             oldest = oldest.max(age);
-            assert!(age <= BESIDE_CLAIMS_STALE, "minute {m}: the claim there renewed {age} s ago");
+            // Renewed every ten minutes, the copy there is more than the wait behind only at a renewal: a renewal later at most.
+            assert!(age < BESIDE_CLAIMS_STALE + crate::lease::RENEWED_EVERY && age < crate::lease::ALIVE, "minute {m}: the claim there renewed {age} s ago");
         }
         assert!(Sending::load(&w.desk.memory).unaided, "Sioul carries this device's files itself");
         // The client back (at a minute its entry is not left to it): Sioul stands back again within a quarter of an hour.
