@@ -3990,8 +3990,9 @@ fn expand_home_on(path: &str, home: Option<PathBuf>, windows: bool) -> PathBuf {
 /// crates built on this one (sioul-sync, sioul-app, sioul-cli turn the
 /// feature `stand-in-guard` on for their tests; review of rules-crud, A: the
 /// guard covered sioul-core's own tests alone): there it holds in a program
-/// cargo built to run tests (in its `deps` folder), never in a program built
-/// beside them, which a test starts with folders of its own.
+/// cargo built to run tests (in its build folder: `deps`, or a unit's `out`
+/// since Rust 1.100), never in a program built beside them, which a test
+/// starts with folders of its own.
 #[cfg(any(test, feature = "stand-in-guard"))]
 pub(crate) mod stand_in_guard {
     use std::ffi::OsString;
@@ -4006,16 +4007,23 @@ pub(crate) mod stand_in_guard {
     }
 
     /// Whether this program runs tests: this crate's own, or one cargo built
-    /// to run a crate's tests (`target/<profile>/deps/<name>-<hash>`); a
-    /// program built beside them (`target/<profile>/sioul`) is not one.
+    /// to run a crate's tests (`in_build_folder`); a program built beside
+    /// them (`target/<profile>/sioul`) is not one.
     fn armed() -> bool {
         static ARMED: OnceLock<bool> = OnceLock::new();
-        cfg!(test) || *ARMED.get_or_init(|| std::env::current_exe().ok().is_some_and(|exe| in_deps(&exe)))
+        cfg!(test) || *ARMED.get_or_init(|| std::env::current_exe().ok().is_some_and(|exe| in_build_folder(&exe)))
     }
 
-    /// Whether `program` lies in a folder named `deps`, where cargo builds the tests' programs.
-    pub(crate) fn in_deps(program: &std::path::Path) -> bool {
-        program.parent().and_then(std::path::Path::file_name).is_some_and(|folder| folder == "deps")
+    /// Whether `program` lies where cargo builds the tests' programs: a
+    /// folder named `deps` (`target/<profile>/deps/<name>-<hash>`), or, in
+    /// the build folder's layout of Rust 1.100 (CI on 5 December 2026: the
+    /// guard was off there, a test without stand-ins ran on), the `out`
+    /// folder of one unit (`target/<profile>/build/<package>/<hash>/out/<name>-<hash>`).
+    pub(crate) fn in_build_folder(program: &std::path::Path) -> bool {
+        let named = |folder: Option<&std::path::Path>, name: &str| folder.and_then(std::path::Path::file_name).is_some_and(|f| f == name);
+        let parent = program.parent();
+        let unit = parent.and_then(std::path::Path::parent).and_then(std::path::Path::parent);
+        named(parent, "deps") || (named(parent, "out") && named(unit.and_then(std::path::Path::parent), "build"))
     }
 
     /// Stops the test unless the four variables `var` reads name stand-in folders.
@@ -4250,9 +4258,11 @@ mod tests {
         assert_eq!(xdg_with("XDG_DATA_HOME", "~/.local/share", all), root.join("XDG_DATA_HOME"), "stand-ins: given");
         let _ = std::fs::remove_dir_all(&root);
         // In the crates built on this one, the test programs cargo builds are guarded, not the programs beside them.
-        assert!(stand_in_guard::in_deps(Path::new("/work/target/debug/deps/sioul_sync-4080d82e9535666c")));
-        assert!(!stand_in_guard::in_deps(Path::new("/work/target/debug/sioul")));
-        assert!(stand_in_guard::in_deps(&std::env::current_exe().unwrap()), "this very test program");
+        assert!(stand_in_guard::in_build_folder(Path::new("/work/target/debug/deps/sioul_sync-4080d82e9535666c")));
+        assert!(stand_in_guard::in_build_folder(Path::new("/work/target/debug/build/sioul-cli/0ce7e086fc289b69/out/sioul-0ce7e086fc289b69")), "Rust 1.100's layout");
+        assert!(!stand_in_guard::in_build_folder(Path::new("/work/target/debug/sioul")));
+        assert!(!stand_in_guard::in_build_folder(Path::new("/work/target/debug/out/sioul")));
+        assert!(stand_in_guard::in_build_folder(&std::env::current_exe().unwrap()), "this very test program");
     }
 
     /// A message found by the path the system resolves (macOS's /var is
