@@ -206,7 +206,7 @@ impl<'de> Deserialize<'de> for FieldType {
 
 /// A table of tables keyed by id, each element that reads kept, the others
 /// (and any key that is no id) passed over.
-fn lenient_map<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<BTreeMap<String, T>, D::Error> {
+pub(crate) fn lenient_map<'de, D: serde::Deserializer<'de>, T: serde::de::DeserializeOwned>(d: D) -> Result<BTreeMap<String, T>, D::Error> {
     let found: toml::Value = Deserialize::deserialize(d)?;
     let Some(table) = found.as_table() else { return Ok(BTreeMap::new()) };
     Ok(table.iter().filter(|(k, _)| super::address::valid_id(k)).filter_map(|(k, v)| Some((k.clone(), v.clone().try_into::<T>().ok()?))).collect())
@@ -593,6 +593,78 @@ pub fn bring_back_choice(path: &Path, kind: &str, field: &str, choice: &str) -> 
     change_field(path, kind, field, |t, _| {
         table_mut(sub(t, "choice"), choice, "choice")?.remove("archived");
         Ok(())
+    })
+}
+
+// ---------------------------------------------------------------- the supplies' fields
+
+/// The supplies' fields (`[supplies.field.<id>]`), the clients' records'
+/// field types reused (docs/supplies.md, "Fields"), under the configuration's
+/// lock, `fields_version` raised at each change; a removal is a version.
+fn change_supplies_fields(path: &Path, change: impl FnOnce(&mut Table, u32) -> Result<String, String>) -> Result<String, String> {
+    crate::filelock::with_lock(path, || {
+        let mut doc = crate::config::read_document(path)?;
+        let supplies = sub(doc.as_table_mut(), "supplies");
+        let version = bump(supplies, "fields_version");
+        let fields = sub(supplies, "field");
+        let id = change(fields, version)?;
+        crate::config::write_document(path, &doc)?;
+        Ok(id)
+    })
+}
+
+/// A field added to every supply: none holds a value for it until one is typed.
+pub fn add_supply_field(path: &Path, name: &str, field_type: &str) -> Result<String, String> {
+    let name = clean(name)?;
+    let field_type = kind_of_known(field_type)?;
+    if matches!(field_type, FieldType::Supply | FieldType::Attachment) {
+        return Err(format!("not a supply's field type: {}", field_type.id()));
+    }
+    change_supplies_fields(path, |fields, version| {
+        let id = id_from(&name, "field", &|id| fields.contains_key(id));
+        let mut f = Table::new();
+        f.insert("name", toml_edit::value(name.as_str()));
+        f.insert("type", toml_edit::value(field_type.id()));
+        f.insert("place", toml_edit::value(largest_place(fields) + 1));
+        f.insert("since", toml_edit::value(i64::from(version)));
+        fields.insert(&id, Item::Table(f));
+        Ok(id)
+    })
+}
+
+/// A supplies' field renamed: its id, and so every value, stays.
+pub fn rename_supply_field(path: &Path, field: &str, name: &str) -> Result<String, String> {
+    let name = clean(name)?;
+    change_supplies_fields(path, |fields, _| {
+        table_mut(fields, field, "field")?.insert("name", toml_edit::value(name.as_str()));
+        Ok(field.to_string())
+    })
+}
+
+/// A supplies' field removed (`true`: hidden, its values kept) or brought back.
+pub fn remove_supply_field(path: &Path, field: &str, removed: bool) -> Result<String, String> {
+    change_supplies_fields(path, |fields, version| {
+        let t = table_mut(fields, field, "field")?;
+        if removed {
+            t.insert("removed", toml_edit::value(i64::from(version)));
+        } else {
+            t.remove("removed");
+        }
+        Ok(field.to_string())
+    })
+}
+
+/// A choice added to a supplies' field of type choice.
+pub fn add_supply_choice(path: &Path, field: &str, name: &str) -> Result<String, String> {
+    let name = clean(name)?;
+    change_supplies_fields(path, |fields, _| {
+        let choices = sub(table_mut(fields, field, "field")?, "choice");
+        let id = id_from(&name, "choice", &|id| choices.contains_key(id));
+        let mut c = Table::new();
+        c.insert("name", toml_edit::value(name.as_str()));
+        c.insert("place", toml_edit::value(largest_place(choices) + 1));
+        choices.insert(&id, Item::Table(c));
+        Ok(id)
     })
 }
 

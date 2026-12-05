@@ -1052,12 +1052,44 @@ impl PlainSettings {
 }
 
 /// Supplies (docs/supplies.md): the Supplies page's own setting, behind its ⚙.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct SupplySettings {
     /// The task list the tasks to resupply go to ("account/id", `supplies.list`);
     /// unset: as Health's errands choose theirs (`supplies::resupply_list`).
     #[serde(default)]
     pub list: Option<String>,
+    /// "Compare prices": the address opened in the browser for a product's
+    /// EAN, `{ean}` standing for it (`supplies.compare`); unset: `COMPARE`.
+    #[serde(default)]
+    pub compare: Option<String>,
+    /// The supplies' own fields (`[supplies.field.<id>]`), as the clients'
+    /// records define theirs (`clients::template::FieldDef`, docs/clients.md):
+    /// a name, a type, a place, and the version it was added or removed at.
+    #[serde(default, deserialize_with = "crate::clients::template::lenient_map")]
+    pub field: std::collections::BTreeMap<String, crate::clients::template::FieldDef>,
+    /// The fields' version, raised at each of their changes.
+    #[serde(default)]
+    pub fields_version: u32,
+}
+
+impl SupplySettings {
+    /// "Compare prices" by default: Google Shopping's search (checked 5 December 2026).
+    pub const COMPARE: &'static str = "https://www.google.com/search?tbm=shop&q={ean}";
+
+    /// The address that compares prices for `ean`: the setting's, else
+    /// `COMPARE`, `{ean}` replaced (put at the end when it lacks one).
+    pub fn compare_address(&self, ean: &str) -> String {
+        let template = self.compare.as_deref().map(str::trim).filter(|t| !t.is_empty()).unwrap_or(SupplySettings::COMPARE);
+        let ean: String = ean.chars().filter(char::is_ascii_digit).collect();
+        if template.contains("{ean}") { template.replace("{ean}", &ean) } else { format!("{template}{ean}") }
+    }
+
+    /// The fields shown, in their order: not removed.
+    pub fn fields(&self) -> Vec<(&String, &crate::clients::template::FieldDef)> {
+        let mut out: Vec<_> = self.field.iter().filter(|(_, f)| f.removed == 0).collect();
+        out.sort_by_key(|(id, f)| (f.place, (*id).clone()));
+        out
+    }
 }
 
 /// Reminders before dates (docs/reminders.md): one quiet notification each, never again.
