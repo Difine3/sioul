@@ -27,6 +27,16 @@ Une règle dit ce que fait Sioul quand quelque chose arrive, en une phrase : �
 
 Une règle agit sur ce qui vient après son enregistrement, jamais sur ce qui était là avant. Chaque chose qu’elle fait est dite une fois dans la ligne d’état, avec **Annuler**.
 
+<figure markdown="span">
+  [![La page Règles sur un ordinateur : les places à gauche, Règles la dernière et choisie ; le nom de la page, une phrase qui dit ce que font les règles, la ligne « neuf anciens réglages peuvent devenir des règles. » avec Voir ce qui change et Convertir, Ajouter une règle…, la recherche et les deux listes, puis le tableau : Active, Quand, Si, Alors et Marque, une ligne par règle, celles gardées à leur propre place marquées ↗ et les préréglages que Sioul fait tourner marqués ★.](../assets/screens/fr/rules-page.png){ loading=lazy }](../assets/screens/fr/rules-page.png "Ouvrir l’image en grand")
+  <figcaption>La page Règles, la dernière place du menu.</figcaption>
+</figure>
+
+<figure markdown="span">
+  [![La page Règles à la largeur d’un téléphone : son nom et sa phrase, Ajouter une règle…, la recherche, les deux listes et le tri, puis chaque règle sur deux lignes, son interrupteur, ce qui arrive, ses conditions et ce qu’elle fait.](../assets/screens/fr/rules-page-phone.png){ width="320" loading=lazy }](../assets/screens/fr/rules-page-phone.png "Ouvrir l’image en grand")
+  <figcaption>La même page sur un téléphone.</figcaption>
+</figure>
+
 ## Protégé par défaut {#what-is-protected}
 
 - **Une règle n’envoie jamais** de courriel, de SMS ni de réponse, **ne déplace jamais d’argent** (un paiement qu’elle compte est une trace à vous, pas un paiement), **ne supprime jamais** rien, ne change jamais une réunion qui a d’autres invités, ni une liste ou un agenda que vous pouvez seulement lire, n’agit jamais sur la santé, et ne change jamais un réglage ni une autre règle. L’éditeur ne le propose pas ; une règle écrite à la main qui le demande est refusée, et le dit.

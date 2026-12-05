@@ -27,6 +27,16 @@ A rule says what Sioul does when something happens, in one sentence: "When a mes
 
 A rule acts on what comes after it is saved, never on what was there before. Each thing it does is said once in the status line, with **Undo**.
 
+<figure markdown="span">
+  [![The Rules page on a computer: the places on the left, Rules last and chosen; the page's name, one sentence saying what rules do, the line "nine older settings can become rules." with See what changes and Convert, Add a rule…, the search and the two lists, then the table: On, When, If, Then and Mark, a row per rule, those kept in their own place marked ↗ and the presets Sioul runs marked ★.](../assets/screens/rules-page.png){ loading=lazy }](../assets/screens/rules-page.png "Open the picture at full size")
+  <figcaption>The Rules page, the last place of the menu.</figcaption>
+</figure>
+
+<figure markdown="span">
+  [![The Rules page at a phone's width: its name and its sentence, Add a rule…, the search, the two lists and the sort, then each rule on two lines, its switch, what happens, its conditions and what it does.](../assets/screens/rules-page-phone.png){ width="320" loading=lazy }](../assets/screens/rules-page-phone.png "Open the picture at full size")
+  <figcaption>The same page on a phone.</figcaption>
+</figure>
+
 ## Protected by default {#what-is-protected}
 
 - **A rule never sends** a message, a text or a reply, **never moves money** (a payment it counts is a record of yours, not a payment), **never deletes** anything, never changes a meeting that has other guests, nor a list or a calendar you may only read, never acts on health, and never changes a setting or another rule. The editor does not offer these; a rule written by hand that asks for one is refused, and says so.
