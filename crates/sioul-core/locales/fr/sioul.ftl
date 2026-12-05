@@ -11391,7 +11391,6 @@ rules-action-task-call-back = créer une tâche pour la rappeler
 rules-action-event-make = créer un rendez-vous
 rules-action-event-move = le déplacer
 rules-action-event-pause = suspendre sa série
-rules-action-event-answer = y inscrire la réponse
 rules-action-movement-join = le joindre au mouvement dont il parle
 rules-action-movement-plan = prévoir un mouvement d’argent
 rules-action-supply-take-out = sortir les fournitures du stock
@@ -11409,7 +11408,7 @@ rules-param-title = Son nom
 rules-param-for = Pour qui
 rules-param-folder = Le dossier
 rules-param-model = Le modèle
-rules-param-days = Jours travaillés après son arrivée
+rules-param-days = Jours travaillés plus tard
 rules-param-date = La date
 rules-param-tag = L’étiquette
 rules-param-list = La liste
@@ -12193,8 +12192,25 @@ rules-tell-body-item = { $event ->
         [task-is-made] Une tâche a été créée : { $title }
         [task-is-done] Une tâche est faite : { $title }
         [task-comes-due] Une tâche arrive à sa date : { $title }
+        [task-is-put-off] Une tâche a été remise à plus tard : { $title }
+        [task-changes] Une tâche a changé : { $title }
+        [task-is-set-aside] Une tâche a été mise de côté : { $title }
+        [task-last-step-done] Une tâche a sa dernière étape faite : { $title }
+        [task-is-deleted] Une tâche a été supprimée : { $title }
         [event-is-made] Un événement a été créé : { $title }
         [event-moves] Un événement a changé d’heure : { $title }
+        [event-starts-soon] Un événement commence bientôt : { $title }
+        [event-is-cancelled] Un événement a été annulé : { $title }
+        [event-changes] Un événement a changé : { $title }
+        [event-is-deleted] Un événement a été supprimé : { $title }
+        [note-is-made] Une note a été créée : { $title }
+        [note-changes] Une note a changé : { $title }
+        [note-box-ticked] Une case a été cochée dans une note : { $title }
+        [note-is-deleted] Une note a été supprimée : { $title }
+        [contact-is-made] Un contact a été ajouté : { $title }
+        [contact-changes] Un contact a changé : { $title }
+        [contact-birthday-nears] Un anniversaire dans la semaine : { $title }
+        [contact-is-deleted] Un contact a été supprimé : { $title }
        *[event-is-over] Un événement est passé : { $title }
     }
 rules-call-said-comes-in = Appel de { $who }
@@ -12784,3 +12800,132 @@ bookmarks-ended-error = Elle s’est arrêtée parce qu’une page ne s’est pa
 bookmarks-ended-closed = Elle s’est arrêtée quand sa vue s’est fermée.
 bookmarks-ended-running = Elle est encore en cours.
 bookmarks-capture-site = Capturer cette page…
+
+## Les règles sur ce que vous gardez (phase 3) : notes, contacts, et davantage de tâches et de rendez-vous.
+rules-type-note = Une note
+rules-type-contact = Un contact
+rules-event-task-changes = change
+rules-event-task-is-set-aside = est mise de côté
+rules-event-task-last-step-done = a sa dernière étape faite
+rules-event-task-is-deleted = est supprimée
+rules-event-event-is-cancelled = est annulé
+rules-event-event-changes = change
+rules-event-event-is-deleted = est supprimé
+rules-event-note-is-made = est créée
+rules-event-note-changes = change
+rules-event-note-box-ticked = a une case cochée
+rules-event-note-is-deleted = est supprimée
+rules-event-contact-is-made = est ajouté
+rules-event-contact-changes = change
+rules-event-contact-birthday-nears = a son anniversaire dans la semaine
+rules-event-contact-is-deleted = est supprimé
+rules-field-task-area = ce pour quoi elle est
+rules-field-task-type = son type
+rules-field-task-priority = sa priorité
+rules-field-task-estimate = son estimation en minutes
+rules-field-task-energy = ce qu’elle demande
+rules-field-task-date = une date demandée
+rules-field-task-repeats = qu’elle revient
+rules-field-task-place = son lieu
+rules-field-task-billable = son temps facturé
+rules-field-task-notes = ses notes
+rules-field-task-supplies = des fournitures prévues
+rules-field-event-place = son lieu
+rules-field-event-category = sa catégorie
+rules-field-event-all-day = qu’il dure toute la journée
+rules-field-event-tentative = à confirmer
+rules-field-event-contact = son contact
+rules-field-note-title = son titre
+rules-field-note-folder = son dossier
+rules-field-note-tag = son étiquette
+rules-field-note-tied = un lien dans son en-tête
+rules-field-contact-name = son nom
+rules-field-contact-organisation = son organisation
+rules-field-contact-group = son groupe
+rules-field-contact-book = son carnet d’adresses
+rules-field-contact-email = une adresse électronique
+rules-field-contact-phone = un numéro de téléphone
+rules-field-contact-place = son adresse
+rules-choice-area-work = le travail
+rules-choice-area-admin = les démarches
+rules-choice-area-leisure = les loisirs
+rules-choice-area-personal = le personnel
+rules-choice-type-call = un appel
+rules-choice-type-write = écrire
+rules-choice-type-online = en ligne, un formulaire
+rules-choice-type-out = sortir
+rules-choice-type-read = lire
+rules-choice-type-think = y réfléchir
+rules-choice-type-make = faire, fabriquer
+rules-choice-priority-high = haute
+rules-choice-priority-medium = moyenne
+rules-choice-priority-low = basse
+rules-choice-energy-light = légère
+rules-choice-energy-heavy = lourde
+rules-choice-energy-rest = reposante
+rules-action-event-give-category = lui donner une catégorie
+rules-action-event-apply-reply = y reporter la réponse arrivée d’un invité
+rules-action-note-tag = lui donner une étiquette
+rules-action-contact-add-to-group = l’ajouter à un groupe
+rules-action-none-tie = le relier à…
+rules-param-category = La catégorie
+rules-param-group = Le groupe
+rules-param-contact = Le contact
+rules-param-time = À quelle heure
+rules-refused-no-target = Le relier à quoi ? Choisissez un projet ou un contact.
+rules-refused-no-note = Cette note n’a pas pu être lue ou écrite.
+rules-refused-no-event = Aucun rendez-vous n’y est relié.
+rules-refused-all-day = Un rendez-vous qui dure toute la journée ne se déplace pas de quelques minutes.
+rules-refused-card-gone = Ce contact n’est plus dans vos carnets d’adresses.
+rules-do-group-self = À cette chose même
+rules-do-group-make = En faire
+rules-do-group-tie = La relier
+rules-do-group-tell = Me prévenir
+rule-act-dated = { $wrote ->
+        [no] { $Subject } : sa date demandée était déjà mise.
+       *[yes] { $Subject } : sa date demandée est mise.
+    }
+rule-act-tagged = { $wrote ->
+        [no] { $Subject } avait déjà cette étiquette.
+       *[yes] { $Subject } : une étiquette donnée.
+    }
+rule-act-listed = { $wrote ->
+        [no] { $Subject } était déjà dans cette liste.
+       *[yes] { $Subject } : déplacée dans une autre liste.
+    }
+rule-act-step = { $wrote ->
+        [no] { $Subject } : son étape était déjà là.
+       *[yes] { $Subject } : une étape ajoutée.
+    }
+rule-act-aside = { $wrote ->
+        [no] { $Subject } était déjà mise de côté.
+       *[yes] { $Subject } : mise de côté.
+    }
+rule-act-event = { $wrote ->
+        [no] { $Subject } : son rendez-vous était déjà là.
+       *[yes] { $Subject } : un rendez-vous en est fait.
+    }
+rule-act-shifted = { $wrote ->
+        [no] { $Subject } : rien à déplacer.
+       *[yes] { $Subject } : déplacé.
+    }
+rule-act-categorised = { $wrote ->
+        [no] { $Subject } avait déjà cette catégorie.
+       *[yes] { $Subject } : une catégorie donnée.
+    }
+rule-act-note-tag = { $wrote ->
+        [no] { $Subject } avait déjà cette étiquette.
+       *[yes] { $Subject } : une étiquette donnée.
+    }
+rule-act-note-tie = { $wrote ->
+        [no] { $Subject } était déjà reliée.
+       *[yes] { $Subject } : reliée, dans son en-tête.
+    }
+rule-act-grouped = { $wrote ->
+        [no] { $Subject } était déjà dans ce groupe.
+       *[yes] { $Subject } : ajouté à un groupe.
+    }
+rule-act-tied = { $wrote ->
+        [no] { $Subject } était déjà relié.
+       *[yes] { $Subject } : relié.
+    }

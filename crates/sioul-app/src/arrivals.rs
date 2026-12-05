@@ -135,8 +135,8 @@ pub(crate) fn settle_in_background() {
     let Some(engine) = engine_here(&config) else { return };
     let mut out = engine.settle(tr());
     // Your rules about tasks and events, as the phone has them now.
-    if items_rules(&engine) && sioul_core::wiring::items::worth_a_pass(&sioul_core::wiring::items::Starts::path(), sioul_core::zone::now().timestamp().as_second()) {
-        let more = engine.on_items_here(sioul_core::wiring::items::here, tr());
+    if items_rules(&engine) && sioul_core::wiring::items::worth_a_pass(&sioul_core::wiring::items::Memory::path(), sioul_core::zone::now().timestamp().as_second()) {
+        let more = engine.on_items_here(tr());
         out.notices.extend(more.notices);
         out.problems.extend(more.problems);
     }
@@ -146,10 +146,10 @@ pub(crate) fn settle_in_background() {
     post_on_phone(&config, &out);
 }
 
-/// Whether a rule about tasks or events runs here (yours, or a preset the engine runs).
+/// Whether a rule about what you keep runs here (tasks, appointments, notes, contacts: yours, or a preset the engine runs).
 fn items_rules(engine: &Engine) -> bool {
     let presets = engine::presets_on(&engine.config);
-    engine.rules.running().chain(&presets).any(|r| matches!(r.when.kind.as_str(), "task" | "event"))
+    !sioul_core::wiring::items::watched(engine.rules.running().chain(&presets)).is_empty()
 }
 
 /// One items pass at a time in the window.
@@ -164,11 +164,11 @@ pub(crate) fn items_tick(qt: &QtThread, shared: &Arc<Shared>) {
     let device = device();
     let rules = sioul_core::wiring::store::Rules::load(&sioul_core::wiring::store::path()).unwrap_or_default();
     let presets = engine::presets_on(&config);
-    if !rules.running().chain(&presets).any(|r| matches!(r.when.kind.as_str(), "task" | "event")) {
+    if sioul_core::wiring::items::watched(rules.running().chain(&presets)).is_empty() {
         return;
     }
     // Only after a task or an event changed, or a quarter of an hour on (what comes due, what is over).
-    if !sioul_core::wiring::items::worth_a_pass(&sioul_core::wiring::items::Starts::path(), sioul_core::zone::now().timestamp().as_second()) {
+    if !sioul_core::wiring::items::worth_a_pass(&sioul_core::wiring::items::Memory::path(), sioul_core::zone::now().timestamp().as_second()) {
         return;
     }
     {
@@ -184,7 +184,7 @@ pub(crate) fn items_tick(qt: &QtThread, shared: &Arc<Shared>) {
         engine.tells_here = keeps_notices();
         let uids: BTreeSet<String> = crate::work::loaded_known(&shared).map(|l| l.tasks.iter().map(|t| t.uid.clone()).collect()).unwrap_or_default();
         engine.known = Box::new(move |uid: &str| uids.contains(uid));
-        let out = engine.on_items_here(sioul_core::wiring::items::here, tr());
+        let out = engine.on_items_here(tr());
         if !out.is_empty() {
             said(&qt, &shared, &out, &device);
         }
@@ -217,7 +217,7 @@ fn engine_here(config: &sioul_core::config::Config) -> Option<Engine<'static>> {
     let unchecked = || can_scan && config.places().and_then(|p| sioul_core::papers::Wallet::load_at(&p).ok()).is_some_and(|w| w.papers.iter().any(|p| p.unchecked));
     // The presets need no settling but what waits of theirs (a pending line), and a pass over tasks and events.
     let now_ms = sioul_core::zone::now().timestamp().as_millisecond();
-    let items = || engine::presets_on(config).iter().any(|r| matches!(r.when.kind.as_str(), "task" | "event"));
+    let items = || !sioul_core::wiring::items::watched(&engine::presets_on(config)).is_empty();
     if !engine::has_work(&rules, &record, &device, || unchecked() || !record.pending(now_ms).is_empty() || items()) {
         return None;
     }

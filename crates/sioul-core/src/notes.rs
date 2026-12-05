@@ -165,6 +165,7 @@ pub fn trash(root: &Path, path: &str) -> Result<String, String> {
     crate::files::rename(root.join(&path), &to).map_err(|e| format!("{path}: {e}"))?;
     Births::moved(&root.join(&path), &to);
     crate::changes::said(crate::changes::Kind::Notes);
+    crate::wiring::signals::raise("note");
     Ok(target)
 }
 
@@ -484,7 +485,7 @@ fn unquote(value: &str) -> String {
 /// Front matter keys whose values are links. `case: housing`, a project by
 /// its id alone, is how notes written before the name changed say it; a
 /// `project:` key is left alone, as many vaults use it for their own ends.
-const FRONT_LINKS: &[&str] = &["task", "tasks", "event", "events", "mail", "mails", "contact", "contacts", "draft", "drafts", "links", "related", "case"];
+pub const FRONT_LINKS: &[&str] = &["task", "tasks", "event", "events", "mail", "mails", "contact", "contacts", "draft", "drafts", "links", "related", "case"];
 
 /// Reads one note's text: its title, tags, links and checkboxes. Links are
 /// kept as written; `Vault` resolves those that point at notes.
@@ -1335,6 +1336,8 @@ pub fn write(root: &Path, path: &str, text: &str) -> Result<PathBuf, String> {
     crate::files::rename(&temporary, &target).map_err(|e| format!("{}: {e}", target.display()))?;
     // A note's writes, its links among them: every view of notes and ties reads them again.
     crate::changes::said(crate::changes::Kind::Notes);
+    // The notes' signal for the rules (`wiring::signals`).
+    crate::wiring::signals::raise("note");
     Ok(target)
 }
 
@@ -1357,6 +1360,7 @@ pub fn write_whole(root: &Path, path: &str, text: &str) -> Result<PathBuf, Strin
     // `write_whole` makes the file the person's alone: a note keeps what it had.
     let _ = crate::files::set_permissions(&target, permissions);
     crate::changes::said(crate::changes::Kind::Notes);
+    crate::wiring::signals::raise("note");
     Ok(target)
 }
 
@@ -1489,18 +1493,30 @@ pub fn new_text(title: &str, front: &[(&str, Vec<String>)], body: &str) -> Strin
 /// The text with `uri` among its front matter's `links`; the front matter is
 /// made when there is none. Everything else stays as written.
 pub fn add_front_link(text: &str, uri: &str) -> String {
+    add_front_in(text, FRONT_LINKS, "links", uri)
+}
+
+/// The text with `value` added to its front matter's list `key` (a tag
+/// under `tags`), as `add_front_link` adds a link; the text as it was when
+/// the list holds it already. A rule's tag on a note (`wiring::kept`).
+pub fn add_front_item(text: &str, key: &str, value: &str) -> String {
+    add_front_in(text, &[key], key, value)
+}
+
+/// The text with `uri` added to its front matter's list `key` unless one of `keys` holds it already.
+fn add_front_in(text: &str, keys: &[&str], key: &str, uri: &str) -> String {
     let (front, start) = front_matter(text);
-    if FRONT_LINKS.iter().any(|k| front.get(*k).is_some_and(|values| values.iter().any(|v| v == uri))) {
+    if keys.iter().any(|k| front.get(*k).is_some_and(|values| values.iter().any(|v| v == uri))) {
         return text.to_string();
     }
     let item = format!("  - {}", yaml_value(uri));
     if start == 0 {
-        return format!("---\nlinks:\n{item}\n---\n\n{text}");
+        return format!("---\n{key}:\n{item}\n---\n\n{text}");
     }
     let lines: Vec<&str> = text.lines().collect();
     let close = start - 1;
     let mut out: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-    let at = (1..close).find(|&i| !lines[i].starts_with([' ', '\t']) && lines[i].split_once(':').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case("links")));
+    let at = (1..close).find(|&i| !lines[i].starts_with([' ', '\t']) && lines[i].split_once(':').is_some_and(|(k, _)| k.trim().eq_ignore_ascii_case(key)));
     match at {
         // `links:` then its items: one more after the last.
         Some(i) if lines[i].split_once(':').is_some_and(|(_, v)| v.trim().is_empty()) => {
@@ -1512,12 +1528,12 @@ pub fn add_front_link(text: &str, uri: &str) -> String {
         }
         // `links: a` or `links: [a, b]`: written again as a list.
         Some(i) => {
-            let mut block = vec!["links:".to_string()];
-            block.extend(front.get("links").into_iter().flatten().map(|v| format!("  - {}", yaml_value(v))));
+            let mut block = vec![format!("{key}:")];
+            block.extend(front.get(key).into_iter().flatten().map(|v| format!("  - {}", yaml_value(v))));
             block.push(item);
             out.splice(i..=i, block);
         }
-        None => out.splice(close..close, ["links:".to_string(), item]).for_each(drop),
+        None => out.splice(close..close, [format!("{key}:"), item]).for_each(drop),
     }
     let mut joined = out.join("\n");
     if text.ends_with('\n') {
@@ -1529,6 +1545,17 @@ pub fn add_front_link(text: &str, uri: &str) -> String {
 /// The text without the front matter links `same` picks, and whether there
 /// were any. A link written in the text itself is left: it is the note's words.
 pub fn remove_front_link(text: &str, same: impl Fn(&str) -> bool) -> (String, bool) {
+    remove_front_in(text, FRONT_LINKS, same)
+}
+
+/// The text without `value` in its front matter's list `key`, and whether
+/// it was there: `add_front_item`'s way back.
+pub fn remove_front_item(text: &str, key: &str, value: &str) -> (String, bool) {
+    remove_front_in(text, &[key], |v| v == value)
+}
+
+/// The text without the values `same` picks in the front matter lists `keys`.
+fn remove_front_in(text: &str, keys: &[&str], same: impl Fn(&str) -> bool) -> (String, bool) {
     let (_, start) = front_matter(text);
     if start == 0 {
         return (text.to_string(), false);
@@ -1541,14 +1568,14 @@ pub fn remove_front_link(text: &str, same: impl Fn(&str) -> bool) -> (String, bo
     for line in &lines[1..close] {
         let trimmed = line.trim();
         if let Some(item) = trimmed.strip_prefix("- ") {
-            if FRONT_LINKS.contains(&key.as_str()) && same(&unquote(item)) {
+            if keys.contains(&key.as_str()) && same(&unquote(item)) {
                 removed = true;
                 continue;
             }
         } else if let Some((k, value)) = trimmed.split_once(':') {
             key = k.trim().to_lowercase();
             let value = value.trim();
-            if FRONT_LINKS.contains(&key.as_str()) && !value.is_empty() {
+            if keys.contains(&key.as_str()) && !value.is_empty() {
                 if let Some(list) = value.strip_prefix('[').and_then(|v| v.strip_suffix(']')) {
                     let all: Vec<String> = list.split(',').map(unquote).filter(|v| !v.is_empty()).collect();
                     let left: Vec<String> = all.iter().filter(|v| !same(v)).cloned().collect();
@@ -1573,7 +1600,7 @@ pub fn remove_front_link(text: &str, same: impl Fn(&str) -> bool) -> (String, bo
     // A link key left without items goes too.
     let mut tidy: Vec<String> = Vec::new();
     for (i, line) in kept.iter().enumerate() {
-        let lone = line.trim_end().strip_suffix(':').is_some_and(|k| FRONT_LINKS.contains(&k.trim().to_lowercase().as_str()) && !line.starts_with([' ', '\t']));
+        let lone = line.trim_end().strip_suffix(':').is_some_and(|k| keys.contains(&k.trim().to_lowercase().as_str()) && !line.starts_with([' ', '\t']));
         if lone && !kept.get(i + 1).is_some_and(|next| next.trim_start().starts_with("- ")) {
             continue;
         }

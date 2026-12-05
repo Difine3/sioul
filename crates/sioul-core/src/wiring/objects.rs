@@ -1,0 +1,698 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright © 2026 Aurélien Pierre
+
+//! What every type of object gives the rules (docs/rules.md, "One interface
+//! for every type"): a snapshot of each object (`Item`), its fields by the
+//! ids its declaration gives them (`declare::FieldDecl`), read by one reader
+//! of conditions for every type (`holds`); and what happened to it, named
+//! by its own declaration (`declare::TypeDecl::happened`) from its state and
+//! from what this device saw of it before (`Memory`).
+//!
+//! Events are signals: each type's writer raises its signal (`signals`):
+//! the vdir's one door for tasks, appointments and cards, which the sync
+//! shares when a change made on another device or on a server arrives
+//! (`vdir::store_item`), and the notes' writers. The pass that follows reads
+//! the type's objects and asks its declaration what happened to each; what
+//! no writer raised (a note another program changed, a deletion seen at a
+//! fetch) is found the same way, by comparing with the memory, and raises
+//! the same events. A rule's own write updates the memory in the same pass,
+//! so that it is never read as a change.
+//!
+//! The memory is each device's own file, never shared
+//! (`$XDG_STATE_HOME/sioul/rules/memory.json`, `Memory::FORMAT`): what each
+//! device saw is compared with what it sees; what a change makes is named
+//! from the change itself (`moment_object`), the same on every device, so
+//! that two devices that both see one change act once.
+
+use crate::agenda::EventRef;
+use crate::contacts::Contact;
+use crate::notes::Note;
+use crate::tasks::{Status, Task};
+use crate::text::contains_word;
+use crate::wiring::declare::{self, Value};
+use crate::wiring::store::{Condition, Join, When};
+use jiff::civil::Date;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::{Path, PathBuf};
+
+/// One object as a rule reads it, whatever its type.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Item {
+    /// Its type's id (`declare::TypeDecl::id`): "task", "event", "note", "contact".
+    pub kind: &'static str,
+    /// Its address (`sioul:task/<UID>`, `sioul:event/<UID>`, `sioul:note/<path>`, `sioul:contact/<UID>`).
+    pub address: String,
+    pub title: String,
+    /// Where it is kept: a task's list or an event's calendar ("account/id"),
+    /// a card's address book ("account/id"), a note's folder ("" for the notes' root).
+    pub list: String,
+    pub projects: Vec<String>,
+    /// A task's or an event's categories, a note's tags, a card's groups.
+    pub tags: Vec<String>,
+    /// Its cards' UIDs.
+    pub contacts: Vec<String>,
+    /// A task tied to a draft.
+    pub draft: bool,
+    /// An event with guests.
+    pub guests: bool,
+    /// When it was made, Unix seconds; 0 unsaid (then when this device first saw it).
+    pub created: i64,
+    /// A task: when it was done.
+    pub done: Option<i64>,
+    /// A task: open (to do, or under way).
+    pub open: bool,
+    /// A task: its date asked, the day.
+    pub due: Option<Date>,
+    /// An event: its first start and end, Unix seconds; 0 unreadable.
+    pub start: i64,
+    pub end: i64,
+    /// An event that comes back, or cancelled; a task set aside (cancelled).
+    pub recurring: bool,
+    pub cancelled: bool,
+    /// Every field its declaration names, by the field's id, as words: what
+    /// a condition reads (`holds`). A flag is `["yes"]` when it holds, absent otherwise.
+    pub fields: BTreeMap<&'static str, Vec<String>>,
+    /// What its type compares with the next time it is seen (a task's date
+    /// asked, an appointment's start, a note's ticked boxes, a card's birthday).
+    pub memo: BTreeMap<&'static str, String>,
+}
+
+impl Item {
+    /// A field's words.
+    pub fn field(&self, id: &str) -> &[String] {
+        self.fields.get(id).map(Vec::as_slice).unwrap_or_default()
+    }
+
+    /// Its content as a rule reads it, as a short digest: the same on every
+    /// device for the same object, whatever the bytes of its file.
+    pub fn digest(&self) -> String {
+        let mut hasher = Sha256::new();
+        hasher.update(self.title.as_bytes());
+        for (key, values) in &self.fields {
+            hasher.update([0]);
+            hasher.update(key.as_bytes());
+            for v in values {
+                hasher.update([1]);
+                hasher.update(v.as_bytes());
+            }
+        }
+        for (key, value) in &self.memo {
+            hasher.update([2]);
+            hasher.update(key.as_bytes());
+            hasher.update([3]);
+            hasher.update(value.as_bytes());
+        }
+        hasher.finalize().iter().take(8).map(|b| format!("{b:02x}")).collect()
+    }
+}
+
+fn flag(on: bool) -> Vec<String> {
+    if on { vec!["yes".to_string()] } else { Vec::new() }
+}
+
+fn one(text: &str) -> Vec<String> {
+    let text = text.trim();
+    if text.is_empty() { Vec::new() } else { vec![text.to_string()] }
+}
+
+/// A task's priority as the rules say it (RFC 5545 §3.8.1.9): 1–4 high, 5 medium, 6–9 low.
+pub fn priority_word(priority: u8) -> Option<&'static str> {
+    match priority {
+        1..=4 => Some("high"),
+        5 => Some("medium"),
+        6..=9 => Some("low"),
+        _ => None,
+    }
+}
+
+/// A task as a rule reads it.
+pub fn of_task(task: &Task) -> Item {
+    let mut fields: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+    let draft = task.links.iter().any(|l| crate::links::kind_of(&l.uri) == crate::links::Kind::Draft);
+    let contacts: Vec<String> = task.contacts.iter().map(|c| crate::links::id_of(&c.uri)).collect();
+    fields.insert("title", one(&task.title));
+    fields.insert("list", one(&task.list_id));
+    fields.insert("project", task.projects.clone());
+    fields.insert("tag", task.categories.clone());
+    fields.insert("contact", contacts.clone());
+    fields.insert("draft", flag(draft));
+    fields.insert("area", one(&task.area));
+    fields.insert("type", one(&task.kind));
+    fields.insert("priority", priority_word(task.priority).map(|p| vec![p.to_string()]).unwrap_or_default());
+    fields.insert("estimate", if task.estimate > 0 { vec![task.estimate.to_string()] } else { Vec::new() });
+    fields.insert("energy", one(&task.energy));
+    fields.insert("date", flag(!task.due.trim().is_empty()));
+    fields.insert("repeats", flag(!task.repeat.is_empty()));
+    fields.insert("place", one(&task.location));
+    fields.insert("billable", flag(task.billable == Some(true)));
+    fields.insert("notes", one(&task.notes));
+    fields.insert("supplies", flag(!task.supplies.is_empty()));
+    fields.retain(|_, v| !v.is_empty());
+    let mut memo = BTreeMap::new();
+    memo.insert("due", task.due.get(..10).unwrap_or_default().to_string());
+    memo.insert("status", format!("{:?}", task.status));
+    Item {
+        kind: "task",
+        address: crate::links::task_uri(&task.uid),
+        title: task.title.clone(),
+        list: task.list_id.clone(),
+        projects: task.projects.clone(),
+        tags: task.categories.clone(),
+        contacts,
+        draft,
+        created: task.created,
+        done: (task.status == Status::Completed).then_some(task.completed).flatten(),
+        open: matches!(task.status, Status::NeedsAction | Status::InProcess),
+        due: task.due.get(..10).and_then(|d| d.parse().ok()),
+        cancelled: task.status == Status::Cancelled,
+        fields,
+        memo,
+        ..Item::default()
+    }
+}
+
+/// An event as a rule reads it, in its calendar ("account/id").
+pub fn of_event(event: &EventRef, calendar: &str) -> Item {
+    let contacts: Vec<String> = event.contacts.iter().map(|c| crate::links::id_of(c)).collect();
+    let mut fields: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+    fields.insert("title", one(&event.summary));
+    fields.insert("calendar", one(calendar));
+    fields.insert("project", event.projects.clone());
+    fields.insert("guests", flag(!event.guests.is_empty()));
+    fields.insert("place", one(&event.location));
+    fields.insert("category", event.categories.clone());
+    fields.insert("all-day", flag(event.all_day));
+    fields.insert("tentative", flag(event.tentative));
+    fields.insert("contact", contacts.clone());
+    fields.retain(|_, v| !v.is_empty());
+    let mut memo = BTreeMap::new();
+    memo.insert("start", event.start.to_string());
+    memo.insert("cancelled", if event.cancelled { "yes" } else { "no" }.to_string());
+    Item {
+        kind: "event",
+        address: crate::links::event_uri(&event.uid),
+        title: event.summary.clone(),
+        list: calendar.to_string(),
+        projects: event.projects.clone(),
+        tags: event.categories.clone(),
+        contacts,
+        guests: !event.guests.is_empty(),
+        created: event.created,
+        start: event.start,
+        end: event.end,
+        recurring: event.recurring,
+        cancelled: event.cancelled,
+        fields,
+        memo,
+        ..Item::default()
+    }
+}
+
+/// A note as a rule reads it: its folder, its tags, its title, whether its
+/// front matter ties it to something; the boxes ticked in it.
+pub fn of_note(note: &Note) -> Item {
+    let folder = note.folder().to_string();
+    let tied = crate::notes::FRONT_LINKS.iter().any(|k| note.front.get(*k).is_some_and(|v| !v.is_empty()));
+    let mut fields: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+    fields.insert("title", one(&note.title));
+    fields.insert("folder", one(&folder));
+    fields.insert("tag", note.tags.clone());
+    fields.insert("tied", flag(tied));
+    fields.retain(|_, v| !v.is_empty());
+    let ticked = note.checkboxes.iter().filter(|c| c.done).count();
+    let mut memo = BTreeMap::new();
+    memo.insert("ticked", ticked.to_string());
+    memo.insert("boxes", note.checkboxes.len().to_string());
+    memo.insert("modified", note.modified.to_string());
+    Item { kind: "note", address: note.uri(), title: note.title.clone(), list: folder, tags: note.tags.clone(), created: note.created.unwrap_or(0), fields, memo, ..Item::default() }
+}
+
+/// A card as a rule reads it: its name, its organisation, its groups, its
+/// address book, whether it has an email or a phone, its places; its birthday.
+pub fn of_contact(contact: &Contact) -> Item {
+    let mut fields: BTreeMap<&'static str, Vec<String>> = BTreeMap::new();
+    fields.insert("name", one(&contact.name));
+    fields.insert("organisation", one(&contact.org));
+    fields.insert("group", contact.categories.clone());
+    fields.insert("book", one(&contact.place));
+    fields.insert("email", flag(!contact.emails.is_empty()));
+    fields.insert("phone", flag(!contact.phones.is_empty()));
+    fields.insert("place", contact.addresses.iter().map(|a| a.value.replace('\n', ", ")).filter(|a| !a.trim().is_empty()).collect());
+    fields.retain(|_, v| !v.is_empty());
+    let mut memo = BTreeMap::new();
+    memo.insert("birthday", contact.birthday.trim().to_string());
+    Item { kind: "contact", address: crate::links::contact_uri(&contact.uid), title: contact.name.clone(), list: contact.place.clone(), tags: contact.categories.clone(), fields, memo, ..Item::default() }
+}
+
+/// Every task this device has, as rules read them, each with its steps
+/// counted (`memo` "steps", "steps-open"): what "its last step is done" reads.
+pub fn tasks_here() -> Vec<Item> {
+    let zone = crate::zone::current();
+    let tasks = crate::tasks::all(&zone);
+    steps_counted(&tasks)
+}
+
+/// Tasks as rules read them, with their steps counted among `tasks`.
+pub fn steps_counted(tasks: &[Task]) -> Vec<Item> {
+    let mut steps: BTreeMap<&str, (usize, usize)> = BTreeMap::new();
+    for t in tasks {
+        for parent in t.relations.iter().filter(|r| r.kind.eq_ignore_ascii_case("PARENT")) {
+            let entry = steps.entry(parent.uid.as_str()).or_default();
+            entry.0 += 1;
+            if matches!(t.status, Status::NeedsAction | Status::InProcess) {
+                entry.1 += 1;
+            }
+        }
+    }
+    tasks
+        .iter()
+        .map(|t| {
+            let mut item = of_task(t);
+            if let Some((all, open)) = steps.get(t.uid.as_str()) {
+                item.memo.insert("steps", all.to_string());
+                item.memo.insert("steps-open", open.to_string());
+            }
+            item
+        })
+        .collect()
+}
+
+/// Every event this device has; its calendar from the folder its file is
+/// in. Time blocks (a task's time) are left out: they are the task's.
+pub fn events_here() -> Vec<Item> {
+    let calendars: Vec<(PathBuf, String)> = crate::vdir::collections(crate::vdir::Kind::Calendars).into_iter().map(|c| (c.dir.clone(), format!("{}/{}", c.account, c.id))).collect();
+    crate::agenda::event_refs()
+        .iter()
+        .filter(|e| e.task.is_empty() && !e.uid.is_empty())
+        .map(|event| {
+            let dir = Path::new(&event.key).parent().map(Path::to_path_buf).unwrap_or_default();
+            let calendar = calendars.iter().find(|(d, _)| *d == dir).map(|(_, id)| id.clone()).unwrap_or_default();
+            of_event(event, &calendar)
+        })
+        .collect()
+}
+
+/// Every note of the notes' folder this device has; none without one.
+pub fn notes_here() -> Vec<Item> {
+    let Some(root) = crate::config::Config::load(&crate::config::default_path()).ok().and_then(|c| c.notes_root_path()) else { return Vec::new() };
+    crate::notes::Vault::open(&root).notes.iter().filter(|n| n.kind == crate::notes::NoteKind::Text).map(of_note).collect()
+}
+
+/// Every card of every address book this device has.
+pub fn contacts_here() -> Vec<Item> {
+    crate::contacts::all().iter().filter(|c| !c.uid.is_empty()).map(of_contact).collect()
+}
+
+/// Every task and event this device has.
+pub fn here() -> Vec<Item> {
+    let mut out = tasks_here();
+    out.extend(events_here());
+    out
+}
+
+// ---------------------------------------------------------------- conditions
+
+/// Whether a test turns its condition around.
+fn turned(test: &str) -> bool {
+    matches!(test, "is-not" | "missing" | "not-contains")
+}
+
+/// Whether an object shows the conditions: all of them, or one. None at all
+/// holds for what you keep yourself (`declare::needs_condition`).
+pub fn holds(when: &When, item: &Item) -> bool {
+    let each = |c: &Condition| holds_one(c, item);
+    if when.conditions.is_empty() {
+        return !declare::needs_condition(item.kind);
+    }
+    match when.join {
+        Join::All => when.conditions.iter().all(each),
+        Join::Any => when.conditions.iter().any(each),
+    }
+}
+
+/// One condition on any object, read as its field's test says, whatever its
+/// type: a new type adds a reader of its fields, never an arm here.
+pub fn holds_one(c: &Condition, item: &Item) -> bool {
+    let values: Vec<&str> = c.value.iter().map(|v| v.trim()).filter(|v| !v.is_empty()).collect();
+    let has = item.field(&c.field);
+    let folded = |t: &str| -> String { crate::text::fold(t.trim()).into_iter().collect() };
+    let among = |one: &dyn Fn(&str) -> bool| if turned(&c.test) { !values.iter().any(|v| one(v)) } else { values.iter().any(|v| one(v)) };
+    let value = declare::of(item.kind).and_then(|t| t.field(&c.field)).and_then(|f| f.test(&c.test)).map(|t| t.value);
+    let number = |t: &str| t.trim().parse::<f64>().ok();
+    match c.test.as_str() {
+        "exists" => !has.is_empty(),
+        "missing" => has.is_empty(),
+        "has-words" | "has-words-first" => values.iter().any(|w| has.iter().any(|t| contains_word(t, w))),
+        "contains" | "not-contains" => among(&|v| has.iter().any(|t| folded(t).contains(&folded(v)))),
+        "above" => values.iter().filter_map(|v| number(v)).any(|limit| has.iter().filter_map(|t| number(t)).any(|n| n > limit)),
+        "below" => values.iter().filter_map(|v| number(v)).any(|limit| has.iter().filter_map(|t| number(t)).any(|n| n < limit)),
+        // A list, a project, a card, one of a list's choices: the same id; words: the same words, case and accents aside.
+        "is" | "is-not" => match value {
+            Some(Value::List | Value::Project | Value::Contact | Value::Account) => among(&|v| has.iter().any(|t| t == v)),
+            _ => among(&|v| has.iter().any(|t| folded(t) == folded(v))),
+        },
+        _ => false,
+    }
+}
+
+// ---------------------------------------------------------------- what happened
+
+/// The moment a pass looks at its objects.
+#[derive(Debug, Clone)]
+pub struct Moment {
+    /// Unix seconds.
+    pub now: i64,
+    /// Today in your time zone.
+    pub today: Date,
+    pub zone: jiff::tz::TimeZone,
+}
+
+/// One event of one object: its id (`declare::EventDecl::id`), the moment it
+/// happened (Unix seconds) and the object it is (a change's own: `moment_object`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Happening {
+    pub event: &'static str,
+    pub at: i64,
+    pub object: String,
+}
+
+impl Happening {
+    fn of(event: &'static str, at: i64, object: String) -> Happening {
+        Happening { event, at, object }
+    }
+}
+
+/// How long before an appointment "it starts soon": a quarter of an hour.
+pub const SOON: i64 = 15 * 60;
+
+/// How many days before a birthday "it nears": a week.
+pub const BIRTHDAY_DAYS: i64 = 7;
+
+/// The object a moment of an object is: a move, a change, a tick, each one
+/// of its own (`sioul:event/<UID>#moved-<start>`, `sioul:task/<UID>#changes-<digest>`), so that
+/// the next one acts again and two devices that both see one act once.
+pub fn moment_object(address: &str, event: &str, key: &str) -> String {
+    if event == "moves" { format!("{address}#moved-{key}") } else { format!("{address}#{event}-{key}") }
+}
+
+/// The thing an object names: a moment's object.
+pub fn base_of(object: &str) -> &str {
+    if let Some((base, _)) = object.split_once("#moved-") {
+        return base;
+    }
+    for t in declare::TYPES {
+        for e in t.events {
+            if let Some(at) = object.rfind(&format!("#{}-", e.id)) {
+                return &object[..at];
+            }
+        }
+    }
+    object
+}
+
+/// What every type has: made (`created`), changed (its digest is not the
+/// one this device saw), each change an object of its own.
+fn lifecycle(item: &Item, before: Option<&Mark>, moment: &Moment) -> Vec<Happening> {
+    let mut out = Vec::new();
+    if item.created > 0 {
+        out.push(Happening::of("is-made", item.created, item.address.clone()));
+    }
+    let digest = item.digest();
+    if before.is_some_and(|b| b.digest != digest) {
+        out.push(Happening::of("changes", moment.now, moment_object(&item.address, "changes", &digest)));
+    }
+    out
+}
+
+fn memo_of<'m>(before: Option<&'m Mark>, key: &str) -> Option<&'m str> {
+    before.and_then(|b| b.memo.get(key)).map(String::as_str)
+}
+
+/// A task: made, done, its date asked comes, changed, put off (its date asked
+/// moved later), set aside, its last step done.
+pub fn task_happened(item: &Item, before: Option<&Mark>, moment: &Moment) -> Vec<Happening> {
+    let mut out = lifecycle(item, before, moment);
+    if let Some(done) = item.done {
+        out.push(Happening::of("is-done", done, item.address.clone()));
+    }
+    if let Some(due) = item.due.filter(|d| item.open && *d <= moment.today) {
+        let at = due.to_zoned(moment.zone.clone()).map_or(moment.now, |z| z.timestamp().as_second());
+        out.push(Happening::of("comes-due", at, item.address.clone()));
+    }
+    let was_due = memo_of(before, "due").and_then(|d| d.parse::<Date>().ok());
+    if let (Some(was), Some(now)) = (was_due, item.due)
+        && item.open
+        && now > was
+    {
+        out.push(Happening::of("is-put-off", moment.now, moment_object(&item.address, "is-put-off", &now.to_string())));
+    }
+    if item.cancelled && memo_of(before, "status").is_some_and(|s| s != "Cancelled") {
+        out.push(Happening::of("is-set-aside", moment.now, moment_object(&item.address, "is-set-aside", &item.digest())));
+    }
+    let open_steps = |m: Option<&str>| m.and_then(|n| n.parse::<usize>().ok()).unwrap_or(0);
+    if item.memo.get("steps").is_some_and(|n| n != "0") && open_steps(item.memo.get("steps-open").map(String::as_str)) == 0 && open_steps(memo_of(before, "steps-open")) > 0 {
+        out.push(Happening::of("last-step-done", moment.now, moment_object(&item.address, "last-step-done", &item.digest())));
+    }
+    out
+}
+
+/// An appointment: made, moved (its start is not the one this device saw),
+/// over, starting soon, cancelled, changed. A repeating one is read by its
+/// first time, so it never moves, starts soon nor is over here.
+pub fn event_happened(item: &Item, before: Option<&Mark>, moment: &Moment) -> Vec<Happening> {
+    let mut out = lifecycle(item, before, moment);
+    let once = !item.recurring && !item.cancelled && item.start > 0;
+    let was = memo_of(before, "start").and_then(|s| s.parse::<i64>().ok());
+    if was.is_some_and(|was| once && was != item.start) {
+        out.push(Happening::of("moves", moment.now, moment_object(&item.address, "moves", &item.start.to_string())));
+    }
+    if once && item.end > 0 && item.end <= moment.now {
+        out.push(Happening::of("is-over", item.end, item.address.clone()));
+    }
+    if once && item.start > moment.now && item.start - moment.now <= SOON {
+        out.push(Happening::of("starts-soon", item.start - SOON, moment_object(&item.address, "starts-soon", &item.start.to_string())));
+    }
+    if item.cancelled && memo_of(before, "cancelled") == Some("no") {
+        out.push(Happening::of("is-cancelled", moment.now, moment_object(&item.address, "is-cancelled", &item.digest())));
+    }
+    out
+}
+
+/// A note: made, changed, a box ticked in it (more ticked than this device saw).
+pub fn note_happened(item: &Item, before: Option<&Mark>, moment: &Moment) -> Vec<Happening> {
+    let mut out = lifecycle(item, before, moment);
+    let count = |m: Option<&str>| m.and_then(|n| n.parse::<usize>().ok());
+    if let (Some(was), Some(now)) = (count(memo_of(before, "ticked")), count(item.memo.get("ticked").map(String::as_str)))
+        && now > was
+    {
+        out.push(Happening::of("box-ticked", moment.now, moment_object(&item.address, "box-ticked", &item.digest())));
+    }
+    out
+}
+
+/// The next birthday on or after `today` of a card's BDAY ("1984-05-12",
+/// "--05-12", "19840512"); none unreadable. A 29 February falls on the 28th
+/// in other years.
+pub fn next_birthday(birthday: &str, today: Date) -> Option<Date> {
+    let digits: String = birthday.chars().filter(char::is_ascii_digit).collect();
+    let (month, day): (i8, i8) = match digits.len() {
+        8 => (digits[4..6].parse().ok()?, digits[6..8].parse().ok()?),
+        4 => (digits[0..2].parse().ok()?, digits[2..4].parse().ok()?),
+        _ => return None,
+    };
+    let on = |year: i16| Date::new(year, month, day).or_else(|_| Date::new(year, month, day - 1)).ok();
+    let this = on(today.year())?;
+    if this >= today { Some(this) } else { on(today.year() + 1) }
+}
+
+/// A card: added (first seen, or made), changed, its birthday within a week.
+pub fn contact_happened(item: &Item, before: Option<&Mark>, moment: &Moment) -> Vec<Happening> {
+    let mut out = lifecycle(item, before, moment);
+    if let Some(day) = item.memo.get("birthday").and_then(|b| next_birthday(b, moment.today))
+        && let Ok(from) = day.checked_sub(jiff::Span::new().days(BIRTHDAY_DAYS))
+        && from <= moment.today
+    {
+        let at = from.to_zoned(moment.zone.clone()).map_or(moment.now, |z| z.timestamp().as_second());
+        out.push(Happening::of("birthday-nears", at, moment_object(&item.address, "birthday-nears", &day.year().to_string())));
+    }
+    out
+}
+
+/// What the dispatcher calls for an object no longer there: removed.
+pub fn deleted(address: &str, moment: &Moment) -> Happening {
+    Happening::of("is-deleted", moment.now, moment_object(address, "is-deleted", &moment.now.to_string()))
+}
+
+// ---------------------------------------------------------------- the memory
+
+/// What this device saw of one object.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark {
+    pub kind: String,
+    /// Its content's digest (`Item::digest`).
+    pub digest: String,
+    /// Where it was kept (`Item::list`).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub list: String,
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    /// What its type compares (`Item::memo`).
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub memo: BTreeMap<String, String>,
+    /// Its fields, kept only while a rule about its removal runs: what
+    /// that rule's conditions read once it is gone.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub fields: BTreeMap<String, Vec<String>>,
+}
+
+impl Mark {
+    /// What this device keeps of an object; its fields too when `whole`.
+    pub fn of(item: &Item, whole: bool) -> Mark {
+        Mark {
+            kind: item.kind.to_string(),
+            digest: item.digest(),
+            list: item.list.clone(),
+            title: if whole { item.title.clone() } else { String::new() },
+            memo: item.memo.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect(),
+            // A task's notes stay out: their words are long, and theirs.
+            fields: if whole { item.fields.iter().filter(|(k, _)| **k != "notes").map(|(k, v)| ((*k).to_string(), v.clone())).collect() } else { BTreeMap::new() },
+        }
+    }
+
+    /// The object as it was, for a rule about its removal: its fields as kept.
+    pub fn item(&self, address: &str) -> Option<Item> {
+        let decl = declare::of(&self.kind)?;
+        let fields = self.fields.iter().filter_map(|(k, v)| decl.field(k).map(|f| (f.id, v.clone()))).collect();
+        Some(Item { kind: decl.id, address: address.to_string(), title: self.title.clone(), list: self.list.clone(), fields, ..Item::default() })
+    }
+}
+
+/// What this device saw of the objects rules read: each object's mark, when
+/// it was first seen, and when each type was last looked at. Its own file,
+/// never shared.
+#[derive(Debug, Clone)]
+pub struct Memory {
+    path: PathBuf,
+    pub seen: BTreeMap<String, Mark>,
+    /// When this device first saw each object (Unix seconds; 0: there before
+    /// the first look): an object that says no creation "is made" then.
+    pub first: BTreeMap<String, i64>,
+    /// When each type was last looked at (Unix seconds): a pass after a rule
+    /// newer than it only records, and acts on no change nor first sight.
+    pub looked: BTreeMap<String, i64>,
+}
+
+#[derive(Serialize, Deserialize, Default)]
+struct MemoryFile {
+    #[serde(default)]
+    format: u32,
+    #[serde(default)]
+    seen: BTreeMap<String, Mark>,
+    #[serde(default)]
+    first: BTreeMap<String, i64>,
+    #[serde(default)]
+    looked: BTreeMap<String, i64>,
+}
+
+/// The file the memory replaced (before phase 3): each event's start, as `Starts` kept it.
+#[derive(Deserialize, Default)]
+struct StartsFile {
+    #[serde(default)]
+    seen: BTreeMap<String, i64>,
+    #[serde(default)]
+    first: BTreeMap<String, i64>,
+    #[serde(default)]
+    at: i64,
+}
+
+impl Memory {
+    /// The memory's format: 1 since phase 3 (5 December 2026).
+    pub const FORMAT: u32 = 1;
+
+    pub fn path() -> PathBuf {
+        crate::config::state_dir().join("rules").join("memory.json")
+    }
+
+    /// The memory at `path`; where none is yet, what the starts' file
+    /// beside it (`starts.json`, before phase 3) kept: each event's start and
+    /// first sight, tasks and events looked at then, so that no move is missed.
+    pub fn load(path: &Path) -> Memory {
+        if let Some(file) = crate::files::read_to_string(path).ok().and_then(|t| serde_json::from_str::<MemoryFile>(&t).ok()) {
+            return Memory { path: path.to_path_buf(), seen: file.seen, first: file.first, looked: file.looked };
+        }
+        let mut memory = Memory { path: path.to_path_buf(), seen: BTreeMap::new(), first: BTreeMap::new(), looked: BTreeMap::new() };
+        let starts = path.with_file_name("starts.json");
+        if let Some(old) = crate::files::read_to_string(&starts).ok().and_then(|t| serde_json::from_str::<StartsFile>(&t).ok()) {
+            for (address, start) in old.seen {
+                // Its digest unknown: a "changes" would be read at once; none is wanted, so the digest is filled at the next look.
+                memory.seen.insert(address, Mark { kind: "event".into(), digest: String::new(), memo: BTreeMap::from([("start".to_string(), start.to_string())]), ..Mark::default() });
+            }
+            memory.first = old.first;
+            if old.at > 0 {
+                memory.looked.insert("task".into(), old.at);
+                memory.looked.insert("event".into(), old.at);
+            }
+        }
+        memory
+    }
+
+    /// Written whole (beside, then renamed over).
+    pub fn save(&self) -> Result<(), String> {
+        if let Some(parent) = self.path.parent() {
+            crate::files::create_dir_all(parent).map_err(|e| e.to_string())?;
+        }
+        let text = serde_json::to_string(&MemoryFile { format: Memory::FORMAT, seen: self.seen.clone(), first: self.first.clone(), looked: self.looked.clone() }).map_err(|e| e.to_string())?;
+        let temporary = self.path.with_extension("json.tmp");
+        crate::files::write_whole(&self.path, &temporary, text).map_err(|e| format!("{}: {e}", self.path.display()))
+    }
+
+    /// When the next moment comes that a pass must not miss (an appointment
+    /// about to start, a date asked reaching today), Unix seconds: kept in a
+    /// small file beside the memory (`next_path`), which `worth_a_pass` reads.
+    pub fn next_moment(&self, now: i64, zone: &jiff::tz::TimeZone) -> Option<i64> {
+        self.seen
+            .values()
+            .filter_map(|m| match m.kind.as_str() {
+                "event" => m.memo.get("start").and_then(|s| s.parse::<i64>().ok()).map(|s| s - SOON),
+                "task" => m.memo.get("due").and_then(|d| d.parse::<Date>().ok()).and_then(|d| d.to_zoned(zone.clone()).ok()).map(|z| z.timestamp().as_second()),
+                _ => None,
+            })
+            .filter(|at| *at > now)
+            .min()
+    }
+
+    /// The small file of the next moment.
+    pub fn next_path(&self) -> PathBuf {
+        self.path.with_file_name("next-moment")
+    }
+}
+
+/// Whether a pass over what you keep is worth making now: a writer or the
+/// sync raised a type's signal in this process (`signals`); the calendars'
+/// files changed since the last pass (their newest time, read without
+/// opening any); a moment the memory waits for came (`Memory::next_moment`);
+/// or a quarter of an hour went by (a date asked comes, an appointment
+/// ends). `path`: the memory's file, whose time says when the last pass was.
+pub fn worth_a_pass(path: &Path, now: i64) -> bool {
+    if super::signals::raised() {
+        return true;
+    }
+    let time = |p: &Path| crate::files::metadata(p).ok().and_then(|m| m.modified().ok()).and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(0));
+    let last = time(path);
+    if now - last >= 15 * 60 {
+        return true;
+    }
+    let next: Option<i64> = crate::files::read_to_string(&path.with_file_name("next-moment")).ok().and_then(|t| t.trim().parse().ok());
+    if next.is_some_and(|at| at <= now) {
+        return true;
+    }
+    let newest = crate::vdir::collections(crate::vdir::Kind::Calendars).iter().flat_map(|c| c.items()).map(|file| time(&file)).max().unwrap_or(0);
+    newest >= last
+}
+
+/// The types `items` holds, those a pass read.
+pub fn kinds_of(items: &[Item]) -> BTreeSet<&'static str> {
+    items.iter().map(|i| i.kind).collect()
+}

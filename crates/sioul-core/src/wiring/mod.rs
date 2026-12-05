@@ -27,16 +27,27 @@
 //! them as rules of the same shape, and the engine never runs them. The one
 //! function the window, the phone's background step and `sioul watch` call
 //! when mail arrives is `arrival::arrived`.
+//!
+//! Since phase 3, one interface for every type: each declares its events,
+//! its fields, its reader and its actions with their callbacks and their
+//! Undo (`declare`); its writers raise its signal (`signals`), its objects
+//! are read as one snapshot (`objects`), and the rules manager dispatches
+//! the actions' callbacks on the events (`dispatch`); the actions on what
+//! you keep are `kept`'s.
 
 pub mod acts;
 pub mod arrival;
 pub mod call;
 pub mod declare;
+pub mod dispatch;
 pub mod engine;
 pub mod items;
+pub mod kept;
 pub mod migrate;
 pub mod message;
+pub mod objects;
 pub mod readers;
+pub mod signals;
 pub mod store;
 pub mod words;
 

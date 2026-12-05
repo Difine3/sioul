@@ -100,6 +100,6 @@ fn the_presets_say_what_sioul_does_by_itself() {
     assert!(codes.rule.problem().is_none() && codes.phase == 1, "it could run");
     assert!(declare::from_preset("codes-told").is_none() && declare::from_preset("supplies-used").is_none(), "shown, not offered");
     let money = presets.iter().find(|p| p.id == "money-mail-planned").unwrap();
-    assert_eq!((money.rule.then.kind.as_str(), money.rule.then.action.as_str(), money.phase), ("movement", "plan", 3));
+    assert_eq!((money.rule.then.kind.as_str(), money.rule.then.action.as_str(), money.phase), ("movement", "plan", 5), "money comes with batch 3, phase 5");
     assert_eq!(presets.iter().find(|p| p.id == "new-mail-told").unwrap().setting, Some("reminders.mail"));
 }

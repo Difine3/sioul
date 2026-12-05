@@ -121,6 +121,12 @@ pub struct Act {
     /// the same "then" made ("also for the last 30 days").
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub same: String,
+    /// What a change a rule made replaced, so that its Undo puts it back
+    /// (a task's date asked before, its list before; the tag, group or
+    /// category added; the minutes an appointment moved). An older Sioul
+    /// reads the line without it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub was: String,
     /// The device whose log it is in (its file's name), as read; never written.
     #[serde(skip)]
     pub device: String,

@@ -756,7 +756,8 @@ impl Rule {
         if !declare::available(event.phase) {
             return Some("rules-problem-coming");
         }
-        if self.when.conditions.is_empty() {
+        // What others send you needs a condition; what you keep has its event to hook on (B68).
+        if self.when.conditions.is_empty() && declare::needs_condition(&self.when.kind) {
             return Some("rules-problem-no-condition");
         }
         for c in &self.when.conditions {
@@ -828,6 +829,11 @@ impl Rule {
         }
         if !declare::phase_one(&self.when.kind, &self.when.event, &self.then.kind, &self.then.action) {
             needs = needs.max(2);
+        }
+        // A pair phase 2 did not run (a task marked done after a message that arrived, a rule with no
+        // condition about what you keep): phase 3, so that a device of phase 2 keeps it and never runs it.
+        if !declare::phase_two(&self.when.kind, &self.when.event, &self.then.kind, &self.then.action) || self.when.conditions.is_empty() {
+            needs = needs.max(3);
         }
         needs
     }

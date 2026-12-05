@@ -8,6 +8,12 @@
 //! rule left alone, a notice and a task from a model. Invented names only.
 
 use super::*;
+use crate::wiring::objects::{Mark, Moment, kinds_of};
+use crate::wiring::store::{Condition, Join, Param, When};
+use crate::i18n::Translator;
+use crate::links::LocalLinks;
+use crate::wiring::{declare, engine};
+use crate::wiring::engine::Engine;
 use crate::wiring::acts::Acts;
 use crate::wiring::store::{Model, Rules, Then};
 
@@ -23,6 +29,14 @@ fn at(day_time: &str) -> i64 {
 const TASK: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Other//EN\r\nBEGIN:VTODO\r\nUID:t-forms\r\nDTSTAMP:20261122T090000Z\r\nCREATED:20261122T090000Z\r\nSUMMARY:Send the tax forms\r\nDUE;VALUE=DATE:20261123\r\nCATEGORIES:Paperwork\r\nREFID:taxes\r\nSTATUS:NEEDS-ACTION\r\nEND:VTODO\r\nEND:VCALENDAR\r\n";
 
 const EVENT: &str = "BEGIN:VCALENDAR\r\nVERSION:2.0\r\nPRODID:-//Other//EN\r\nBEGIN:VEVENT\r\nUID:e-dentist\r\nDTSTAMP:20261121T080000Z\r\nCREATED:20261121T080000Z\r\nSUMMARY:Dentist\r\nDTSTART:20261123T090000Z\r\nDTEND:20261123T093000Z\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n";
+
+/// What happened to an item, against a start this device saw before (its content otherwise the same).
+fn events(item: &Item, before: Option<i64>, now: i64, today: jiff::civil::Date) -> Vec<(&'static str, i64, String)> {
+    let moment = Moment { now, today, zone: jiff::tz::TimeZone::UTC };
+    let mark = before.map(|start| Mark { kind: item.kind.into(), digest: item.digest(), memo: [("start".to_string(), start.to_string())].into(), ..Mark::default() });
+    let happened = declare::of(item.kind).and_then(|t| t.happened).unwrap();
+    happened(item, mark.as_ref(), &moment).into_iter().map(|h| (h.event, h.at, h.object)).collect()
+}
 
 fn task_item(text: &str) -> Item {
     let mut task = crate::tasks::task_of_text(text, &jiff::tz::TimeZone::UTC).unwrap();
@@ -116,8 +130,8 @@ fn rules_about_tasks_and_events_act_once() {
     };
     let tr = Translator::new("en");
     let items = vec![task_item(TASK), event_item(EVENT)];
-    let mut starts = Starts::load(&dir.join("starts.json"));
-    let out = engine("desk", &Acts::default(), true).on_items(&items, &mut starts, &tr);
+    let mut starts = Memory::load(&dir.join("memory.json"));
+    let out = engine("desk", &Acts::default(), true).on_items(&items, &kinds_of(&items), &mut starts, &tr);
     assert!(out.problems.is_empty(), "{:?}", out.problems);
     let did: Vec<(&str, &str)> = out.done.iter().map(|d| (d.act.rule.as_str(), d.act.act.as_str())).collect();
     assert_eq!(did, [("r-due", "tell"), ("r-follow", "task")], "made before r-late: never told");
@@ -127,27 +141,27 @@ fn rules_about_tasks_and_events_act_once() {
     let text = std::fs::read_to_string(list.dir.join(format!("{uid}.ics"))).unwrap();
     assert!(text.contains("SUMMARY:Follow up: Dentist") && text.contains("DUE;VALUE=DATE:20261125") && text.contains("X-SIOUL-ORIGIN:sioul:event/e-dentist"), "{text}");
     assert!(LocalLinks::load(&dir.join("desk-links.toml")).links.iter().any(|e| e.how == "made" && e.to == "sioul:event/e-dentist"));
-    assert_eq!(starts.seen.get("sioul:event/e-dentist"), Some(&at("2026-11-23T09:00")), "the start seen, for the next look");
+    assert_eq!(starts.seen.get("sioul:event/e-dentist").and_then(|m| m.memo.get("start")), Some(&at("2026-11-23T09:00").to_string()), "the start seen, for the next look");
     // The phone, the desk's record here: nothing again.
     let record = Acts::read(&dir.join("acts"));
-    let mut phone_starts = Starts::load(&dir.join("phone-starts.json"));
-    let again = engine("phone", &record, false).on_items(&items, &mut phone_starts, &tr);
+    let mut phone_starts = Memory::load(&dir.join("phone").join("memory.json"));
+    let again = engine("phone", &record, false).on_items(&items, &kinds_of(&items), &mut phone_starts, &tr);
     assert!(again.done.is_empty() && again.notices.is_empty(), "{:?}", again.done);
     // The dentist moves: told once (quietly), and again at the next move.
     let later = event_item(&EVENT.replace("DTSTART:20261123T090000Z\r\nDTEND:20261123T093000Z", "DTSTART:20261123T100000Z\r\nDTEND:20261123T103000Z"));
-    let first_move = engine("desk", &Acts::read(&dir.join("acts")), true).on_items(std::slice::from_ref(&later), &mut starts, &tr);
+    let first_move = engine("desk", &Acts::read(&dir.join("acts")), true).on_items(std::slice::from_ref(&later), &kinds_of(std::slice::from_ref(&later)), &mut starts, &tr);
     assert_eq!(first_move.done.iter().map(|d| d.act.rule.as_str()).collect::<Vec<_>>(), ["r-moved"]);
-    let same_move = engine("desk", &Acts::read(&dir.join("acts")), true).on_items(std::slice::from_ref(&later), &mut starts, &tr);
+    let same_move = engine("desk", &Acts::read(&dir.join("acts")), true).on_items(std::slice::from_ref(&later), &kinds_of(std::slice::from_ref(&later)), &mut starts, &tr);
     assert!(same_move.done.iter().all(|d| d.act.rule != "r-moved"), "once per move");
     let next = event_item(&EVENT.replace("DTSTART:20261123T090000Z\r\nDTEND:20261123T093000Z", "DTSTART:20261123T110000Z\r\nDTEND:20261123T113000Z"));
-    let second_move = engine("desk", &Acts::read(&dir.join("acts")), true).on_items(std::slice::from_ref(&next), &mut starts, &tr);
+    let second_move = engine("desk", &Acts::read(&dir.join("acts")), true).on_items(std::slice::from_ref(&next), &kinds_of(std::slice::from_ref(&next)), &mut starts, &tr);
     assert_eq!(second_move.done.iter().map(|d| d.act.rule.as_str()).collect::<Vec<_>>(), ["r-moved"], "the next move, again");
     // A notice where another device keeps them: it waits, never told here.
     let dir2 = dir.join("other");
     std::fs::create_dir_all(&dir2).unwrap();
     let waiting = engine("tablet", &Acts::default(), false);
     let waiting = Engine { place: engine::Place { acts: dir2.join("acts"), ..waiting.place.clone() }, ..waiting };
-    let out = waiting.on_items(&items, &mut Starts::load(&dir2.join("starts.json")), &tr);
+    let out = waiting.on_items(&items, &kinds_of(&items), &mut Memory::load(&dir2.join("memory.json")), &tr);
     assert!(out.notices.is_empty() && out.refused.iter().any(|r| r.why == "rules-refused-elsewhere" && r.waits));
     let _ = std::fs::remove_dir_all(&dir);
 }
@@ -181,23 +195,23 @@ fn first_sight_and_a_newer_rule_act_on_no_history() {
         engine
     };
     let tr = Translator::new("en");
-    let mut starts = Starts::load(&dir.join("starts.json"));
+    let mut starts = Memory::load(&dir.join("memory.json"));
     // The first look: recorded, nothing made.
-    assert!(engine(vec![made.clone()]).on_items(std::slice::from_ref(&item), &mut starts, &tr).done.is_empty());
+    assert!(engine(vec![made.clone()]).on_items(std::slice::from_ref(&item), &kinds_of(std::slice::from_ref(&item)), &mut starts, &tr).done.is_empty());
     assert_eq!(starts.first.get("sioul:event/e-dentist"), Some(&0));
     // A new event seen later: made then.
     let fresh = event_item(&bare.replace("UID:e-dentist", "UID:e-fresh"));
-    let out = engine(vec![made.clone()]).on_items(std::slice::from_ref(&fresh), &mut starts, &tr);
+    let out = engine(vec![made.clone()]).on_items(std::slice::from_ref(&fresh), &kinds_of(std::slice::from_ref(&fresh)), &mut starts, &tr);
     assert_eq!(out.done.iter().map(|d| d.act.object.as_str()).collect::<Vec<_>>(), ["sioul:event/e-fresh"]);
     // Moved while no moves rule looked, then a moves rule made after the last look: recorded, never acted on.
-    starts.at = at("2026-11-23T11:00");
+    starts.looked.insert("event".into(), at("2026-11-23T11:00"));
     let moved = event_item(&bare.replace("DTSTART:20261123T090000Z\r\nDTEND:20261123T093000Z", "DTSTART:20261124T090000Z\r\nDTEND:20261124T093000Z"));
-    let out = engine(vec![moves.clone()]).on_items(std::slice::from_ref(&moved), &mut starts, &tr);
+    let out = engine(vec![moves.clone()]).on_items(std::slice::from_ref(&moved), &kinds_of(std::slice::from_ref(&moved)), &mut starts, &tr);
     assert!(out.done.is_empty(), "history, not a move: {:?}", out.done);
-    assert_eq!(starts.seen.get("sioul:event/e-dentist"), Some(&at("2026-11-24T09:00")));
+    assert_eq!(starts.seen.get("sioul:event/e-dentist").and_then(|m| m.memo.get("start")), Some(&at("2026-11-24T09:00").to_string()));
     // The next move, seen by a look after the rule: acted on.
     let again = event_item(&bare.replace("DTSTART:20261123T090000Z\r\nDTEND:20261123T093000Z", "DTSTART:20261125T090000Z\r\nDTEND:20261125T093000Z"));
-    let out = engine(vec![moves]).on_items(std::slice::from_ref(&again), &mut starts, &tr);
+    let out = engine(vec![moves]).on_items(std::slice::from_ref(&again), &kinds_of(std::slice::from_ref(&again)), &mut starts, &tr);
     assert_eq!(out.done.len(), 1);
     // A pass is worth making after a change, else a quarter of an hour on.
     assert!(worth_a_pass(&dir.join("never.json"), at("2026-11-23T12:00")));

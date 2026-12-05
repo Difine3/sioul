@@ -20,7 +20,7 @@ use serde::Serialize;
 
 /// The phase of the wiring this Sioul runs: what is declared with a phase
 /// above it is shown as coming.
-pub const PHASE: u8 = 2;
+pub const PHASE: u8 = 3;
 
 /// The longest chain of rules: a rule acting on what another rule made, at
 /// most this many steps from the first object (design, decision 5).
@@ -114,6 +114,10 @@ pub enum Writes {
     Letter,
     /// A state of the device: do-not-disturb, a pause.
     Mode,
+    /// A note's front matter (a tag, a tie): never its text.
+    Note,
+    /// A card of your address books (a group): never made, merged, renamed nor removed.
+    Card,
     /// A message sent: no rule may.
     Send,
     /// Money paid or moved: no rule may.
@@ -133,7 +137,7 @@ pub fn forbidden(writes: Writes) -> Option<&'static str> {
         Writes::Pay => Some("rules-refused-pays"),
         Writes::Setting => Some("rules-refused-setting"),
         Writes::Health => Some("rules-refused-health"),
-        Writes::Tie | Writes::Task | Writes::Topic | Writes::Notice | Writes::MailMark | Writes::MailFolder | Writes::Event | Writes::Movement | Writes::Paper | Writes::Supply | Writes::Call | Writes::Letter | Writes::Mode => None,
+        Writes::Tie | Writes::Task | Writes::Topic | Writes::Notice | Writes::MailMark | Writes::MailFolder | Writes::Event | Writes::Movement | Writes::Paper | Writes::Supply | Writes::Call | Writes::Letter | Writes::Mode | Writes::Note | Writes::Card => None,
     }
 }
 
@@ -186,10 +190,28 @@ pub struct ParamDecl {
     pub from: &'static [&'static str],
 }
 
+/// What an action does when the rules manager calls it (`dispatch::Call`):
+/// what it wrote, or why it did not.
+pub type Run = fn(&super::engine::Engine<'_>, &mut super::dispatch::Call<'_, '_>) -> Result<Vec<super::dispatch::Doing>, &'static str>;
+
+/// How one act an action recorded is put back while it is as the rule left
+/// it (`dispatch::Undoing`): whether it was put back, or was gone already.
+pub type Back = fn(&super::acts::Act, &super::dispatch::Undoing<'_>) -> Result<bool, String>;
+
+/// Every object of a type this device has, as rules read them (`objects::Item`).
+pub type Reader = fn() -> Vec<super::objects::Item>;
+
+/// What happened to one object now, from its state and what this device saw
+/// of it before (`objects::Mark`).
+pub type Happened = fn(&super::objects::Item, Option<&super::objects::Mark>, &super::objects::Moment) -> Vec<super::objects::Happening>;
+
 /// Something that can be done to an object.
 #[derive(Debug, Clone, Copy)]
 pub struct ActionDecl {
     pub id: &'static str,
+    /// Where the editor's "What should Sioul do?" lists it (`ACTION_GROUPS`):
+    /// to the object itself ("self"), make something from it ("make"), tie it ("tie"), tell ("tell").
+    pub group: &'static str,
     pub params: &'static [ParamDecl],
     pub writes: Writes,
     /// It can be undone (Undo in the status line, and later from the rule's history).
@@ -199,6 +221,14 @@ pub struct ActionDecl {
     /// What it refuses, message ids.
     pub refuses: &'static [&'static str],
     pub phase: u8,
+    /// Its callback, which the rules manager calls (`dispatch`); none for
+    /// what a later phase brings, or what is done in its own place.
+    pub run: Option<Run>,
+    /// Its Undo (`dispatch::put_back`).
+    pub back: Option<Back>,
+    /// The names its acts are recorded under (`acts::Act::act`): how an
+    /// act finds the Undo of the action that did it.
+    pub records: &'static [&'static str],
 }
 
 /// A type of object.
@@ -216,6 +246,12 @@ pub struct TypeDecl {
     pub fields: &'static [FieldDecl],
     pub actions: &'static [ActionDecl],
     pub phase: u8,
+    /// Its reader: every object of the type on this device (`objects`);
+    /// none for a type whose events another part raises (mail at its fetch,
+    /// calls from the phone's history).
+    pub read: Option<Reader>,
+    /// What happened to one of its objects (`objects`).
+    pub happened: Option<Happened>,
 }
 
 impl TypeDecl {
@@ -329,13 +365,18 @@ const fn event(id: &'static str, phase: u8) -> EventDecl {
 
 // ---------------------------------------------------------------- the types
 
+/// An action declared for a later phase: no callback yet, nothing to put back.
+const LATER: ActionDecl = ActionDecl { id: "", group: "self", params: &[], writes: Writes::Notice, undo: true, once: "rules-once-record", refuses: &[], phase: 7, run: None, back: None, records: &[] };
+
 /// A message (mail).
 const MESSAGE: TypeDecl = TypeDecl {
     id: "message",
     feature: None,
     group: "sent",
     phase: 1,
-    events: &[event("arrives", 1), event("is-sent", 2), event("is-said-spam", 3)],
+    read: None,
+    happened: None,
+    events: &[event("arrives", 1), event("is-sent", 2), event("is-said-spam", 7)],
     fields: &[
         field("sender", &[test("is", Value::Addresses)], true),
         field("sender-domain", &[test("is", Value::Domains)], true),
@@ -361,34 +402,43 @@ const MESSAGE: TypeDecl = TypeDecl {
         FieldDecl { id: "kind", tests: CHOICE_TESTS, choices: KINDS, open: true, proof: false, phase: 1 },
         // Written from a task (its draft was the task's): what "Send marks the task done" reads.
         later("for-task", &[test("exists", Value::None), test("missing", Value::None)], 2),
-        // The amount a message about money states (`payments::detect`): what a planned movement takes.
-        later("amount", &[test("above", Value::Number), test("below", Value::Number)], 3),
-        // Your spam filter's verdict, which the Porch reads (phase 3: the filter itself stays a learner, never a rule).
-        FieldDecl { id: "spam", tests: CHOICE_TESTS, choices: &[Choice { id: "spam", phase: 3 }, Choice { id: "doubt", phase: 3 }], open: false, proof: false, phase: 3 },
+        // The amount a message about money states (`payments::detect`): what a planned movement takes (money, batch 3).
+        later("amount", &[test("above", Value::Number), test("below", Value::Number)], 5),
+        // Your spam filter's verdict, which the Porch reads (with the mail filters' fold: the filter itself stays a learner, never a rule).
+        FieldDecl { id: "spam", tests: CHOICE_TESTS, choices: &[Choice { id: "spam", phase: 7 }, Choice { id: "doubt", phase: 7 }], open: false, proof: false, phase: 7 },
         // The folder it arrived in: the inbox, or your provider's spam folder.
-        later("folder", &[test("is", Value::Text)], 3),
+        later("folder", &[test("is", Value::Text)], 7),
     ],
     actions: &[
         ActionDecl {
             id: "tie-to-project",
+            group: "tie",
             params: &[ParamDecl { id: "project", value: Value::Project, required: true, fixed: true, from: &["project"] }],
             writes: Writes::Tie,
             undo: true,
             once: "rules-once-tie",
             refuses: &["rules-refused-no-project"],
             phase: 1,
+            run: Some(super::dispatch::run_tie_to_project),
+            back: Some(super::dispatch::back_project_tie),
+            records: &["tie"],
         },
         ActionDecl {
             id: "give-topic",
+            group: "self",
             params: &[param("topic", Value::Topic, true)],
             writes: Writes::Topic,
             undo: true,
             once: "rules-once-topic",
             refuses: &["rules-refused-no-topic", "rules-refused-your-word", "rules-refused-no-id"],
             phase: 1,
+            run: Some(super::dispatch::run_give_topic),
+            back: Some(super::dispatch::back_topic),
+            records: &["topic"],
         },
         ActionDecl {
             id: "keep-attachments",
+            group: "make",
             params: &[
                 ParamDecl { id: "type", value: Value::FileType, required: false, fixed: true, from: &[] },
                 param("name", Value::Text, false),
@@ -401,26 +451,96 @@ const MESSAGE: TypeDecl = TypeDecl {
             once: "rules-once-paper",
             refuses: &["rules-refused-infected", "rules-refused-too-large", "rules-refused-write", "rules-refused-no-papers"],
             phase: 1,
+            run: Some(super::dispatch::run_keep_attachments),
+            back: Some(super::dispatch::back_paper),
+            records: &["paper"],
         },
-        ActionDecl { id: "move-to-folder", params: &[param("folder", Value::Text, true)], writes: Writes::MailFolder, undo: true, once: "rules-once-server", refuses: &[], phase: 4 },
-        ActionDecl { id: "archive", params: &[], writes: Writes::MailFolder, undo: true, once: "rules-once-server", refuses: &[], phase: 4 },
-        ActionDecl { id: "junk", params: &[], writes: Writes::MailFolder, undo: true, once: "rules-once-server", refuses: &[], phase: 4 },
-        ActionDecl { id: "mark-read", params: &[], writes: Writes::MailMark, undo: true, once: "rules-once-server", refuses: &[], phase: 4 },
-        ActionDecl { id: "flag", params: &[], writes: Writes::MailMark, undo: true, once: "rules-once-server", refuses: &[], phase: 4 },
-        ActionDecl { id: "keyword", params: &[param("name", Value::Text, true)], writes: Writes::MailMark, undo: true, once: "rules-once-server", refuses: &[], phase: 4 },
-        ActionDecl { id: "trash", params: &[], writes: Writes::Trash, undo: false, once: "rules-once-server", refuses: &["rules-refused-deletes"], phase: 4 },
-        ActionDecl { id: "never-topic", params: &[param("topic", Value::Topic, true)], writes: Writes::Topic, undo: true, once: "rules-once-topic", refuses: &[], phase: 4 },
-        ActionDecl { id: "tie-to-task", params: &[], writes: Writes::Tie, undo: true, once: "rules-once-tie", refuses: &[], phase: 3 },
+        ActionDecl { id: "move-to-folder", params: &[param("folder", Value::Text, true)], writes: Writes::MailFolder, once: "rules-once-server", ..LATER },
+        ActionDecl { id: "archive", writes: Writes::MailFolder, once: "rules-once-server", ..LATER },
+        ActionDecl { id: "junk", writes: Writes::MailFolder, once: "rules-once-server", ..LATER },
+        ActionDecl { id: "mark-read", writes: Writes::MailMark, once: "rules-once-server", ..LATER },
+        ActionDecl { id: "flag", writes: Writes::MailMark, once: "rules-once-server", ..LATER },
+        ActionDecl { id: "keyword", params: &[param("name", Value::Text, true)], writes: Writes::MailMark, once: "rules-once-server", ..LATER },
+        ActionDecl { id: "trash", writes: Writes::Trash, undo: false, once: "rules-once-server", refuses: &["rules-refused-deletes"], ..LATER },
+        ActionDecl { id: "never-topic", params: &[param("topic", Value::Topic, true)], writes: Writes::Topic, once: "rules-once-topic", ..LATER },
+        // A GitHub notice tied to its issue's task: its preset runs as today; "Tie it to…" ties any object.
+        ActionDecl { id: "tie-to-task", group: "tie", writes: Writes::Tie, once: "rules-once-tie", ..LATER },
         // Its site's notice folded into one row on the Porch: tied to the site whose mail it is (`announced_by`).
-        ActionDecl { id: "tie-to-site", params: &[], writes: Writes::Tie, undo: true, once: "rules-once-tie", refuses: &["rules-refused-no-site"], phase: 2 },
+        ActionDecl {
+            id: "tie-to-site",
+            group: "tie",
+            params: &[],
+            writes: Writes::Tie,
+            undo: true,
+            once: "rules-once-tie",
+            refuses: &["rules-refused-no-site"],
+            phase: 2,
+            run: Some(super::dispatch::run_tie_to_site),
+            back: Some(super::dispatch::back_message_tie),
+            records: &["site"],
+        },
         // A sign-in notice filed with the code its sender sent just before (within `engine::CODE_BEFORE`).
-        ActionDecl { id: "join-code", params: &[], writes: Writes::Tie, undo: true, once: "rules-once-tie", refuses: &["rules-refused-no-code"], phase: 2 },
+        ActionDecl {
+            id: "join-code",
+            group: "tie",
+            params: &[],
+            writes: Writes::Tie,
+            undo: true,
+            once: "rules-once-tie",
+            refuses: &["rules-refused-no-code"],
+            phase: 2,
+            run: Some(super::dispatch::run_join_code),
+            back: Some(super::dispatch::back_message_tie),
+            records: &["code"],
+        },
         // A delivery report said on the message you sent that it reports (its Message-ID in the report).
-        ActionDecl { id: "tie-to-sent", params: &[], writes: Writes::Tie, undo: true, once: "rules-once-tie", refuses: &["rules-refused-no-sent"], phase: 2 },
+        ActionDecl {
+            id: "tie-to-sent",
+            group: "tie",
+            params: &[],
+            writes: Writes::Tie,
+            undo: true,
+            once: "rules-once-tie",
+            refuses: &["rules-refused-no-sent"],
+            phase: 2,
+            run: Some(super::dispatch::run_tie_to_sent),
+            back: Some(super::dispatch::back_message_tie),
+            records: &["sent"],
+        },
         // Leaving a list sends a request or a message: never a rule's (a press of yours, as today).
-        ActionDecl { id: "leave-list", params: &[], writes: Writes::Send, undo: true, once: "rules-once-server", refuses: &["rules-refused-sends"], phase: 4 },
+        ActionDecl { id: "leave-list", writes: Writes::Send, once: "rules-once-server", refuses: &["rules-refused-sends"], ..LATER },
     ],
 };
+
+/// The areas a task is for (`tasks::Task::area`).
+pub const AREAS: &[Choice] = &[Choice { id: "work", phase: 3 }, Choice { id: "admin", phase: 3 }, Choice { id: "leisure", phase: 3 }, Choice { id: "personal", phase: 3 }];
+
+/// A task's types (`tasks::KINDS`).
+pub const TASK_TYPES: &[Choice] = &[
+    Choice { id: "call", phase: 3 },
+    Choice { id: "write", phase: 3 },
+    Choice { id: "online", phase: 3 },
+    Choice { id: "out", phase: 3 },
+    Choice { id: "read", phase: 3 },
+    Choice { id: "think", phase: 3 },
+    Choice { id: "make", phase: 3 },
+];
+
+/// A task's priority, as `objects::priority_word` reads it.
+pub const PRIORITIES: &[Choice] = &[Choice { id: "high", phase: 3 }, Choice { id: "medium", phase: 3 }, Choice { id: "low", phase: 3 }];
+
+/// What a task takes (`tasks::Task::energy`).
+pub const ENERGIES: &[Choice] = &[Choice { id: "light", phase: 3 }, Choice { id: "heavy", phase: 3 }, Choice { id: "rest", phase: 3 }];
+
+const PRESENT: &[Test] = &[test("exists", Value::None), test("missing", Value::None)];
+const NUMBER_TESTS: &[Test] = &[test("above", Value::Number), test("below", Value::Number)];
+const CONTAINS: &[Test] = &[test("contains", Value::Text), test("not-contains", Value::Text)];
+const WORDS: &[Test] = &[test("has-words", Value::Words)];
+const SAME_TEXT: &[Test] = &[test("is", Value::Text), test("is-not", Value::Text)];
+
+const fn choice(id: &'static str, choices: &'static [Choice]) -> FieldDecl {
+    FieldDecl { id, tests: CHOICE_TESTS, choices, open: false, proof: false, phase: 3 }
+}
 
 /// A task.
 const TASK: TypeDecl = TypeDecl {
@@ -428,22 +548,45 @@ const TASK: TypeDecl = TypeDecl {
     feature: None,
     group: "kept",
     phase: 2,
-    events: &[event("is-made", 2), event("is-done", 2), event("is-put-off", 3), event("comes-due", 2)],
+    read: Some(super::objects::tasks_here),
+    happened: Some(super::objects::task_happened),
+    events: &[
+        event("is-made", 2),
+        event("is-done", 2),
+        event("comes-due", 2),
+        event("is-put-off", 3),
+        event("changes", 3),
+        event("is-set-aside", 3),
+        event("last-step-done", 3),
+        event("is-deleted", 3),
+    ],
     fields: &[
-        later("title", &[test("has-words", Value::Words)], 2),
+        later("title", WORDS, 2),
         later("list", &[test("is", Value::List)], 2),
         later("project", &[test("is", Value::Project), test("is-not", Value::Project)], 2),
         later("tag", &[test("is", Value::Text)], 2),
         later("contact", &[test("is", Value::Contact)], 2),
-        later("draft", &[test("exists", Value::None), test("missing", Value::None)], 2),
+        later("draft", PRESENT, 2),
+        choice("area", AREAS),
+        choice("type", TASK_TYPES),
+        choice("priority", PRIORITIES),
+        later("estimate", NUMBER_TESTS, 3),
+        choice("energy", ENERGIES),
+        later("date", PRESENT, 3),
+        later("repeats", PRESENT, 3),
+        later("place", CONTAINS, 3),
+        later("billable", PRESENT, 3),
+        later("notes", WORDS, 3),
+        later("supplies", PRESENT, 3),
     ],
     actions: &[
         ActionDecl {
             id: "make",
+            group: "make",
             params: &[
                 param("model", Value::Model, true),
                 ParamDecl { id: "project", value: Value::Project, required: false, fixed: true, from: &["project"] },
-                ParamDecl { id: "title", value: Value::Text, required: false, fixed: true, from: &["subject"] },
+                ParamDecl { id: "title", value: Value::Text, required: false, fixed: true, from: &["subject", "title", "name"] },
                 param("days", Value::Number, false),
                 // The task list it goes to, when not its model's (a preset's model is Sioul's own).
                 ParamDecl { id: "list", value: Value::List, required: false, fixed: true, from: &[] },
@@ -453,18 +596,107 @@ const TASK: TypeDecl = TypeDecl {
             once: "rules-once-made",
             refuses: &["rules-refused-no-model", "rules-refused-no-list", "rules-refused-read-only", "rules-refused-no-project"],
             phase: 1,
+            run: Some(super::dispatch::run_make_task),
+            back: Some(super::dispatch::back_made_task),
+            records: &["task"],
         },
         // Its target found from what triggered the rule: after a call, the task to call back whom it
-        // was with (`call-back`'s); after a message sent, the task whose draft it was.
-        ActionDecl { id: "mark-done", params: &[], writes: Writes::Task, undo: true, once: "rules-once-record", refuses: &["rules-refused-read-only", "rules-refused-no-task", "rules-refused-open-steps"], phase: 1 },
-        // A missed call's task (`callback`): one open task per person, the call's time added to it.
-        ActionDecl { id: "call-back", params: &[], writes: Writes::Task, undo: true, once: "rules-once-call", refuses: &["rules-refused-no-card", "rules-refused-read-only"], phase: 1 },
-        ActionDecl { id: "set-date", params: &[param("date", Value::Date, true)], writes: Writes::Task, undo: true, once: "rules-once-record", refuses: &["rules-refused-read-only"], phase: 3 },
-        ActionDecl { id: "tag", params: &[param("tag", Value::Text, true)], writes: Writes::Task, undo: true, once: "rules-once-record", refuses: &["rules-refused-read-only"], phase: 3 },
-        ActionDecl { id: "move-to-list", params: &[param("list", Value::List, true)], writes: Writes::Task, undo: true, once: "rules-once-record", refuses: &["rules-refused-read-only"], phase: 3 },
-        ActionDecl { id: "add-step", params: &[param("title", Value::Text, true)], writes: Writes::Task, undo: true, once: "rules-once-made", refuses: &["rules-refused-read-only"], phase: 3 },
-        ActionDecl { id: "set-aside", params: &[], writes: Writes::Task, undo: true, once: "rules-once-record", refuses: &["rules-refused-read-only"], phase: 3 },
-        ActionDecl { id: "estimate", params: &[], writes: Writes::Task, undo: true, once: "rules-once-record", refuses: &["rules-refused-read-only"], phase: 3 },
+        // was with (`call-back`'s); after a message sent, the task whose draft it was; after anything
+        // else, the tasks tied to it.
+        ActionDecl {
+            id: "mark-done",
+            group: "self",
+            params: &[],
+            writes: Writes::Task,
+            undo: true,
+            once: "rules-once-record",
+            refuses: &["rules-refused-read-only", "rules-refused-no-task", "rules-refused-open-steps"],
+            phase: 1,
+            run: Some(super::dispatch::run_mark_done),
+            back: Some(super::dispatch::back_closed),
+            records: &["closed", "done"],
+        },
+        // A missed call's task (`callback`): one open task per person, the call's time added to it (`wiring::call`).
+        ActionDecl {
+            id: "call-back",
+            group: "make",
+            params: &[],
+            writes: Writes::Task,
+            undo: true,
+            once: "rules-once-call",
+            refuses: &["rules-refused-no-card", "rules-refused-read-only"],
+            phase: 1,
+            run: None,
+            back: Some(super::dispatch::back_joined),
+            records: &["joined"],
+        },
+        ActionDecl {
+            id: "set-date",
+            group: "self",
+            params: &[param("days", Value::Number, true)],
+            writes: Writes::Task,
+            undo: true,
+            once: "rules-once-record",
+            refuses: &["rules-refused-read-only", "rules-refused-no-task"],
+            phase: 3,
+            run: Some(super::kept::run_set_date),
+            back: Some(super::kept::back_task_edit),
+            records: &["dated"],
+        },
+        ActionDecl {
+            id: "tag",
+            group: "self",
+            params: &[param("tag", Value::Text, true)],
+            writes: Writes::Task,
+            undo: true,
+            once: "rules-once-record",
+            refuses: &["rules-refused-read-only", "rules-refused-no-task"],
+            phase: 3,
+            run: Some(super::kept::run_tag_task),
+            back: Some(super::kept::back_task_edit),
+            records: &["tagged"],
+        },
+        ActionDecl {
+            id: "move-to-list",
+            group: "self",
+            params: &[param("list", Value::List, true)],
+            writes: Writes::Task,
+            undo: true,
+            once: "rules-once-record",
+            refuses: &["rules-refused-read-only", "rules-refused-no-task", "rules-refused-no-list"],
+            phase: 3,
+            run: Some(super::kept::run_move_to_list),
+            back: Some(super::kept::back_task_moved),
+            records: &["listed"],
+        },
+        ActionDecl {
+            id: "add-step",
+            group: "make",
+            params: &[param("title", Value::Text, true)],
+            writes: Writes::Task,
+            undo: true,
+            once: "rules-once-made",
+            refuses: &["rules-refused-read-only", "rules-refused-no-task"],
+            phase: 3,
+            run: Some(super::kept::run_add_step),
+            back: Some(super::dispatch::back_made_task),
+            records: &["step"],
+        },
+        ActionDecl {
+            id: "set-aside",
+            group: "self",
+            params: &[],
+            writes: Writes::Task,
+            undo: true,
+            once: "rules-once-record",
+            refuses: &["rules-refused-read-only", "rules-refused-no-task", "rules-refused-open-steps"],
+            phase: 3,
+            run: Some(super::kept::run_set_aside),
+            back: Some(super::kept::back_task_edit),
+            records: &["aside"],
+        },
+        // A task's first estimate (preset B.7): its own module, as today.
+        ActionDecl { id: "estimate", group: "self", writes: Writes::Task, ..LATER },
     ],
 };
 
@@ -474,32 +706,145 @@ const EVENT: TypeDecl = TypeDecl {
     feature: None,
     group: "kept",
     phase: 2,
-    events: &[event("is-made", 2), event("moves", 2), event("starts-soon", 3), event("is-over", 2)],
+    read: Some(super::objects::events_here),
+    happened: Some(super::objects::event_happened),
+    events: &[event("is-made", 2), event("moves", 2), event("is-over", 2), event("starts-soon", 3), event("is-cancelled", 3), event("changes", 3), event("is-deleted", 3)],
     fields: &[
-        later("title", &[test("has-words", Value::Words)], 2),
+        later("title", WORDS, 2),
         later("calendar", &[test("is", Value::List)], 2),
         later("project", &[test("is", Value::Project), test("is-not", Value::Project)], 2),
-        later("guests", &[test("exists", Value::None), test("missing", Value::None)], 2),
+        later("guests", PRESENT, 2),
+        later("place", CONTAINS, 3),
+        later("category", SAME_TEXT, 3),
+        later("all-day", PRESENT, 3),
+        later("tentative", PRESENT, 3),
+        later("contact", &[test("is", Value::Contact)], 3),
     ],
     actions: &[
-        ActionDecl { id: "make", params: &[param("calendar", Value::List, true), param("title", Value::Text, true)], writes: Writes::Event, undo: true, once: "rules-once-made", refuses: &["rules-refused-read-only"], phase: 3 },
-        ActionDecl { id: "move", params: &[param("minutes", Value::Number, true)], writes: Writes::Event, undo: true, once: "rules-once-record", refuses: &["rules-refused-meeting", "rules-refused-read-only"], phase: 3 },
-        ActionDecl { id: "pause", params: &[], writes: Writes::Event, undo: true, once: "rules-once-record", refuses: &["rules-refused-meeting"], phase: 3 },
-        ActionDecl { id: "answer", params: &[], writes: Writes::Event, undo: true, once: "rules-once-record", refuses: &["rules-refused-meeting"], phase: 3 },
+        ActionDecl {
+            id: "make",
+            group: "make",
+            params: &[
+                param("calendar", Value::List, true),
+                ParamDecl { id: "title", value: Value::Text, required: false, fixed: true, from: &["subject", "title", "name"] },
+                param("days", Value::Number, false),
+                param("time", Value::Time, false),
+                param("minutes", Value::Number, false),
+            ],
+            writes: Writes::Event,
+            undo: true,
+            once: "rules-once-made",
+            refuses: &["rules-refused-read-only", "rules-refused-no-list"],
+            phase: 3,
+            run: Some(super::kept::run_make_event),
+            back: Some(super::kept::back_made_event),
+            records: &["event"],
+        },
+        ActionDecl {
+            id: "move",
+            group: "self",
+            params: &[param("minutes", Value::Number, true)],
+            writes: Writes::Event,
+            undo: true,
+            once: "rules-once-record",
+            refuses: &["rules-refused-meeting", "rules-refused-read-only", "rules-refused-no-event", "rules-refused-all-day"],
+            phase: 3,
+            run: Some(super::kept::run_move_event),
+            back: Some(super::kept::back_event_edit),
+            records: &["shifted"],
+        },
+        ActionDecl {
+            id: "give-category",
+            group: "self",
+            params: &[param("category", Value::Text, true)],
+            writes: Writes::Event,
+            undo: true,
+            once: "rules-once-record",
+            refuses: &["rules-refused-meeting", "rules-refused-read-only", "rules-refused-no-event"],
+            phase: 3,
+            run: Some(super::kept::run_event_category),
+            back: Some(super::kept::back_event_edit),
+            records: &["categorised"],
+        },
+        // A series paused on the days it pauses for (preset D.6, the clock's).
+        ActionDecl { id: "pause", writes: Writes::Event, refuses: &["rules-refused-meeting"], phase: 6, ..LATER },
+        // A reply a guest sent applied to your meeting (preset D.5): never an invitation answered, which
+        // would go to its organizer by mail. Its preset's own module, as today.
+        ActionDecl { id: "apply-reply", writes: Writes::Event, refuses: &["rules-refused-meeting"], phase: 3, ..LATER },
     ],
 };
 
+/// A note of the notes' folder.
+const NOTE: TypeDecl = TypeDecl {
+    id: "note",
+    feature: None,
+    group: "kept",
+    phase: 3,
+    read: Some(super::objects::notes_here),
+    happened: Some(super::objects::note_happened),
+    events: &[event("is-made", 3), event("changes", 3), event("box-ticked", 3), event("is-deleted", 3)],
+    fields: &[later("title", WORDS, 3), later("folder", &[test("is", Value::Text), test("contains", Value::Text)], 3), later("tag", SAME_TEXT, 3), later("tied", PRESENT, 3)],
+    actions: &[ActionDecl {
+        id: "tag",
+        group: "self",
+        params: &[param("tag", Value::Text, true)],
+        writes: Writes::Note,
+        undo: true,
+        once: "rules-once-record",
+        refuses: &["rules-refused-no-note"],
+        phase: 3,
+        run: Some(super::kept::run_tag_note),
+        back: Some(super::kept::back_note),
+        records: &["note-tag"],
+    }],
+};
+
+/// A card of your address books.
+const CONTACT: TypeDecl = TypeDecl {
+    id: "contact",
+    feature: None,
+    group: "kept",
+    phase: 3,
+    read: Some(super::objects::contacts_here),
+    happened: Some(super::objects::contact_happened),
+    events: &[event("is-made", 3), event("changes", 3), event("birthday-nears", 3), event("is-deleted", 3)],
+    fields: &[
+        later("name", WORDS, 3),
+        later("organisation", CONTAINS, 3),
+        later("group", SAME_TEXT, 3),
+        later("book", &[test("is", Value::Text)], 3),
+        later("email", PRESENT, 3),
+        later("phone", PRESENT, 3),
+        later("place", CONTAINS, 3),
+    ],
+    actions: &[ActionDecl {
+        id: "add-to-group",
+        group: "self",
+        params: &[param("group", Value::Text, true)],
+        writes: Writes::Card,
+        undo: true,
+        once: "rules-once-record",
+        refuses: &["rules-refused-read-only", "rules-refused-card-gone"],
+        phase: 3,
+        run: Some(super::kept::run_add_to_group),
+        back: Some(super::kept::back_card),
+        records: &["grouped"],
+    }],
+};
+
 /// A money movement: a record of yours, never a payment. Here for the
-/// budgets' mail rules, which `readers` shows (phase 3).
+/// budgets' mail rules, which `readers` shows (money, batch 3).
 const MOVEMENT: TypeDecl = TypeDecl {
     id: "movement",
     feature: None,
     group: "money",
-    phase: 3,
-    events: &[event("appears", 3), event("did-not-leave", 3), event("day-comes", 3)],
+    phase: 5,
+    read: None,
+    happened: None,
+    events: &[event("appears", 5), event("did-not-leave", 5), event("day-comes", 5)],
     fields: &[],
     actions: &[
-        ActionDecl { id: "join", params: &[], writes: Writes::Movement, undo: true, once: "rules-once-record", refuses: &[], phase: 3 },
+        ActionDecl { id: "join", writes: Writes::Movement, phase: 5, ..LATER },
         ActionDecl {
             id: "plan",
             params: &[
@@ -509,32 +854,28 @@ const MOVEMENT: TypeDecl = TypeDecl {
                 param("label", Value::Text, false),
                 param("preset", Value::Text, false),
             ],
+            group: "make",
             writes: Writes::Movement,
-            undo: true,
             once: "rules-once-made",
-            refuses: &[],
-            phase: 3,
+            phase: 5,
+            ..LATER
         },
     ],
 };
 
-/// The types the presets name whose events and actions come later (phase 3),
-/// with no fields yet.
-const fn later_type(id: &'static str, group: &'static str, events: &'static [EventDecl], actions: &'static [ActionDecl]) -> TypeDecl {
-    TypeDecl { id, feature: None, group, phase: 3, events, fields: &[], actions }
+/// The types the presets name whose events and actions come in a later
+/// batch, with no fields yet: papers, letters and sites (4), money (5), the clock (6).
+const fn later_type(id: &'static str, group: &'static str, phase: u8, events: &'static [EventDecl], actions: &'static [ActionDecl]) -> TypeDecl {
+    TypeDecl { id, feature: None, group, phase, events, fields: &[], actions, read: None, happened: None }
 }
 
-const fn later_action(id: &'static str, writes: Writes) -> ActionDecl {
-    ActionDecl { id, params: &[], writes, undo: true, once: "rules-once-record", refuses: &[], phase: 3 }
-}
-
-const SUPPLY: TypeDecl = later_type("supply", "money", &[event("runs-low", 3), event("comes-in", 3)], &[later_action("take-out", Writes::Supply)]);
-const PAPER: TypeDecl = later_type("paper", "kept", &[event("renewal-nears", 3)], &[later_action("keep", Writes::Paper)]);
-const LETTER: TypeDecl = later_type("letter", "sent", &[event("scan-arrives", 3)], &[later_action("read", Writes::Letter)]);
-const CONTRACT: TypeDecl = later_type("contract", "money", &[event("notice-nears", 3)], &[]);
-const INVOICE: TypeDecl = later_type("invoice", "money", &[event("is-issued", 3), event("is-due", 3)], &[]);
-const SITE: TypeDecl = later_type("site", "moments", &[event("offers-file", 3), event("notifies", 3)], &[]);
-const CLOCK: TypeDecl = later_type("clock", "moments", &[event("moment-begins", 3), event("day-comes", 3)], &[]);
+const SUPPLY: TypeDecl = later_type("supply", "money", 5, &[event("runs-low", 5), event("comes-in", 5)], &[ActionDecl { id: "take-out", writes: Writes::Supply, phase: 5, ..LATER }]);
+const PAPER: TypeDecl = later_type("paper", "kept", 4, &[event("renewal-nears", 4)], &[ActionDecl { id: "keep", group: "make", writes: Writes::Paper, phase: 4, ..LATER }]);
+const LETTER: TypeDecl = later_type("letter", "sent", 4, &[event("scan-arrives", 4)], &[ActionDecl { id: "read", writes: Writes::Letter, phase: 4, ..LATER }]);
+const CONTRACT: TypeDecl = later_type("contract", "money", 5, &[event("notice-nears", 5)], &[]);
+const INVOICE: TypeDecl = later_type("invoice", "money", 5, &[event("is-issued", 5), event("is-due", 5)], &[]);
+const SITE: TypeDecl = later_type("site", "moments", 4, &[event("offers-file", 4), event("notifies", 4)], &[]);
+const CLOCK: TypeDecl = later_type("clock", "moments", 6, &[event("moment-begins", 6), event("day-comes", 6)], &[]);
 
 /// Which way a call went: theirs ("in"), yours ("out").
 pub const WAYS: &[Choice] = &[Choice { id: "in", phase: 1 }, Choice { id: "out", phase: 1 }];
@@ -545,15 +886,18 @@ pub const ANSWERED: &[Choice] = &[Choice { id: "yes", phase: 1 }, Choice { id: "
 /// A call of one of your phones (`calls::Object`, `wiring::call`): read
 /// from the phone's history once the call ended, except `rings`, the moment
 /// the phone's screening decides (Java's, within milliseconds: `decline` is
-/// that screening's, never the engine's).
+/// that screening's, never the engine's). Its rules run on the phone that
+/// had the call (`wiring::call`), which raises its events from the phone's history.
 const CALL: TypeDecl = TypeDecl {
     id: "call",
     feature: None,
     group: "sent",
     phase: 1,
+    read: None,
+    happened: None,
     // `rings` is the screening's moment alone (`offered`); `comes-in`: any call of theirs, once
     // it ended; `voicemail`: a voicemail left, as the phone's history says it. `ends` comes later.
-    events: &[event("rings", 1), event("comes-in", 2), event("is-missed", 1), event("is-answered", 1), event("voicemail", 2), event("ends", 3)],
+    events: &[event("rings", 1), event("comes-in", 2), event("is-missed", 1), event("is-answered", 1), event("voicemail", 2), event("ends", 6)],
     fields: &[
         // Their card, when your address books have the number: "someone you know".
         field("card", &[test("exists", Value::None), test("missing", Value::None), test("is", Value::Contact)], false),
@@ -569,23 +913,27 @@ const CALL: TypeDecl = TypeDecl {
         // The phone, by the name you gave it or its system's.
         field("phone", &[test("is", Value::Text), test("is-not", Value::Text)], false),
     ],
-    actions: &[ActionDecl { id: "decline", params: &[], writes: Writes::Call, undo: false, once: "rules-once-screening", refuses: &[], phase: 1 }],
+    actions: &[ActionDecl { id: "decline", group: "self", params: &[], writes: Writes::Call, undo: false, once: "rules-once-screening", refuses: &[], phase: 1, run: None, back: None, records: &[] }],
 };
 
 /// What an action can follow: the "when"s whose object it acts on, each
-/// `"<type>"` or `"<type>/<event>"`; any, when none is said. A message's
-/// actions, a task from a model and a notice follow a message; the task to
-/// call them back follows a missed call (its line says "Missed call at …"),
-/// its closing a call in which you spoke; declining a call, the moment it rings.
+/// `"<type>"` or `"<type>/<event>"`; anything offered as a "when", when none
+/// is said. A message's actions follow a message; the task to call them back
+/// follows a missed call (its line says "Missed call at …"), marking a task
+/// done anything but a missed call, a ringing or a call nobody answered; an
+/// action on a note or a card, that note or card; declining a call, the
+/// moment it rings. A notice, a task from a model, "Tie it to…" and the
+/// actions on a task or an appointment (the object itself, or the ones tied
+/// to it) follow anything.
 pub fn after(then_kind: &str, action: &str) -> &'static [&'static str] {
     match (then_kind, action) {
         ("task", "call-back") => &["call/is-missed", "call/voicemail"],
-        ("task", "mark-done") => &["call/is-answered", "message/is-sent"],
+        ("task", "mark-done") => &["call/is-answered", "message", "task", "event", "note", "contact"],
         ("call", "decline") => &["call/rings"],
         ("message", "keep-attachments" | "tie-to-site" | "join-code" | "tie-to-sent") => &["message/arrives"],
         ("message", _) => &["message"],
-        // A notice or a task from a model, after anything that happens but a call's ring.
-        ("task", "make") | ("none", "tell") => &["message", "task", "event", "call/comes-in", "call/is-missed", "call/is-answered", "call/voicemail"],
+        ("note", _) => &["note"],
+        ("contact", _) => &["contact"],
         _ => &[],
     }
 }
@@ -610,39 +958,86 @@ pub fn phase_one(when_kind: &str, event: &str, then_kind: &str, action: &str) ->
     }
 }
 
+/// Whether a Sioul of phase 2 ran this pair: phase 1's; a notice or a task
+/// from a model after a message, a call, a task or an appointment; the task a
+/// sent message was for, done; the message actions of phase 2. A pair named
+/// first in phase 3 (a task marked done after a message that arrived, an
+/// action after a note) needs phase 3 (`store::Rule::needed`).
+pub fn phase_two(when_kind: &str, event: &str, then_kind: &str, action: &str) -> bool {
+    let things = matches!(when_kind, "message" | "task" | "event") || (when_kind == "call" && event != "rings");
+    phase_one(when_kind, event, then_kind, action)
+        || (things && matches!((then_kind, action), ("task", "make") | ("none", "tell")))
+        || (when_kind == "message" && then_kind == "message")
+        || matches!((when_kind, event, then_kind, action), ("message", "is-sent", "task", "mark-done") | ("call", "voicemail", "task", "call-back"))
+}
+
 /// Whether the action `then_kind`/`action` can follow `when_kind`/`event` (`after`).
 pub fn follows(when_kind: &str, event: &str, then_kind: &str, action: &str) -> bool {
     let list = after(then_kind, action);
-    list.is_empty() || list.iter().any(|a| *a == when_kind || a.split_once('/').is_some_and(|(k, e)| k == when_kind && e == event))
+    if list.is_empty() {
+        return offered(when_kind, event) && of(when_kind).is_some_and(|t| !t.events.is_empty());
+    }
+    list.iter().any(|a| *a == when_kind || a.split_once('/').is_some_and(|(k, e)| k == when_kind && e == event))
 }
 
 /// Whether the engine does the action for a rule: declining a call is the
 /// phone's screening's alone, which decides before the phone rings, from
 /// what each phone's calls say (Settings ▸ Devices ▸ the phone's card ▸
-/// Calls): declared, read in the presets, never one of your rules'.
+/// Calls); applying a guest's reply is its preset's own module's: declared,
+/// read in the presets, never one of your rules'.
 pub fn by_engine(then_kind: &str, action: &str) -> bool {
-    !(then_kind == "call" && action == "decline")
+    !matches!((then_kind, action), ("call", "decline") | ("event", "apply-reply"))
 }
 
-/// Sioul itself: the action that belongs to no object.
+/// Whether a rule about `kind` needs a condition: for what others send you
+/// (mail, calls), always, since "any message" would touch hundreds; for
+/// what you keep yourself, its event is enough to hook on (the word of 4
+/// December 2026, B68: every object declares its events "so rules always
+/// have a condition to hook on").
+pub fn needs_condition(kind: &str) -> bool {
+    of(kind).is_none_or(|t| t.group != "kept")
+}
+
+/// Sioul itself: the actions that belong to no object.
 const SIOUL: TypeDecl = TypeDecl {
     id: "none",
     feature: None,
     group: "",
     phase: 1,
+    read: None,
+    happened: None,
     events: &[],
     fields: &[],
     actions: &[
         ActionDecl {
             id: "tell",
+            group: "tell",
             params: &[ParamDecl { id: "level", value: Value::Level, required: false, fixed: true, from: &[] }, param("words", Value::Text, false)],
             writes: Writes::Notice,
             undo: false,
             once: "rules-once-tell",
             refuses: &[],
             phase: 1,
+            run: Some(super::dispatch::run_tell),
+            back: None,
+            records: &[],
         },
-        later_action("do-not-disturb", Writes::Mode),
+        // "Tie it to…": the object that triggered the rule tied to a project or a card, named or found
+        // from it (its project, its sender's card, its contact). A note's tie goes into its front matter.
+        ActionDecl {
+            id: "tie",
+            group: "tie",
+            params: &[ParamDecl { id: "project", value: Value::Project, required: false, fixed: true, from: &["project"] }, ParamDecl { id: "contact", value: Value::Contact, required: false, fixed: true, from: &["card", "contact"] }],
+            writes: Writes::Tie,
+            undo: true,
+            once: "rules-once-tie",
+            refuses: &["rules-refused-no-target", "rules-refused-no-note"],
+            phase: 3,
+            run: Some(super::kept::run_tie),
+            back: Some(super::kept::back_tie),
+            records: &["tied", "note-tie"],
+        },
+        ActionDecl { id: "do-not-disturb", group: "tell", writes: Writes::Mode, phase: 6, ..LATER },
     ],
 };
 
@@ -651,8 +1046,18 @@ const SIOUL: TypeDecl = TypeDecl {
 /// (`TypeDecl::group`): a new type appears under its group by declaring itself.
 pub const GROUPS: &[&str] = &["sent", "kept", "money", "moments"];
 
+/// The groups of "What should Sioul do?", in the editor's order: to this
+/// object itself, make something from it, tie it to something, tell you.
+pub const ACTION_GROUPS: &[&str] = &["self", "make", "tie", "tell"];
+
+/// The declaration of the action whose acts are recorded under `act`
+/// (`ActionDecl::records`).
+pub fn recording(act: &str) -> Option<&'static ActionDecl> {
+    TYPES.iter().flat_map(|t| t.actions.iter()).find(|a| a.records.contains(&act))
+}
+
 /// Every type, in the order the editor offers them.
-pub const TYPES: &[TypeDecl] = &[MESSAGE, TASK, EVENT, MOVEMENT, SUPPLY, CALL, PAPER, LETTER, CONTRACT, INVOICE, SITE, CLOCK, SIOUL];
+pub const TYPES: &[TypeDecl] = &[MESSAGE, TASK, EVENT, NOTE, CONTACT, MOVEMENT, SUPPLY, CALL, PAPER, LETTER, CONTRACT, INVOICE, SITE, CLOCK, SIOUL];
 
 /// A type by its id.
 pub fn of(id: &str) -> Option<&'static TypeDecl> {
@@ -676,6 +1081,8 @@ pub struct Catalogue {
     pub types: Vec<TypeOut>,
     /// The groups the types are listed under when asking what happens (`GROUPS`), named.
     pub groups: Vec<GroupOut>,
+    /// The groups of "What should Sioul do?" (`ACTION_GROUPS`), named.
+    pub action_groups: Vec<GroupOut>,
     /// The levels of `tell`.
     pub levels: Vec<ChoiceOut>,
 }
@@ -752,6 +1159,8 @@ pub struct ParamOut {
 #[derive(Debug, Clone, Serialize)]
 pub struct ActionOut {
     pub id: &'static str,
+    /// Its group (`ActionDecl::group`).
+    pub group: &'static str,
     pub name: String,
     pub params: Vec<ParamOut>,
     pub writes: Writes,
@@ -812,6 +1221,7 @@ pub fn catalogue(tr: &Translator) -> Catalogue {
                 .iter()
                 .map(|a| ActionOut {
                     id: a.id,
+                    group: a.group,
                     name: tr.text(&format!("rules-action-{}-{}", t.id, a.id), None),
                     params: a
                         .params
@@ -822,7 +1232,7 @@ pub fn catalogue(tr: &Translator) -> Catalogue {
                             value: p.value,
                             required: p.required,
                             fixed: p.fixed,
-                            from: p.from.iter().map(|f| Named { id: f, name: field_name(tr, "message", f), available: true, phase: 1 }).collect(),
+                            from: p.from.iter().map(|f| Named { id: f, name: field_name(tr, TYPES.iter().find(|t| t.field(f).is_some()).map_or("message", |t| t.id), f), available: true, phase: 1 }).collect(),
                         })
                         .collect(),
                     writes: a.writes,
@@ -838,7 +1248,8 @@ pub fn catalogue(tr: &Translator) -> Catalogue {
         })
         .collect();
     let groups = GROUPS.iter().map(|g| GroupOut { id: g, name: tr.text(&format!("rules-group-{g}"), None) }).collect();
-    Catalogue { format: super::store::FORMAT, phase: PHASE, types, groups, levels: LEVELS.iter().map(|c| ChoiceOut { id: c.id, name: tr.text(&format!("rules-level-{}", c.id), None), available: true, phase: c.phase }).collect() }
+    let action_groups = ACTION_GROUPS.iter().map(|g| GroupOut { id: g, name: tr.text(&format!("rules-do-group-{g}"), None) }).collect();
+    Catalogue { format: super::store::FORMAT, phase: PHASE, types, groups, action_groups, levels: LEVELS.iter().map(|c| ChoiceOut { id: c.id, name: tr.text(&format!("rules-level-{}", c.id), None), available: true, phase: c.phase }).collect() }
 }
 
 // ---------------------------------------------------------------- presets
@@ -910,38 +1321,38 @@ const fn preset(id: &'static str, entry: &'static str, when: (&'static str, &'st
 /// is never a rule's), the sharing and the devices' dispatch, the
 /// trainings, files handed by other applications, the extensions' refresh.
 const PRESETS: &[PresetDecl] = &[
-    PresetDecl { with: &[("project", "from:project")], ..preset("conversation-follows-project", "A.2", ("message", "arrives"), ("message", "tie-to-project"), 3) },
-    PresetDecl { conditions: &[("sender-domain", "is", &["github.com"])], ..preset("github-mail", "A.4", ("message", "arrives"), ("message", "tie-to-task"), 3) },
-    PresetDecl { conditions: &[("spam", "is", &["spam"])], setting: Some("spam.actions"), ..preset("spam-filter-moves", "A.8", ("message", "arrives"), ("message", "junk"), 4) },
-    PresetDecl { conditions: &[("folder", "is", &["junk"]), ("circle", "is", &["known"])], with: &[("folder", "inbox")], setting: Some("spam.proven"), ..preset("proven-mail-brought-back", "A.9", ("message", "arrives"), ("message", "move-to-folder"), 4) },
-    PresetDecl { with: &[("topic", "from:topic")], ..preset("topics-given", "A.11", ("message", "arrives"), ("message", "give-topic"), 4) },
+    PresetDecl { with: &[("project", "from:project")], ..preset("conversation-follows-project", "A.2", ("message", "arrives"), ("message", "tie-to-project"), 7) },
+    PresetDecl { conditions: &[("sender-domain", "is", &["github.com"])], ..preset("github-mail", "A.4", ("message", "arrives"), ("message", "tie-to-task"), 7) },
+    PresetDecl { conditions: &[("spam", "is", &["spam"])], setting: Some("spam.actions"), ..preset("spam-filter-moves", "A.8", ("message", "arrives"), ("message", "junk"), 7) },
+    PresetDecl { conditions: &[("folder", "is", &["junk"]), ("circle", "is", &["known"])], with: &[("folder", "inbox")], setting: Some("spam.proven"), ..preset("proven-mail-brought-back", "A.9", ("message", "arrives"), ("message", "move-to-folder"), 7) },
+    PresetDecl { with: &[("topic", "from:topic")], ..preset("topics-given", "A.11", ("message", "arrives"), ("message", "give-topic"), 7) },
     PresetDecl { conditions: &[("kind", "is", CODES)], with: &[("level", "now")], ..preset("codes-told", "A.12", ("message", "arrives"), ("none", "tell"), 1) },
-    PresetDecl { with: &[("level", "now")], setting: Some("reminders.mail"), params: &[("newsletters", "reminders.mail_newsletters")], ..preset("new-mail-told", "A.14", ("message", "arrives"), ("none", "tell"), 3) },
-    PresetDecl { setting: Some("mail.leave_on_spam"), ..preset("spam-leaves-list", "A.6", ("message", "is-said-spam"), ("message", "leave-list"), 4) },
-    PresetDecl { conditions: &[("kind", "is", &["invitation"])], ..preset("invitation-replies-read", "D.5", ("message", "arrives"), ("event", "answer"), 3) },
-    PresetDecl { conditions: &[("kind", "is", MONEY)], with: &[("amount", "from:amount")], ..preset("money-mail-planned", "F.1", ("message", "arrives"), ("movement", "plan"), 3) },
-    PresetDecl { conditions: &[("kind", "is", MONEY)], ..preset("money-mail-joined", "F.2", ("message", "arrives"), ("movement", "join"), 3) },
-    preset("site-announced", "I.4", ("message", "arrives"), ("message", "tie-to-site"), 3),
-    preset("supplies-used", "B.1", ("task", "is-done"), ("supply", "take-out"), 3),
-    PresetDecl { params: &[("list", "supplies.list")], ..preset("resupply-task", "B.2", ("supply", "runs-low"), ("task", "make"), 3) },
-    preset("repeating-task-next-turn", "B.3", ("task", "is-done"), ("task", "set-date"), 3),
+    PresetDecl { with: &[("level", "now")], setting: Some("reminders.mail"), params: &[("newsletters", "reminders.mail_newsletters")], ..preset("new-mail-told", "A.14", ("message", "arrives"), ("none", "tell"), 7) },
+    PresetDecl { setting: Some("mail.leave_on_spam"), ..preset("spam-leaves-list", "A.6", ("message", "is-said-spam"), ("message", "leave-list"), 7) },
+    PresetDecl { conditions: &[("kind", "is", &["invitation"])], ..preset("invitation-replies-read", "D.5", ("message", "arrives"), ("event", "apply-reply"), 3) },
+    PresetDecl { conditions: &[("kind", "is", MONEY)], with: &[("amount", "from:amount")], ..preset("money-mail-planned", "F.1", ("message", "arrives"), ("movement", "plan"), 5) },
+    PresetDecl { conditions: &[("kind", "is", MONEY)], ..preset("money-mail-joined", "F.2", ("message", "arrives"), ("movement", "join"), 5) },
+    preset("site-announced", "I.4", ("message", "arrives"), ("message", "tie-to-site"), 7),
+    preset("supplies-used", "B.1", ("task", "is-done"), ("supply", "take-out"), 5),
+    PresetDecl { params: &[("list", "supplies.list")], ..preset("resupply-task", "B.2", ("supply", "runs-low"), ("task", "make"), 5) },
+    preset("repeating-task-next-turn", "B.3", ("task", "is-done"), ("task", "set-date"), 7),
     preset("bigger-task-closes", "B.4", ("task", "is-done"), ("task", "mark-done"), 2),
     PresetDecl { with: &[("level", "now")], setting: Some("reminders.waits"), ..preset("wait-over-told", "B.5", ("task", "is-done"), ("none", "tell"), 2) },
-    preset("time-blocks-follow", "B.6", ("task", "is-put-off"), ("event", "move"), 3),
-    preset("first-estimate", "B.7", ("task", "is-made"), ("task", "estimate"), 3),
+    preset("time-blocks-follow", "B.6", ("task", "is-put-off"), ("event", "move"), 7),
+    preset("first-estimate", "B.7", ("task", "is-made"), ("task", "estimate"), 7),
     PresetDecl { with: &[("level", "now")], params: &[("days", "reminders.asked_days")], ..preset("date-asked-reminded", "C.3", ("task", "comes-due"), ("none", "tell"), 2) },
     PresetDecl { with: &[("level", "now")], params: &[("minutes", "reminders.before_event")], ..preset("event-reminded", "C.3", ("event", "starts-soon"), ("none", "tell"), 2) },
     preset("preparation-set-aside", "D.1", ("event", "is-over"), ("task", "set-aside"), 2),
     preset("paired-task-follows", "D.2", ("event", "moves"), ("task", "set-date"), 2),
-    PresetDecl { with: &[("level", "now")], ..preset("child-event-asked", "D.3", ("event", "is-made"), ("none", "tell"), 3) },
-    preset("child-event-follow-up", "D.3", ("event", "is-over"), ("task", "make"), 3),
-    PresetDecl { with: &[("level", "now")], ..preset("conflict-said", "D.4", ("event", "moves"), ("none", "tell"), 3) },
-    preset("series-paused", "D.6", ("clock", "day-comes"), ("event", "pause"), 3),
-    preset("availability-mirrored", "D.7", ("event", "is-made"), ("event", "make"), 3),
-    preset("plan-fills-days", "C.1", ("clock", "day-comes"), ("task", "set-date"), 3),
-    preset("do-not-disturb-by-reasons", "C.7", ("clock", "moment-begins"), ("none", "do-not-disturb"), 3),
-    PresetDecl { with: &[("level", "now")], ..preset("work-hours-over", "C.11", ("clock", "moment-begins"), ("none", "tell"), 3) },
-    PresetDecl { with: &[("level", "now")], ..preset("books-thresholds", "C.12", ("invoice", "is-issued"), ("none", "tell"), 3) },
+    PresetDecl { with: &[("level", "now")], ..preset("child-event-asked", "D.3", ("event", "is-made"), ("none", "tell"), 7) },
+    preset("child-event-follow-up", "D.3", ("event", "is-over"), ("task", "make"), 7),
+    PresetDecl { with: &[("level", "now")], ..preset("conflict-said", "D.4", ("event", "moves"), ("none", "tell"), 7) },
+    preset("series-paused", "D.6", ("clock", "day-comes"), ("event", "pause"), 6),
+    preset("availability-mirrored", "D.7", ("event", "is-made"), ("event", "make"), 7),
+    preset("plan-fills-days", "C.1", ("clock", "day-comes"), ("task", "set-date"), 6),
+    preset("do-not-disturb-by-reasons", "C.7", ("clock", "moment-begins"), ("none", "do-not-disturb"), 6),
+    PresetDecl { with: &[("level", "now")], ..preset("work-hours-over", "C.11", ("clock", "moment-begins"), ("none", "tell"), 6) },
+    PresetDecl { with: &[("level", "now")], ..preset("books-thresholds", "C.12", ("invoice", "is-issued"), ("none", "tell"), 5) },
     // Each phone's screening, in Java, before the phone rings: as today.
     preset("calls-screened", "E.1", ("call", "rings"), ("call", "decline"), 1),
     // Run by the engine (`wiring::call`): their switches and choices in the Presets tab.
@@ -953,18 +1364,23 @@ const PRESETS: &[PresetDecl] = &[
     PresetDecl { conditions: &[("kind", "is", &["sign-in-notice"])], ..preset("sign-in-joins-code", "A.18", ("message", "arrives"), ("message", "join-code"), 2) },
     PresetDecl { conditions: &[("kind", "is", &["site-waits"])], ..preset("site-notice-folds", "I.6", ("message", "arrives"), ("message", "tie-to-site"), 2) },
     PresetDecl { conditions: &[("kind", "is", &["bounce"])], ..preset("bounce-said", "A.19", ("message", "arrives"), ("message", "tie-to-sent"), 2) },
-    preset("bank-line-joined", "F.3", ("movement", "appears"), ("movement", "join"), 3),
-    preset("budget-presets-counted", "F.4", ("movement", "day-comes"), ("movement", "plan"), 3),
-    PresetDecl { with: &[("level", "now")], ..preset("contract-notice-told", "F.6", ("contract", "notice-nears"), ("none", "tell"), 3) },
-    PresetDecl { with: &[("level", "now")], params: &[("days", "reminders.payment_days")], ..preset("invoice-due-told", "F.7", ("invoice", "is-due"), ("none", "tell"), 3) },
-    preset("letter-read", "G.1", ("letter", "scan-arrives"), ("letter", "read"), 3),
-    PresetDecl { with: &[("level", "now")], ..preset("paper-renewal-told", "G.2", ("paper", "renewal-nears"), ("none", "tell"), 3) },
-    preset("site-file-kept", "G.3", ("site", "offers-file"), ("paper", "keep"), 3),
+    preset("bank-line-joined", "F.3", ("movement", "appears"), ("movement", "join"), 5),
+    preset("budget-presets-counted", "F.4", ("movement", "day-comes"), ("movement", "plan"), 5),
+    PresetDecl { with: &[("level", "now")], ..preset("contract-notice-told", "F.6", ("contract", "notice-nears"), ("none", "tell"), 5) },
+    PresetDecl { with: &[("level", "now")], params: &[("days", "reminders.payment_days")], ..preset("invoice-due-told", "F.7", ("invoice", "is-due"), ("none", "tell"), 5) },
+    preset("letter-read", "G.1", ("letter", "scan-arrives"), ("letter", "read"), 4),
+    PresetDecl { with: &[("level", "now")], ..preset("paper-renewal-told", "G.2", ("paper", "renewal-nears"), ("none", "tell"), 4) },
+    preset("site-file-kept", "G.3", ("site", "offers-file"), ("paper", "keep"), 4),
 ];
 
 /// Presets the engine could run but whose own module runs them already:
 /// a rule made from one would tell twice.
 const BESIDE_ITS_OWN: &[&str] = &["codes-told"];
+
+/// Presets whose own module runs them, which a rule of yours would now do a
+/// second time (what you keep needs no condition since phase 3): never offered
+/// beside their module, until they move into the engine.
+const RUN_ELSEWHERE: &[&str] = &["bigger-task-closes", "wait-over-told", "date-asked-reminded", "event-reminded", "preparation-set-aside", "paired-task-follows", "invitation-replies-read"];
 
 /// Presets the rules' engine runs (`wiring::call` for calls, `engine` for
 /// the others): no module of their own; their switch and choices are theirs
@@ -997,7 +1413,7 @@ pub fn presets() -> Vec<Preset> {
         .map(|p| {
             let rule = preset_rule(p);
             // A preset whose own module still tells what it says (the codes' notice) is never offered beside it.
-            let offered = available(p.phase) && rule.problem().is_none() && !BESIDE_ITS_OWN.contains(&p.id);
+            let offered = available(p.phase) && rule.problem().is_none() && !BESIDE_ITS_OWN.contains(&p.id) && (BY_ENGINE.contains(&p.id) || !RUN_ELSEWHERE.contains(&p.id));
             let runs = if BY_ENGINE.contains(&p.id) { "engine" } else { "as-today" };
             Preset { id: p.id, entry: p.entry, rule, setting: p.setting, params: p.params.iter().map(|&(param, key)| PresetParam { param, key }).collect(), runs, phase: p.phase, offered }
         })
@@ -1153,7 +1569,7 @@ mod tests {
         let by: Vec<(&str, Vec<&str>)> = GROUPS.iter().map(|g| (*g, TYPES.iter().filter(|t| t.group == *g).map(|t| t.id).collect())).collect();
         assert_eq!(
             by,
-            [("sent", vec!["message", "call", "letter"]), ("kept", vec!["task", "event", "paper"]), ("money", vec!["movement", "supply", "contract", "invoice"]), ("moments", vec!["site", "clock"])]
+            [("sent", vec!["message", "call", "letter"]), ("kept", vec!["task", "event", "note", "contact", "paper"]), ("money", vec!["movement", "supply", "contract", "invoice"]), ("moments", vec!["site", "clock"])]
         );
         let tr = crate::i18n::Translator::new("en");
         let catalogue = catalogue(&tr);
@@ -1172,9 +1588,26 @@ mod tests {
                 ("task", "is-made"),
                 ("task", "is-done"),
                 ("task", "comes-due"),
+                ("task", "is-put-off"),
+                ("task", "changes"),
+                ("task", "is-set-aside"),
+                ("task", "last-step-done"),
+                ("task", "is-deleted"),
                 ("event", "is-made"),
                 ("event", "moves"),
                 ("event", "is-over"),
+                ("event", "starts-soon"),
+                ("event", "is-cancelled"),
+                ("event", "changes"),
+                ("event", "is-deleted"),
+                ("note", "is-made"),
+                ("note", "changes"),
+                ("note", "box-ticked"),
+                ("note", "is-deleted"),
+                ("contact", "is-made"),
+                ("contact", "changes"),
+                ("contact", "birthday-nears"),
+                ("contact", "is-deleted"),
                 ("call", "rings"),
                 ("call", "comes-in"),
                 ("call", "is-missed"),
@@ -1184,7 +1617,46 @@ mod tests {
         );
         assert!(!offered("call", "rings") && offered("call", "is-missed"), "a call's ring is the screening's alone");
         let actions: Vec<(&str, &str)> = TYPES.iter().flat_map(|t| t.actions.iter().filter(|a| available(a.phase) && forbidden(a.writes).is_none() && by_engine(t.id, a.id)).map(move |a| (t.id, a.id))).collect();
-        assert_eq!(actions, [("message", "tie-to-project"), ("message", "give-topic"), ("message", "keep-attachments"), ("message", "tie-to-site"), ("message", "join-code"), ("message", "tie-to-sent"), ("task", "make"), ("task", "mark-done"), ("task", "call-back"), ("none", "tell")]);
+        assert_eq!(
+            actions,
+            [
+                ("message", "tie-to-project"),
+                ("message", "give-topic"),
+                ("message", "keep-attachments"),
+                ("message", "tie-to-site"),
+                ("message", "join-code"),
+                ("message", "tie-to-sent"),
+                ("task", "make"),
+                ("task", "mark-done"),
+                ("task", "call-back"),
+                ("task", "set-date"),
+                ("task", "tag"),
+                ("task", "move-to-list"),
+                ("task", "add-step"),
+                ("task", "set-aside"),
+                ("event", "make"),
+                ("event", "move"),
+                ("event", "give-category"),
+                ("note", "tag"),
+                ("contact", "add-to-group"),
+                ("none", "tell"),
+                ("none", "tie")
+            ]
+        );
+        // Phase 3: every action the engine runs has its callback, and every one that can be undone its Undo.
+        for t in TYPES {
+            for a in t.actions.iter().filter(|a| available(a.phase) && forbidden(a.writes).is_none() && by_engine(t.id, a.id)) {
+                assert!(a.run.is_some() || (t.id, a.id) == ("task", "call-back"), "{}/{}: no callback", t.id, a.id);
+                assert!(!a.undo || a.back.is_some() || a.records.is_empty(), "{}/{}: no Undo", t.id, a.id);
+                assert!(a.records.iter().all(|r| recording(r).is_some_and(|d| d.id == a.id || d.records.contains(r))), "{}/{}", t.id, a.id);
+                assert!(ACTION_GROUPS.contains(&a.group), "{}/{}: group {}", t.id, a.id, a.group);
+            }
+        }
+        // A note's and a card's own actions follow them alone; Tie it to…, a notice, a task from a model, anything.
+        assert!(follows("note", "box-ticked", "note", "tag") && !follows("message", "arrives", "note", "tag") && !follows("task", "is-done", "contact", "add-to-group"));
+        assert!(follows("contact", "birthday-nears", "none", "tell") && follows("note", "changes", "none", "tie") && follows("contact", "is-made", "task", "make"));
+        assert!(follows("message", "arrives", "task", "mark-done") && !phase_two("message", "arrives", "task", "mark-done"), "new in phase 3");
+        assert!(!needs_condition("task") && !needs_condition("note") && needs_condition("message") && needs_condition("call"));
         // Phase 2: a notice and a task from a model after calls, tasks and events; the task a sent message was for, done.
         assert!(follows("message", "arrives", "task", "make") && follows("call", "is-missed", "task", "make") && follows("task", "is-done", "none", "tell") && follows("event", "moves", "task", "make"));
         assert!(follows("message", "is-sent", "task", "mark-done") && !follows("message", "is-sent", "message", "keep-attachments") && !follows("call", "rings", "none", "tell"));
@@ -1206,7 +1678,7 @@ mod tests {
                 assert_eq!(ids.len(), f.choices.len());
             }
         }
-        assert_eq!(of("task").and_then(|t| t.action("make")).and_then(|a| a.param("title")).map(|p| p.from), Some(&["subject"][..]));
+        assert_eq!(of("task").and_then(|t| t.action("make")).and_then(|a| a.param("title")).map(|p| p.from), Some(&["subject", "title", "name"][..]), "a message's subject, a task's, an event's or a note's title, a card's name");
         // The call presets: two run by the engine, offered to copy; the screening's never.
         let presets = presets();
         let of_id = |id: &str| presets.iter().find(|p| p.id == id).unwrap();

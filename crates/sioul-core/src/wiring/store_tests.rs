@@ -241,7 +241,7 @@ fn a_rule_is_changed_in_its_place_and_put_back() {
     assert_eq!(read.get(&first).unwrap().runs(), crate::wiring::declare::available(2), "{:?}", read.get(&first).unwrap().problem());
     // What a Sioul of phase 1 makes of it: a key it does not know, so the rule is kept and never run nor edited.
     let mut older = read.get(&first).unwrap().clone();
-    older.needs = 3;
+    older.needs = crate::wiring::declare::PHASE + 1;
     assert_eq!(older.problem(), Some("rules-problem-newer"), "a later phase's rule is never run here");
     Rules::change(&path, |rules| rules.put(before.clone(), 1_795_400_000)).unwrap().unwrap();
     assert!(std::fs::read_to_string(&path).unwrap().contains("needs = 2"), "back to what phase 1 runs, the key stays: never lowered");
@@ -257,12 +257,13 @@ fn a_later_phase_s_rule_is_never_rewritten_nor_lowered() {
     let dir = scratch("later");
     let path = dir.join(FILE);
     let id = Rules::change(&path, |rules| rules.put(tax_rule(), 1_795_000_000)).unwrap().unwrap();
-    // A newer Sioul marks it as of phase 3.
-    let text = std::fs::read_to_string(&path).unwrap().replacen(&format!("id = \"{id}\"\n"), &format!("id = \"{id}\"\nneeds = 3\n"), 1);
+    // A newer Sioul marks it as of its own phase.
+    let newer = crate::wiring::declare::PHASE + 1;
+    let text = std::fs::read_to_string(&path).unwrap().replacen(&format!("id = \"{id}\"\n"), &format!("id = \"{id}\"\nneeds = {newer}\n"), 1);
     std::fs::write(&path, &text).unwrap();
     let read = Rules::load(&path).unwrap();
     let later = read.get(&id).unwrap().clone();
-    assert_eq!((later.needs, later.problem()), (3, Some("rules-problem-newer")));
+    assert_eq!((later.needs, later.problem()), (newer, Some("rules-problem-newer")));
     let mut edited = later.clone();
     edited.then = Then { kind: "none".into(), action: "tell".into(), with: BTreeMap::new() };
     assert_eq!(Rules::change(&path, |rules| rules.put(edited.clone(), 1_795_100_000)).unwrap(), Err("rules-problem-newer".to_string()));
@@ -270,7 +271,7 @@ fn a_later_phase_s_rule_is_never_rewritten_nor_lowered() {
     assert_eq!(Rules::change(&path, |rules| rules.put(edited, 1_795_100_000)).unwrap(), Err("rules-problem-newer".to_string()), "whatever the editor sends");
     assert_eq!(std::fs::read_to_string(&path).unwrap(), text, "nothing written");
     // Of this phase: kept at 2 though phase 1 would do.
-    let text = text.replace("needs = 3", "needs = 2");
+    let text = text.replace(&format!("needs = {newer}"), "needs = 2");
     std::fs::write(&path, &text).unwrap();
     let two = Rules::load(&path).unwrap().get(&id).unwrap().clone();
     assert_eq!(two.needed(), 1);

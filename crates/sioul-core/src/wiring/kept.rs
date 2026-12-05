@@ -1,0 +1,591 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright © 2026 Aurélien Pierre
+
+//! The actions on what you keep (docs/rules.md, "What you keep"), each a
+//! callback its declaration names (`declare::ActionDecl::run`) and its Undo
+//! (`declare::ActionDecl::back`):
+//!
+//! - on a task: set its date asked, give it a tag, move it to a list, add a
+//!   step, set it aside; on the task that triggered the rule, else on the
+//!   tasks tied to what did (`links.toml`);
+//! - on an appointment: make one, move it, give it a category; never a
+//!   meeting with guests, never in a calendar you may only read (the vdir's
+//!   one door refuses them besides, `agenda::guard`);
+//! - on a note: a tag, in its front matter alone, never its text;
+//! - on a card: add it to a group; never made, merged, renamed nor removed;
+//! - "Tie it to…": the object tied to a project or a card, named or found
+//!   from it; a note's tie in its front matter.
+//!
+//! Each change is recorded with what it replaced (`acts::Act::was`) and its
+//! file's digest as the rule left it: Undo puts it back only while the file
+//! is still so, and leaves what you changed since.
+
+use crate::agentwrites::FileChange;
+use crate::links::{self, Edge};
+use crate::tasks::{Status, Task, TaskEdit};
+use crate::vdir::{Collection, Kind};
+use crate::wiring::acts::Act;
+use crate::wiring::dispatch::{Call, Doing, Mode, Undoing, untie};
+use crate::wiring::engine::{self, Engine, digest};
+use crate::wiring::objects;
+use crate::wiring::store::Param;
+
+#[allow(unused_imports)]
+use crate::files::Probe as _;
+
+/// How "Tie it to…" ties the object to what it names (`links.toml`).
+pub const TIED: &str = "tied";
+
+/// A parameter's words: fixed, or taken from the object ("its project").
+fn param(c: &Call, key: &str) -> Option<String> {
+    match c.rule.then.with.get(key)? {
+        Param::From { from } => c.subject.field(from).into_iter().next(),
+        given => given.text().map(|t| t.trim().to_string()).filter(|t| !t.is_empty()),
+    }
+}
+
+/// A number parameter.
+fn number(c: &Call, key: &str) -> Option<i64> {
+    match c.rule.then.with.get(key)? {
+        Param::Number(n) => Some(*n),
+        Param::Text(t) => t.trim().parse().ok(),
+        _ => None,
+    }
+}
+
+/// The objects of `kind` an action acts on: the one that triggered the rule
+/// when it is of that kind, else those tied to it.
+fn targets(c: &Call, kind: links::Kind) -> Vec<String> {
+    let object = objects::base_of(&c.base.object).to_string();
+    if links::kind_of(&object) == kind {
+        return vec![object];
+    }
+    c.work.tied_of(&object, kind)
+}
+
+/// The instant the event happened, in this device's zone.
+fn stamp(e: &Engine, c: &Call) -> jiff::Zoned {
+    e.stamp(c.at)
+}
+
+// ---------------------------------------------------------------- tasks
+
+/// A task's file by its UID, in any list this device has.
+fn task_here(e: &Engine, uid: &str) -> Option<(Collection, std::path::PathBuf)> {
+    (e.all_lists)().into_iter().find_map(|l| {
+        let path = l.dir.join(format!("{uid}.ics"));
+        path.present().then_some((l, path))
+    })
+}
+
+/// Each task the action acts on, changed by `change` (its text and the
+/// task read from it, giving its new text and what it replaced; none: it
+/// holds already), written and recorded as `act`.
+fn edit_tasks(e: &Engine, c: &mut Call, act: &str, change: &dyn Fn(&str, &Task, &jiff::Zoned) -> Result<Option<(String, String)>, &'static str>) -> Result<Vec<Doing>, &'static str> {
+    let uids: Vec<String> = targets(c, links::Kind::Task).iter().map(|t| links::id_of(t)).collect();
+    if uids.is_empty() {
+        return Err("rules-refused-no-task");
+    }
+    let now = stamp(e, c);
+    let mut doings = Vec::new();
+    for uid in uids {
+        let Some((list, path)) = task_here(e, &uid) else { continue };
+        if list.read_only {
+            return Err("rules-refused-read-only");
+        }
+        let text = crate::files::read_to_string(&path).map_err(|_| "rules-refused-no-task")?;
+        let Some(task) = crate::tasks::task_of_text(&text, &e.zone) else { continue };
+        let result = links::task_uri(&uid);
+        let list_id = format!("{}/{}", list.account, list.id);
+        match change(&text, &task, &now)? {
+            None => doings.push(Doing { act: Act { act: act.into(), result, wrote: false, list: list_id, ..c.base.clone() }, ..Doing::default() }),
+            Some((after, was)) => {
+                if c.mode != Mode::Preview {
+                    crate::vdir::write_item(&path, &after).map_err(|_| "rules-refused-write")?;
+                }
+                let act = Act { act: act.into(), result, wrote: true, list: list_id, digest: digest(after.as_bytes()), was, ..c.base.clone() };
+                doings.push(Doing { act, files: vec![FileChange { path, before: Some(text), after: Some(after) }], ..Doing::default() });
+            }
+        }
+    }
+    Ok(doings)
+}
+
+/// Set its date asked: the given number of working days after the moment
+/// the rule's event happened.
+pub fn run_set_date(e: &Engine<'_>, c: &mut Call<'_, '_>) -> Result<Vec<Doing>, &'static str> {
+    let days = u32::try_from(number(c, "days").ok_or("rules-problem-param")?.max(0)).unwrap_or(0);
+    let due = e.workdays.date_asked(stamp(e, c).date(), days).to_string();
+    let zone = e.zone.clone();
+    edit_tasks(e, c, "dated", &|text, task, now| {
+        if task.due.get(..10) == Some(due.as_str()) {
+            return Ok(None);
+        }
+        let edit = TaskEdit { due: due.clone(), ..TaskEdit::of(task) };
+        crate::tasks::apply(text, &edit, &zone, now).map(|after| Some((after, task.due.clone()))).map_err(|_| "rules-refused-write")
+    })
+}
+
+/// Give it a tag (a category), once.
+pub fn run_tag_task(e: &Engine<'_>, c: &mut Call<'_, '_>) -> Result<Vec<Doing>, &'static str> {
+    let tag = param(c, "tag").ok_or("rules-problem-param")?;
+    let zone = e.zone.clone();
+    edit_tasks(e, c, "tagged", &|text, task, now| {
+        if task.categories.iter().any(|t| t.eq_ignore_ascii_case(&tag)) {
+            return Ok(None);
+        }
+        let mut edit = TaskEdit::of(task);
+        edit.categories.push(tag.clone());
+        crate::tasks::apply(text, &edit, &zone, now).map(|after| Some((after, tag.clone()))).map_err(|_| "rules-refused-write")
+    })
+}
+
+/// Set it aside (dropped, kept in the done list to bring back), when no step of it is still open.
+pub fn run_set_aside(e: &Engine<'_>, c: &mut Call<'_, '_>) -> Result<Vec<Doing>, &'static str> {
+    let zone = e.zone.clone();
+    for uid in targets(c, links::Kind::Task).iter().map(|t| links::id_of(t)) {
+        if let Some(task) = task_here(e, &uid).and_then(|(_, p)| crate::files::read_to_string(&p).ok()).and_then(|t| crate::tasks::task_of_text(&t, &zone))
+            && matches!(task.status, Status::NeedsAction | Status::InProcess)
+            && e.open_steps_or_waits(&uid, &task)
+        {
+            return Err("rules-refused-open-steps");
+        }
+    }
+    edit_tasks(e, c, "aside", &|text, task, now| {
+        if !matches!(task.status, Status::NeedsAction | Status::InProcess) {
+            return Ok(None);
+        }
+        crate::tasks::set_status(text, Status::Cancelled, &zone, now).map(|after| Some((after, format!("{:?}", task.status)))).map_err(|_| "rules-refused-write")
+    })
+}
+
+/// Move it to another task list: its file written there and taken out of the one it was in.
+pub fn run_move_to_list(e: &Engine<'_>, c: &mut Call<'_, '_>) -> Result<Vec<Doing>, &'static str> {
+    let named = param(c, "list").ok_or("rules-problem-param")?;
+    let to = (e.find_list)(&named).ok_or("rules-refused-no-list")?;
+    if to.read_only {
+        return Err("rules-refused-read-only");
+    }
+    let uids: Vec<String> = targets(c, links::Kind::Task).iter().map(|t| links::id_of(t)).collect();
+    if uids.is_empty() {
+        return Err("rules-refused-no-task");
+    }
+    let mut doings = Vec::new();
+    for uid in uids {
+        let Some((from, path)) = task_here(e, &uid) else { continue };
+        let result = links::task_uri(&uid);
+        let from_id = format!("{}/{}", from.account, from.id);
+        if from_id == named {
+            doings.push(Doing { act: Act { act: "listed".into(), result, list: named.clone(), ..c.base.clone() }, ..Doing::default() });
+            continue;
+        }
+        if from.read_only {
+            return Err("rules-refused-read-only");
+        }
+        let text = crate::files::read_to_string(&path).map_err(|_| "rules-refused-no-task")?;
+        let target = to.dir.join(path.file_name().unwrap_or_default());
+        if c.mode != Mode::Preview {
+            crate::vdir::write_item(&target, &text).map_err(|_| "rules-refused-write")?;
+            crate::vdir::remove_item(&path).map_err(|_| "rules-refused-write")?;
+        }
+        let act = Act { act: "listed".into(), result, wrote: true, list: named.clone(), digest: digest(text.as_bytes()), was: from_id, ..c.base.clone() };
+        doings.push(Doing { act, files: vec![FileChange { path, before: Some(text.clone()), after: None }, FileChange { path: target, before: None, after: Some(text) }], ..Doing::default() });
+    }
+    Ok(doings)
+}
+
+/// Add a step to it: a task of its own in the same list, its parent the
+/// task, its UID from the rule and the object (once on every device), tied
+/// to what triggered the rule as made.
+pub fn run_add_step(e: &Engine<'_>, c: &mut Call<'_, '_>) -> Result<Vec<Doing>, &'static str> {
+    let title = param(c, "title").map(|t| crate::masking::text(&t)).ok_or("rules-problem-param")?;
+    let parents: Vec<String> = targets(c, links::Kind::Task).iter().map(|t| links::id_of(t)).collect();
+    let Some((list, _)) = parents.first().and_then(|p| task_here(e, p)) else { return Err("rules-refused-no-task") };
+    if list.read_only {
+        return Err("rules-refused-read-only");
+    }
+    let parent = parents[0].clone();
+    let object = objects::base_of(&c.base.object).to_string();
+    let uid = engine::task_uid(&c.rule.id, &c.base.object);
+    let task = links::task_uri(&uid);
+    let path = list.dir.join(format!("{uid}.ics"));
+    let found = (e.known)(&uid) || path.present();
+    let stamp = stamp(e, c);
+    let mut doing = Doing { act: Act { act: "step".into(), result: task.clone(), wrote: !found, list: format!("{}/{}", list.account, list.id), ..c.base.clone() }, ..Doing::default() };
+    if !found {
+        let edit = TaskEdit { title, parent, ..TaskEdit::default() };
+        let text = crate::tasks::new_task(&edit, &uid, &e.zone, &stamp)
+            .and_then(|text| crate::tasks::add_lines(&text, &[format!("{}:{}", engine::RULE, crate::lines::escape(&c.rule.id))], &stamp))
+            .map_err(|_| "rules-refused-write")?;
+        doing.act.digest = digest(text.as_bytes());
+        if c.mode != Mode::Preview {
+            crate::vdir::write_item(&path, &text).map_err(|_| "rules-refused-write")?;
+        }
+        doing.files.push(FileChange { path, before: None, after: Some(text) });
+        if object != links::task_uri(&parents[0]) {
+            doing.ties.push(Edge { from: task, to: object, how: engine::MADE.into() });
+        }
+    }
+    Ok(vec![doing])
+}
+
+/// A change a rule made to a task, put back while its file is as the rule
+/// left it: its date asked as it was, its tag taken off, opened again.
+pub fn back_task_edit(act: &Act, u: &Undoing) -> Result<bool, String> {
+    let uid = links::id_of(&act.result);
+    let Some(path) = engine::task_file(&uid, &act.list, u.find_list, u.all_lists) else { return Ok(true) };
+    let text = crate::files::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if digest(text.as_bytes()) != act.digest {
+        return Ok(false);
+    }
+    let zone = crate::zone::current();
+    let now = jiff::Timestamp::from_millisecond(u.now_ms).unwrap_or(jiff::Timestamp::UNIX_EPOCH).to_zoned(zone.clone());
+    let task = crate::tasks::task_of_text(&text, &zone).ok_or("no task")?;
+    let back = match act.act.as_str() {
+        "dated" => crate::tasks::apply(&text, &TaskEdit { due: act.was.clone(), ..TaskEdit::of(&task) }, &zone, &now)?,
+        "tagged" => {
+            let mut edit = TaskEdit::of(&task);
+            edit.categories.retain(|t| !t.eq_ignore_ascii_case(&act.was));
+            crate::tasks::apply(&text, &edit, &zone, &now)?
+        }
+        "aside" => crate::tasks::set_status(&text, if act.was == "InProcess" { Status::InProcess } else { Status::NeedsAction }, &zone, &now)?,
+        _ => return Ok(true),
+    };
+    crate::vdir::write_item(&path, &back)?;
+    Ok(true)
+}
+
+/// A task a rule moved to another list: back in the list it was in, while it is as the rule left it.
+pub fn back_task_moved(act: &Act, u: &Undoing) -> Result<bool, String> {
+    let uid = links::id_of(&act.result);
+    let Some(path) = engine::task_file(&uid, &act.list, u.find_list, u.all_lists) else { return Ok(true) };
+    let text = crate::files::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if digest(text.as_bytes()) != act.digest {
+        return Ok(false);
+    }
+    let Some(list) = (u.find_list)(&act.was) else { return Ok(false) };
+    crate::vdir::write_item(&list.dir.join(path.file_name().unwrap_or_default()), &text)?;
+    crate::vdir::remove_item(&path)?;
+    Ok(true)
+}
+
+// ---------------------------------------------------------------- appointments
+
+/// A calendar by "account/id".
+fn calendar(id: &str) -> Option<Collection> {
+    crate::vdir::collections(Kind::Calendars).into_iter().find(|c| format!("{}/{}", c.account, c.id) == id)
+}
+
+/// An event's file by its UID, and its calendar.
+fn event_here(uid: &str) -> Option<(Collection, std::path::PathBuf)> {
+    let calendars = crate::vdir::collections(Kind::Calendars);
+    if let Some(found) = calendars.iter().find_map(|c| {
+        let path = c.dir.join(format!("{uid}.ics"));
+        path.present().then(|| (c.clone(), path))
+    }) {
+        return Some(found);
+    }
+    let event = crate::agenda::event_refs().into_iter().find(|e| e.uid == uid)?;
+    let path = std::path::PathBuf::from(&event.key);
+    let dir = path.parent()?.to_path_buf();
+    calendars.into_iter().find(|c| c.dir == dir).map(|c| (c, path))
+}
+
+/// Make an appointment: in the calendar the rule names (one you have, never
+/// one made), titled as the rule says or as its object, the given number of
+/// working days after the moment, at the given time for the given minutes
+/// (a whole day without a time); its UID from the rule and the object, once
+/// on every device; tied to its object as made. Never with guests.
+pub fn run_make_event(e: &Engine<'_>, c: &mut Call<'_, '_>) -> Result<Vec<Doing>, &'static str> {
+    let named = param(c, "calendar").ok_or("rules-problem-param")?;
+    let cal = calendar(&named).ok_or("rules-refused-no-list")?;
+    if cal.read_only {
+        return Err("rules-refused-read-only");
+    }
+    let title = param(c, "title").map(|t| crate::masking::text(&t)).or_else(|| c.subject.shown_title()).unwrap_or_default();
+    let days = u32::try_from(number(c, "days").unwrap_or(0).max(0)).unwrap_or(0);
+    let day = if days == 0 { stamp(e, c).date() } else { e.workdays.date_asked(stamp(e, c).date(), days) };
+    let minutes = number(c, "minutes").filter(|m| *m > 0).unwrap_or(60);
+    let edit = match param(c, "time").and_then(|t| jiff::civil::Time::strptime("%H:%M", t.trim()).ok()) {
+        Some(time) => {
+            let start = day.to_datetime(time);
+            let end = start.checked_add(jiff::Span::new().minutes(minutes)).map_err(|_| "rules-problem-value")?;
+            crate::agenda::EventEdit { title, start: start.strftime("%Y-%m-%dT%H:%M").to_string(), end: end.strftime("%Y-%m-%dT%H:%M").to_string(), ..crate::agenda::EventEdit::default() }
+        }
+        None => crate::agenda::EventEdit { title, start: day.to_string(), end: day.to_string(), all_day: true, ..crate::agenda::EventEdit::default() },
+    };
+    let object = objects::base_of(&c.base.object).to_string();
+    let uid = engine::task_uid(&c.rule.id, &c.base.object);
+    let event = links::event_uri(&uid);
+    let path = cal.dir.join(format!("{uid}.ics"));
+    let found = path.present() || c.work.tied(&event, &object, Some(engine::MADE));
+    let mut doing = Doing { act: Act { act: "event".into(), result: event.clone(), wrote: !found, list: named, ..c.base.clone() }, ..Doing::default() };
+    if !found {
+        let text = crate::agenda::new_event_with_uid(&edit, &uid, &e.zone).map_err(|_| "rules-refused-write")?;
+        let text = crate::agenda::add_lines(&text, &[format!("{}:{}", engine::RULE, crate::lines::escape(&c.rule.id))]).unwrap_or(text);
+        doing.act.digest = digest(text.as_bytes());
+        if c.mode != Mode::Preview {
+            crate::vdir::write_item(&path, &text).map_err(|_| "rules-refused-write")?;
+        }
+        doing.files.push(FileChange { path, before: None, after: Some(text) });
+        doing.ties.push(Edge { from: event, to: object, how: engine::MADE.into() });
+    }
+    Ok(vec![doing])
+}
+
+/// An appointment a rule made: taken out while it is as the rule left it, with its tie "made from".
+pub fn back_made_event(act: &Act, u: &Undoing) -> Result<bool, String> {
+    let uid = links::id_of(&act.result);
+    let Some(path) = calendar(&act.list).map(|c| c.dir.join(format!("{uid}.ics"))).filter(|p| p.present()).or_else(|| event_here(&uid).map(|(_, p)| p)) else { return Ok(true) };
+    if !crate::files::read(&path).is_ok_and(|bytes| digest(&bytes) == act.digest) {
+        return Ok(false);
+    }
+    crate::vdir::remove_item(&path)?;
+    let object = crate::wiring::dispatch::object_of(act);
+    untie(u.place, |e| !(e.how == engine::MADE && e.from == act.result && e.to == object))?;
+    Ok(true)
+}
+
+/// Each appointment the action acts on (the one that triggered the rule,
+/// else those tied to it), changed by `change`; refused for a meeting with
+/// guests or a calendar you may only read.
+fn edit_events(e: &Engine, c: &mut Call, act: &str, change: &dyn Fn(&str) -> Result<Option<(String, String)>, &'static str>) -> Result<Vec<Doing>, &'static str> {
+    let uids: Vec<String> = targets(c, links::Kind::Event).iter().map(|t| links::id_of(t)).collect();
+    if uids.is_empty() {
+        return Err("rules-refused-no-event");
+    }
+    let mut doings = Vec::new();
+    for uid in uids {
+        let Some((cal, path)) = event_here(&uid) else { continue };
+        if cal.read_only {
+            return Err("rules-refused-read-only");
+        }
+        let text = crate::files::read_to_string(&path).map_err(|_| "rules-refused-no-event")?;
+        if crate::agenda::meeting_with_others(&text, &e.own) || crate::agenda::with_others(&text) {
+            return Err("rules-refused-meeting");
+        }
+        let result = links::event_uri(&uid);
+        let list = format!("{}/{}", cal.account, cal.id);
+        match change(&text)? {
+            None => doings.push(Doing { act: Act { act: act.into(), result, list, ..c.base.clone() }, ..Doing::default() }),
+            Some((after, was)) => {
+                if c.mode != Mode::Preview {
+                    crate::vdir::write_item(&path, &after).map_err(|_| "rules-refused-meeting")?;
+                }
+                let act = Act { act: act.into(), result, wrote: true, list, digest: digest(after.as_bytes()), was, ..c.base.clone() };
+                doings.push(Doing { act, files: vec![FileChange { path, before: Some(text), after: Some(after) }], ..Doing::default() });
+            }
+        }
+    }
+    Ok(doings)
+}
+
+/// An appointment's times moved by `minutes` (earlier when below zero); a whole day is never moved by minutes.
+fn shifted(text: &str, minutes: i64, zone: &jiff::tz::TimeZone) -> Result<String, &'static str> {
+    let edit = crate::agenda::edit_of_text(text, zone).ok_or("rules-refused-no-event")?;
+    if edit.all_day {
+        return Err("rules-refused-all-day");
+    }
+    let shift = |wall: &str| -> Result<String, &'static str> {
+        let at = jiff::civil::DateTime::strptime("%Y-%m-%dT%H:%M", wall.get(..16).unwrap_or(wall)).map_err(|_| "rules-refused-no-event")?;
+        at.checked_add(jiff::Span::new().minutes(minutes)).map(|t| t.strftime("%Y-%m-%dT%H:%M").to_string()).map_err(|_| "rules-problem-value")
+    };
+    let edit = crate::agenda::EventEdit { start: shift(&edit.start)?, end: shift(&edit.end)?, ..edit };
+    crate::agenda::apply(text, &edit, zone).map_err(|_| "rules-refused-write")
+}
+
+/// Move it by a number of minutes (earlier when below zero).
+pub fn run_move_event(e: &Engine<'_>, c: &mut Call<'_, '_>) -> Result<Vec<Doing>, &'static str> {
+    let minutes = number(c, "minutes").ok_or("rules-problem-param")?;
+    let zone = e.zone.clone();
+    edit_events(e, c, "shifted", &|text| if minutes == 0 { Ok(None) } else { shifted(text, minutes, &zone).map(|after| Some((after, minutes.to_string()))) })
+}
+
+/// The line a category is written as.
+fn category_line(category: &str) -> String {
+    format!("CATEGORIES:{}", crate::lines::escape(category))
+}
+
+/// Give it a category, once.
+pub fn run_event_category(e: &Engine<'_>, c: &mut Call<'_, '_>) -> Result<Vec<Doing>, &'static str> {
+    let category = param(c, "category").ok_or("rules-problem-param")?;
+    let zone = e.zone.clone();
+    edit_events(e, c, "categorised", &|text| {
+        let has = crate::agenda::event_ref(text, "", &zone).is_some_and(|ev| ev.categories.iter().any(|k| k.eq_ignore_ascii_case(&category)));
+        if has {
+            return Ok(None);
+        }
+        crate::agenda::add_lines(text, &[category_line(&category)]).map(|after| Some((after, category.clone()))).ok_or("rules-refused-write")
+    })
+}
+
+/// A change a rule made to an appointment, put back while its file is as
+/// the rule left it: moved back, its category taken off.
+pub fn back_event_edit(act: &Act, _: &Undoing) -> Result<bool, String> {
+    let uid = links::id_of(&act.result);
+    let Some((_, path)) = event_here(&uid) else { return Ok(true) };
+    let text = crate::files::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if digest(text.as_bytes()) != act.digest {
+        return Ok(false);
+    }
+    let back = match act.act.as_str() {
+        "shifted" => shifted(&text, -act.was.parse::<i64>().unwrap_or(0), &crate::zone::current()).map_err(str::to_string)?,
+        "categorised" => {
+            let line = category_line(&act.was);
+            let kept: Vec<&str> = text.split_inclusive('\n').filter(|l| l.trim_end() != line).collect();
+            kept.concat()
+        }
+        _ => return Ok(true),
+    };
+    crate::vdir::write_item(&path, &back)?;
+    Ok(true)
+}
+
+// ---------------------------------------------------------------- notes
+
+/// The notes' folder on this device.
+fn notes_root(e: Option<&Engine>) -> Option<std::path::PathBuf> {
+    match e {
+        Some(e) => e.config.notes_root_path(),
+        None => crate::config::Config::load(&crate::config::default_path()).ok()?.notes_root_path(),
+    }
+}
+
+/// A note's front matter changed by `change` (none: it holds already),
+/// under the notes' lock, recorded as `act` with what it added.
+fn edit_note(e: &Engine, c: &mut Call, act: &str, result: String, added: String, change: &dyn Fn(&str) -> String) -> Result<Vec<Doing>, &'static str> {
+    let object = objects::base_of(&c.base.object).to_string();
+    let path = crate::notes::path_of(&object).ok_or("rules-refused-no-note")?;
+    let root = notes_root(Some(e)).ok_or("rules-refused-no-note")?;
+    let file = root.join(&path);
+    let preview = c.mode == Mode::Preview;
+    let done: Result<(String, String), String> = crate::notes::with_lock(|| {
+        let text = crate::files::read_to_string(&file).map_err(|e| e.to_string())?;
+        let after = change(&text);
+        if after != text && !preview {
+            crate::notes::write(&root, &path, &after)?;
+        }
+        Ok((text, after))
+    });
+    let (before, after) = done.map_err(|_| "rules-refused-no-note")?;
+    if before == after {
+        return Ok(vec![Doing { act: Act { act: act.into(), result, ..c.base.clone() }, ..Doing::default() }]);
+    }
+    let act = Act { act: act.into(), result, wrote: true, digest: digest(after.as_bytes()), was: added, ..c.base.clone() };
+    Ok(vec![Doing { act, files: vec![FileChange { path: file, before: Some(before), after: Some(after) }], ..Doing::default() }])
+}
+
+/// Give a note a tag, in its front matter's `tags`.
+pub fn run_tag_note(e: &Engine<'_>, c: &mut Call<'_, '_>) -> Result<Vec<Doing>, &'static str> {
+    let tag = param(c, "tag").ok_or("rules-problem-param")?;
+    let object = objects::base_of(&c.base.object).to_string();
+    let added = tag.clone();
+    edit_note(e, c, "note-tag", object, added, &|text| crate::notes::add_front_item(text, "tags", &tag))
+}
+
+/// A note's front matter as it was before a rule added to it, while it is
+/// as the rule left it: what it added taken out, only when adding it again
+/// gives the very text the rule left (no other change can be lost).
+pub fn back_note(act: &Act, _: &Undoing) -> Result<bool, String> {
+    let object = crate::wiring::dispatch::object_of(act);
+    let Some(path) = crate::notes::path_of(&object) else { return Ok(true) };
+    let Some(root) = notes_root(None) else { return Ok(false) };
+    let file = root.join(&path);
+    crate::notes::with_lock(|| {
+        let Ok(text) = crate::files::read_to_string(&file) else { return Ok(true) };
+        if digest(text.as_bytes()) != act.digest {
+            return Ok(false);
+        }
+        let (key, add): (&str, fn(&str, &str) -> String) = if act.act == "note-tie" { ("links", crate::notes::add_front_link) } else { ("tags", |t, v| crate::notes::add_front_item(t, "tags", v)) };
+        let value = if act.act == "note-tie" { act.result.clone() } else { act.was.clone() };
+        let (before, removed) = crate::notes::remove_front_item(&text, key, &value);
+        if !removed || add(&before, &value) != text {
+            return Ok(false);
+        }
+        crate::notes::write(&root, &path, &before)?;
+        Ok(true)
+    })
+}
+
+// ---------------------------------------------------------------- cards
+
+/// Add a card to a group (its CATEGORIES, which Nextcloud shows as groups), once.
+pub fn run_add_to_group(_: &Engine<'_>, c: &mut Call<'_, '_>) -> Result<Vec<Doing>, &'static str> {
+    let group = param(c, "group").ok_or("rules-problem-param")?;
+    let object = objects::base_of(&c.base.object).to_string();
+    let uid = links::id_of(&object);
+    let card = crate::contacts::all().into_iter().find(|k| k.uid == uid).ok_or("rules-refused-card-gone")?;
+    if card.read_only {
+        return Err("rules-refused-read-only");
+    }
+    if card.categories.iter().any(|k| k.eq_ignore_ascii_case(&group)) {
+        return Ok(vec![Doing { act: Act { act: "grouped".into(), result: object, list: card.place, ..c.base.clone() }, ..Doing::default() }]);
+    }
+    let path = std::path::PathBuf::from(&card.key);
+    let text = crate::files::read_to_string(&path).map_err(|_| "rules-refused-card-gone")?;
+    let after = crate::contacts::with_categories(&text, std::slice::from_ref(&group), &[]).ok_or("rules-refused-write")?;
+    if c.mode != Mode::Preview {
+        crate::vdir::write_item(&path, &after).map_err(|_| "rules-refused-read-only")?;
+    }
+    let act = Act { act: "grouped".into(), result: object, wrote: true, list: card.place, digest: digest(after.as_bytes()), was: group, ..c.base.clone() };
+    Ok(vec![Doing { act, files: vec![FileChange { path, before: Some(text), after: Some(after) }], ..Doing::default() }])
+}
+
+/// A card a rule added to a group: taken out of it while the card is as the rule left it.
+pub fn back_card(act: &Act, _: &Undoing) -> Result<bool, String> {
+    let uid = links::id_of(&act.result);
+    let Some(card) = crate::contacts::all().into_iter().find(|k| k.uid == uid) else { return Ok(true) };
+    let path = std::path::PathBuf::from(&card.key);
+    let text = crate::files::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    if digest(text.as_bytes()) != act.digest {
+        return Ok(false);
+    }
+    let back = crate::contacts::with_categories(&text, &[], std::slice::from_ref(&act.was)).ok_or("no card")?;
+    crate::vdir::write_item(&path, &back)?;
+    Ok(true)
+}
+
+// ---------------------------------------------------------------- Tie it to…
+
+/// "Tie it to…": the object tied to the project or the card the rule names,
+/// or the one found from it (its project, its sender's card, its contact):
+/// a tie in `links.toml` (`TIED`), found when it is there already; a note's
+/// in its front matter, as a tie you write there yourself.
+pub fn run_tie(e: &Engine<'_>, c: &mut Call<'_, '_>) -> Result<Vec<Doing>, &'static str> {
+    let project = param(c, "project").and_then(|id| e.store.as_ref().and_then(|s| s.get(&id)).map(|p| links::project_uri(&p.id)));
+    let contact = param(c, "contact").map(|uid| if uid.starts_with("sioul:contact/") { uid } else { links::contact_uri(&uid) });
+    let targets: Vec<String> = project.into_iter().chain(contact).collect();
+    if targets.is_empty() {
+        return Err("rules-refused-no-target");
+    }
+    let object = objects::base_of(&c.base.object).to_string();
+    let mut doings = Vec::new();
+    for to in targets {
+        if to == object {
+            continue;
+        }
+        if links::kind_of(&object) == links::Kind::Note {
+            let link = to.clone();
+            doings.extend(edit_note(e, c, "note-tie", to, String::new(), &|text| crate::notes::add_front_link(text, &link))?);
+            continue;
+        }
+        let there = c.work.tied(&object, &to, None);
+        let ties = if there { Vec::new() } else { vec![Edge { from: object.clone(), to: to.clone(), how: TIED.into() }] };
+        doings.push(Doing { act: Act { act: "tied".into(), result: to, wrote: !there, ..c.base.clone() }, ties, ..Doing::default() });
+    }
+    Ok(doings)
+}
+
+/// A tie "Tie it to…" made, taken apart; a note's, out of its front matter while the note is as the rule left it.
+pub fn back_tie(act: &Act, u: &Undoing) -> Result<bool, String> {
+    if act.act == "note-tie" {
+        return back_note(act, u);
+    }
+    let object = crate::wiring::dispatch::object_of(act);
+    untie(u.place, |e| !(e.how == TIED && ((e.from == object && e.to == act.result) || (e.to == object && e.from == act.result))))?;
+    Ok(true)
+}
+
+#[cfg(test)]
+#[path = "kept_tests.rs"]
+mod tests;

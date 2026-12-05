@@ -1461,6 +1461,8 @@ fn organized(path: &Path, text: Option<&str>) -> Result<(), String> {
 /// the agenda's layouts made before it are older. Every item's write and
 /// removal comes here, and says its kind to the window (`changes`).
 fn counted(path: &Path) {
+    // The type's signal for the rules (`wiring::signals`): a local write and the sync's the same.
+    crate::wiring::signals::raise_for(path);
     if path.starts_with(Kind::Calendars.root()) {
         crate::timeline::note_written();
         crate::changes::said(crate::changes::Kind::Calendars);
