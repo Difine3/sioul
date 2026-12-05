@@ -55,10 +55,9 @@ jobs:
         with:
           tool: cargo-llvm-cov
 
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: coverage
-          cache-on-failure: true
+      # No cache of its own: a weekly run compiles everything (instrumented,
+      # so nothing of the other workflows' caches would serve), and keeps the
+      # Actions cache's 10 GB for the builds of each push (caches.yml).
 
       - name: Folders for the tests
         run: |

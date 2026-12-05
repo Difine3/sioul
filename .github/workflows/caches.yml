@@ -1,0 +1,60 @@
+# Keeps the Actions cache under its 10 GB (docs/building.md, "The cache").
+#
+# rust-cache names each cache by its job's key, the system and a hash of
+# Cargo.lock and the toolchain: a change of either makes a new one beside the
+# last, which GitHub would only evict, oldest first, once all of them pass
+# 10 GB (5 December 2026: 10.5 GB in 20 caches, half of them stale). After
+# each run of "Build on three systems" on main, and once a week, this keeps
+# the newest cache of each key and system, deletes the older ones, and
+# deletes the caches of keys no workflow uses any more. Qt's own caches
+# (install-qt-action) are left as they are.
+
+name: Caches
+
+on:
+  workflow_run:
+    workflows: ["Build on three systems"]
+    types: [completed]
+    branches: [main]
+  schedule:
+    - cron: '7 5 * * 1'
+  workflow_dispatch:
+
+permissions:
+  actions: write
+
+concurrency:
+  group: caches
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    name: Keep the newest of each cache
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      # Keys of build.yml and coverage.yml before 5 December 2026.
+      GONE: 'v0-rust-qt6- v0-rust-coverage-'
+    steps:
+      - name: Prune
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" \
+            --jq '.actions_caches[] | [.id, .key, .created_at, .size_in_bytes] | @tsv' > caches.tsv
+          echo "$(wc -l < caches.tsv) caches, $(awk -F'\t' '{ s += $4 } END { printf "%.0f", s / 1048576 }' caches.tsv) MB"
+          # rust-cache's keys end with "-<hash of the lock file and toolchain>":
+          # the newest of each key without that hash stays.
+          sort -t "$(printf '\t')" -k3,3r caches.tsv | while IFS="$(printf '\t')" read -r id key created size; do
+            case "$key" in v0-rust-*) ;; *) continue ;; esac
+            for gone in $GONE; do
+              case "$key" in "$gone"*) echo "delete $key (a key no longer used)"; gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" > /dev/null || true; continue 2 ;; esac
+            done
+            prefix="${key%-*}"
+            if grep -qxF "$prefix" kept.txt 2> /dev/null; then
+              echo "delete $key ($created, an older one of $prefix)"
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" > /dev/null || true
+            else
+              echo "$prefix" >> kept.txt
+            fi
+          done
+          gh api "repos/$GITHUB_REPOSITORY/actions/cache/usage" --jq '"left: \(.active_caches_count) caches, \(.active_caches_size_in_bytes / 1048576 | floor) MB"'
