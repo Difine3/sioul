@@ -34,7 +34,8 @@
 //!   removes nothing (absence proves nothing). Nothing is written when nothing differs.
 //! - **Busy or free**: a lesson is written `TRANSP:OPAQUE` when the person
 //!   counts this agenda as their own busy time, `TRANSP:TRANSPARENT`
-//!   otherwise. The extension only suggests a default (`AgendaReply::busy`:
+//!   otherwise; a cancelled event is always written free, and comes back
+//!   busy when its service restores it. The extension only suggests a default (`AgendaReply::busy`:
 //!   Planity true, a pupil's Skolengo false); the person's per-agenda choice
 //!   (`[extensions.busy]`, resolved before the door is called; written by its
 //!   calendar's switch in Your agendas) decides. A lesson held with the other
@@ -278,6 +279,9 @@ fn marked(object: &str, uid: &str, category: &str, hash: &str, words: &Words, bu
     let source = lines::unfold(object);
     let mut out: Vec<String> = Vec::with_capacity(source.len() + 5);
     let (mut inside, mut titled, mut described) = (false, false, false);
+    // This VEVENT's own STATUS: a cancelled one is written free whatever the agenda's choice,
+    // so that a program that reads TRANSP alone never counts it as busy time.
+    let mut this_cancelled = false;
     // The extension's name first, then the event's own categories, each once (case and accents aside).
     let mut categories = vec![category.to_string()];
     for line in source {
@@ -286,6 +290,11 @@ fn marked(object: &str, uid: &str, category: &str, hash: &str, words: &Words, bu
         match name.as_str() {
             "BEGIN" if value.eq_ignore_ascii_case("VEVENT") => {
                 inside = true;
+                this_cancelled = false;
+                out.push(line);
+            }
+            "STATUS" if inside => {
+                this_cancelled = value.eq_ignore_ascii_case("CANCELLED");
                 out.push(line);
             }
             "END" if inside && value.eq_ignore_ascii_case("VEVENT") => {
@@ -299,7 +308,7 @@ fn marked(object: &str, uid: &str, category: &str, hash: &str, words: &Words, bu
                 if let Some(contact) = contact {
                     out.push(contact.to_string());
                 }
-                out.push(if busy { "TRANSP:OPAQUE" } else { "TRANSP:TRANSPARENT" }.into());
+                out.push(if busy && !this_cancelled { "TRANSP:OPAQUE" } else { "TRANSP:TRANSPARENT" }.into());
                 out.push(format!("{HASH_LINE}:{hash}"));
                 out.push(line);
                 inside = false;
@@ -928,6 +937,35 @@ mod tests {
         let done = take(EXT, &reply, &calendar, &words(), false).unwrap();
         assert_eq!((done.written, done.removed), (1, 0));
         assert!(file.exists());
+    }
+
+    /// A cancelled event is free in a busy agenda too: written
+    /// `TRANSP:TRANSPARENT` (a program that reads TRANSP alone never counts
+    /// it), said cancelled, never busy for Sioul; restored by its service, it
+    /// is written busy again at the next refresh.
+    #[test]
+    fn a_cancelled_event_is_written_free_and_comes_back_busy_when_restored() {
+        const EXT: &str = "cancelled-test";
+        forget(EXT);
+        let busy_cal = calendar("Door cancelled busy");
+        let cut = lesson("B1@planity", "20261117T080000Z", "20261117T090000Z", "Coupe", "STATUS:CANCELLED\r\n").replace("STATUS:CONFIRMED\r\n", "");
+        let uid = crate::extensions::event_uid(EXT, "salon", "B1@planity");
+        take(EXT, &answer("salon", &[cut], true, &[]), &busy_cal, &words(), true).unwrap();
+        let text = text_of(&busy_cal, &uid);
+        assert!(text.contains("TRANSP:TRANSPARENT") && !text.contains("TRANSP:OPAQUE") && text.contains("STATUS:CANCELLED") && text.contains("SUMMARY:Cancelled: Coupe"), "{text}");
+        let read = || agenda::file_occurrences(&busy_cal.dir.join(crate::extensions::event_file(&uid)), &busy_cal, 1_794_000_000, 1_796_000_000, &TimeZone::UTC);
+        let held = read();
+        let event = held.first().expect("the cancelled event read back");
+        assert!(event.cancelled && !crate::busy::event_marked(event) && !crate::busy::holds_you(event) && !event.holds_time(), "{event:?}");
+        assert!(crate::busy::stretches_of(&held, None, 1_794_000_000, 1_796_000_000).is_empty(), "no busy stretch for do-not-disturb");
+        // The same answer again: nothing written (its free mark is the one the door writes).
+        assert_eq!(take(EXT, &answer("salon", &[lesson("B1@planity", "20261117T080000Z", "20261117T090000Z", "Coupe", "STATUS:CANCELLED\r\n").replace("STATUS:CONFIRMED\r\n", "")], true, &[]), &busy_cal, &words(), true).unwrap().unchanged, 1);
+        // Restored by the salon: busy again.
+        let restored = lesson("B1@planity", "20261117T080000Z", "20261117T090000Z", "Coupe", "");
+        assert_eq!(take(EXT, &answer("salon", &[restored], true, &[]), &busy_cal, &words(), true).unwrap().written, 1);
+        let text = text_of(&busy_cal, &uid);
+        assert!(text.contains("TRANSP:OPAQUE") && text.contains("SUMMARY:Coupe") && !text.contains("SUMMARY:Cancelled"), "{text}");
+        assert!(read().first().is_some_and(crate::busy::holds_you));
     }
 
     /// The person's own busy time: an agenda the person counts as busy is
