@@ -1412,11 +1412,12 @@ fn watch_forgiving(control: &Control, every: Duration, sync: &mut impl FnMut() -
     while !control.stopped() {
         let result = sync();
         let parked = result.as_ref().err().filter(|e| e.is_lasting()).map(|e| Parked::after(e, if e.wants_password() { password() } else { None }));
-        // The server asked to wait (`hostclock`): not before the time it gave.
+        // The server asked to wait (`hostclock`): not before the time it gave. Each device's
+        // rounds moved a little at random, so that devices on one account drift apart.
         let asked = waited(&result);
         report(result);
         let Some(parked) = parked else {
-            control.pause(every.max(asked));
+            control.pause(crate::hostclock::spread(every).max(asked));
             continue;
         };
         // A "Sync now" asked before this error is not an answer to it.
