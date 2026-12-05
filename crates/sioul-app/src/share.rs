@@ -3503,6 +3503,7 @@ fn mirror_line(state: &sioul_sync::remote::State) -> String {
         tr().text(
             match code {
                 "login" => "share-backup-why-login",
+                "waiting" => "share-backup-why-wait",
                 "tls" => "share-backup-why-tls",
                 "network" => "share-backup-why-network",
                 "disk" => "share-backup-why-disk",
@@ -3728,6 +3729,7 @@ fn backup_words(said: &str) -> String {
     let why = match code {
         "network" => "could not be reached",
         "login" => "refused the password kept for the account",
+        "waiting" => "asked Sioul to wait",
         "tls" => "its certificate could not be checked",
         "server" => "answered with an error",
         "quota" => "its space is full",
@@ -4025,6 +4027,7 @@ fn why_words(code: &str) -> String {
     tr().text(
         match code {
             "login" => "share-backup-why-login",
+                "waiting" => "share-backup-why-wait",
             "tls" => "share-backup-why-tls",
             "network" => "share-backup-why-network",
             "disk" => "share-backup-why-disk",
@@ -4123,6 +4126,7 @@ fn backup_line(state: &sioul_sync::remote::State, folder: &Path) -> String {
             tr().text(
                 match code {
                     "login" => "share-backup-why-login",
+                "waiting" => "share-backup-why-wait",
                     "tls" => "share-backup-why-tls",
                     "network" => "share-backup-why-network",
                     "disk" => "share-backup-why-disk",

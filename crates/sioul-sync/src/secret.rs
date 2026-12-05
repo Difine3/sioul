@@ -282,7 +282,10 @@ pub fn save(account: &Account, password: &str) -> Result<(), SyncError> {
         return Ok(());
     }
     let (entry, password) = (entry(account)?, password.to_string());
-    guarded_write(move || entry.set_password(&password).map_err(|e| SyncError::Keyring(e.to_string())))
+    guarded_write(move || entry.set_password(&password).map_err(|e| SyncError::Keyring(e.to_string())))?;
+    // A new password: every one refused before may be tried again (`hostclock`).
+    crate::hostclock::forgive_logins();
+    Ok(())
 }
 
 /// Whether the keyring is left alone: tests against a local server

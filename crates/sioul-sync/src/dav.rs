@@ -102,6 +102,13 @@ pub struct Client {
     /// account's homes are known (`keep_to`): an address a server's answer
     /// names on any other is refused, never asked with the login.
     own: Mutex<Option<Vec<String>>>,
+    /// The login, for the host's clock (`hostclock`); none for Google's token.
+    login: Option<String>,
+    /// The person's own try (an account tried, a sign-in): a password
+    /// refused before is sent all the same, once.
+    person: bool,
+    /// The host that refused the login last (401), for `refused_by`.
+    refused: Mutex<Option<String>>,
 }
 
 /// What a server answered.
@@ -161,13 +168,28 @@ impl Client {
             authorization: Mutex::new(format!("Basic {}", sioul_core::lines::base64_encode(format!("{login}:{password}").as_bytes()))),
             google: None,
             own: Mutex::new(None),
+            login: Some(login.to_string()),
+            person: false,
+            refused: Mutex::new(None),
         }
+    }
+
+    /// A client for the person's own try (an account added or its password
+    /// given, a sign-in): a password the host refused before is tried all
+    /// the same, and kept as refused again if it is (`hostclock`).
+    pub fn by_person(login: &str, password: &str) -> Client {
+        Client { person: true, ..Client::new(login, password) }
+    }
+
+    /// The host that refused the login, if a request did (401).
+    pub(crate) fn refused_by(&self) -> Option<String> {
+        self.refused.lock().ok().and_then(|r| r.clone())
     }
 
     /// A Google account, signed in with its access token.
     pub fn google(address: &str) -> Result<Client, SyncError> {
         let token = crate::google::access_token(address, false)?;
-        Ok(Client { agent: agent(&BUDGET), authorization: Mutex::new(format!("Bearer {token}")), google: Some(address.to_string()), own: Mutex::new(None) })
+        Ok(Client { agent: agent(&BUDGET), authorization: Mutex::new(format!("Bearer {token}")), google: Some(address.to_string()), own: Mutex::new(None), login: None, person: false, refused: Mutex::new(None) })
     }
 
     pub fn is_google(&self) -> bool {
@@ -217,6 +239,9 @@ impl Client {
     fn send_once(&self, method: &str, url: &str, headers: &[(&str, &str)], body: Option<&str>) -> Result<Answer, SyncError> {
         allowed(url)?;
         self.mine(url)?;
+        // The host asked to wait, or refused this password before: nothing sent (`hostclock`).
+        let host = crate::hostclock::of_url(url);
+        crate::hostclock::may_ask(&host, self.login.as_deref().filter(|_| !self.person))?;
         let authorization = self.authorization.lock().map(|a| a.clone()).unwrap_or_default();
         let mut request = ureq::http::Request::builder().method(method).uri(url).header("Authorization", &authorization).header("User-Agent", "Sioul");
         for (name, value) in headers {
@@ -225,11 +250,19 @@ impl Client {
         let request = request.body(body.unwrap_or("").to_string()).map_err(|e| SyncError::Server(e.to_string()))?;
         let mut response = self.agent.run(request).map_err(|e| SyncError::Network(e.to_string()))?;
         let header = |name: &str| response.headers().get(name).and_then(|v| v.to_str().ok()).map(str::to_string);
-        let (etag, location, dav) = (header("ETag"), header("Location"), header("DAV"));
+        let (etag, location, dav, retry_after) = (header("ETag"), header("Location"), header("DAV"), header("Retry-After"));
         let status = response.status().as_u16();
         let body = response.body_mut().with_config().limit(64 * 1024 * 1024).read_to_string().unwrap_or_default();
-        if status == 401 {
-            return Err(SyncError::Login(format!("{method} {url}: 401")));
+        match status {
+            401 => {
+                if let Ok(mut refused) = self.refused.lock() {
+                    *refused = Some(host);
+                }
+                return Err(SyncError::Login(format!("{method} {url}: 401")));
+            }
+            // Throttled or unavailable: every request to that host waits now, this round's too.
+            429 | 503 => return Err(crate::hostclock::asked_to_wait(&host, retry_after.as_deref())),
+            _ => crate::hostclock::answered(&host, self.login.as_deref()),
         }
         Ok(Answer { status, etag, location, dav, body })
     }
@@ -895,7 +928,14 @@ pub fn client_for(account: &Account) -> Result<Client, SyncError> {
 /// with you refusing your login), ends that one alone, said in the report;
 /// only the homes refused end the account (`Err`).
 pub fn sync(account: &Account) -> Result<Report, SyncError> {
-    sync_with(&client_for(account)?, account)
+    let client = client_for(account)?;
+    let synced = sync_with(&client, account);
+    // The homes refused the password: never sent again by itself (`hostclock`). A
+    // calendar shared with you refusing it alone ends that calendar, nothing more.
+    if let (Err(e @ SyncError::Login(_)), Some(host), Some(login)) = (&synced, client.refused_by(), client.login.as_deref()) {
+        crate::hostclock::refused(&host, login, e.detail());
+    }
+    synced
 }
 
 /// The time one collection is pulled in a turn before the others have theirs.
@@ -1346,20 +1386,37 @@ fn register(account: &str, listed: &[Listed]) -> Result<usize, SyncError> {
 /// [`Control::pause`]: counted on the wall clock; while quiet, only when
 /// nudged), each sync reported. After a lasting error (a refused password…)
 /// it waits for a nudge instead of ending, then tries again (see
-/// `fetch::Parked`: a refused password, unchanged, not before an hour unless
-/// [`Control::retry`]).
+/// `fetch::Parked`: a refused password, unchanged, only after
+/// [`Control::retry`], never by itself).
 pub fn watch(account: &Account, control: &Control, every: Duration, report: impl FnMut(Result<Report, SyncError>)) {
-    watch_with(control, every, || sync(account), || crate::secret::password(account).ok(), report);
+    let mut report = report;
+    watch_forgiving(control, every, &mut || sync(account), || crate::secret::password(account).ok(), &mut report, || forgive(&account.id));
+}
+
+/// The person asked ("Refresh everything"): the passwords the account's
+/// servers refused may be tried again, once (`hostclock`).
+fn forgive(account: &str) {
+    let homes = Homes::load(account);
+    for url in [&homes.calendars, &homes.contacts].into_iter().flatten() {
+        crate::hostclock::forgive_host(&crate::hostclock::of_url(url));
+    }
 }
 
 /// `watch`, syncing with `sync`; `password` reads the one kept now.
 fn watch_with(control: &Control, every: Duration, mut sync: impl FnMut() -> Result<Report, SyncError>, password: impl Fn() -> Option<String>, mut report: impl FnMut(Result<Report, SyncError>)) {
+    watch_forgiving(control, every, &mut sync, password, &mut report, || {});
+}
+
+/// `watch_with`, `forgive` called when the person asks again.
+fn watch_forgiving(control: &Control, every: Duration, sync: &mut impl FnMut() -> Result<Report, SyncError>, password: impl Fn() -> Option<String>, report: &mut impl FnMut(Result<Report, SyncError>), forgive: impl Fn()) {
     while !control.stopped() {
         let result = sync();
         let parked = result.as_ref().err().filter(|e| e.is_lasting()).map(|e| Parked::after(e, if e.wants_password() { password() } else { None }));
+        // The server asked to wait (`hostclock`): not before the time it gave.
+        let asked = waited(&result);
         report(result);
         let Some(parked) = parked else {
-            control.pause(every);
+            control.pause(every.max(asked));
             continue;
         };
         // A "Sync now" asked before this error is not an answer to it.
@@ -1368,10 +1425,24 @@ fn watch_with(control: &Control, every: Duration, mut sync: impl FnMut() -> Resu
             if !control.park() {
                 return;
             }
-            if !parked.refused() || parked.again(password().as_deref()) || control.retried() {
+            let asked = control.retried();
+            if !parked.refused() || parked.again(password().as_deref()) || asked {
+                // Asked by the person ("Sync now"): the refused password may go once more.
+                if asked {
+                    forgive();
+                }
                 break;
             }
         }
+    }
+}
+
+/// What is left of the wait a round met (`hostclock`): the account's error,
+/// or a collection's.
+fn waited(result: &Result<Report, SyncError>) -> Duration {
+    match result {
+        Err(e) => crate::hostclock::left(e),
+        Ok(report) => report.problems.iter().map(crate::hostclock::left).max().unwrap_or_default(),
     }
 }
 
@@ -2026,6 +2097,12 @@ fn upgrade(client: &Client, dir: &Path, listed: &Listed, state: &mut State, only
         let url = absolute(&listed.url, &item.href);
         let answer = match client.send("PUT", &url, &[("If-Match", &item.etag), ("Content-Type", Kind::Calendars.media_type())], Some(&migrated)) {
             Ok(answer) => answer,
+            // The server asked to wait (429, 503: `hostclock`): passing, said, the rest left for later.
+            Err(e @ SyncError::Wait { .. }) => {
+                report.passing += 1;
+                report.problems.push(e);
+                return left + 1;
+            }
             Err(_) => return left + 1,
         };
         match answer.status {
@@ -3106,7 +3183,7 @@ fn set_aside_meeting(dir: &Path, owned: Option<bool>, mine: &str, theirs: &str, 
 
 /// Tests the login and finds where the account's contacts and calendars are.
 pub fn test(address: &str, login: &str, password: &str, given: Option<&str>, mail_host: Option<&str>) -> Result<Homes, SyncError> {
-    discover(&Client::new(login, password), address, given, mail_host)
+    discover(&Client::by_person(login, password), address, given, mail_host)
 }
 
 /// Finds a Google account's calendars and contacts, once signed in.
@@ -3196,6 +3273,9 @@ pub(crate) mod stand_in {
     pub(crate) enum Fault {
         /// Answers this status, doing nothing.
         Status(u16),
+        /// Answers this status (429, 503) with `Retry-After` in seconds when
+        /// given, doing nothing: a server asking to wait.
+        Busy(u16, Option<u64>),
         /// Closes the connection, doing nothing: the network dropped.
         Drop,
         /// Does it, then closes without answering: the answer was lost.
@@ -3231,6 +3311,7 @@ pub(crate) mod stand_in {
         let fault = server.misbehaves(&request);
         let reply = match fault {
             Some(Fault::Status(status)) => Reply::new(status, ""),
+            Some(Fault::Busy(status, after)) => Reply { status, headers: after.map(|s| ("Retry-After", s.to_string())).into_iter().collect(), body: String::new() },
             Some(Fault::Drop) => return,
             Some(Fault::Lost) => {
                 server.answer(&request);
@@ -3507,7 +3588,7 @@ pub(crate) mod stand_in {
         fn misbehaves(&self, request: &Request) -> Option<Fault> {
             let fault = self.faults.lock().unwrap().iter_mut().find_map(|f| f(request));
             // Late or slow, it is answered all the same, and seen then.
-            if let Some(fault @ (Fault::Status(_) | Fault::Drop | Fault::Lost)) = fault {
+            if let Some(fault @ (Fault::Status(_) | Fault::Busy(..) | Fault::Drop | Fault::Lost)) = fault {
                 self.held().seen.push(format!("{} {} {fault:?}", request.method, request.path));
             }
             fault
@@ -3989,6 +4070,126 @@ mod tests {
 
     fn client() -> Client {
         Client::new("jane", "secret")
+    }
+
+    /// The stand-in's host as the host's clock names it, waiting as a real one.
+    fn real_clock(home: &str) -> String {
+        let host = crate::hostclock::of_url(home);
+        crate::hostclock::real_waits(&host);
+        host
+    }
+
+    /// What a sync of an account at rest asks its server (the measures of 5
+    /// December 2026, docs/servers.md): once its calendars are here, each
+    /// round asks one PROPFIND of the home, and nothing of a calendar whose
+    /// ctag did not change.
+    #[test]
+    fn a_round_at_rest_asks_one_listing() {
+        let account = account("rest-round");
+        let (dav, home) = Dav::start(&["a", "b", "c"]);
+        Homes { calendars: Some(home.clone()), contacts: None }.save(&account.id).unwrap();
+        dav.put("a", "x.ics", &event("rest-1", "Dentist"));
+        sync_with(&client(), &account).unwrap();
+        let before = dav.seen().len();
+        sync_with(&client(), &account).unwrap();
+        let asked: Vec<String> = dav.seen()[before..].to_vec();
+        println!("measure: a round at rest, three calendars: {} request(s): {asked:?}", asked.len());
+        // The listing; the scheduling check (`scheduling::keep_fresh`) is asked once a day,
+        // here at each round since the stand-in refuses OPTIONS and nothing is kept.
+        assert_eq!(asked.iter().filter(|a| !a.starts_with("OPTIONS")).count(), 1, "{asked:?}");
+        assert!(asked[0].starts_with("PROPFIND"), "{asked:?}");
+    }
+
+    /// A 429 with `Retry-After`: the round stops at once, the host's clock
+    /// waits the time it gave, and every request to that host waits with it,
+    /// another round's too, said as a wait with the time, never as a refusal.
+    #[test]
+    fn a_429_with_retry_after_holds_every_request_to_the_host() {
+        let account = account("busy-429");
+        let (dav, home) = Dav::start(&["a", "b"]);
+        let host = real_clock(&home);
+        Homes { calendars: Some(home.clone()), contacts: None }.save(&account.id).unwrap();
+        dav.put("a", "x.ics", &event("busy-1", "Dentist"));
+        dav.put("b", "y.ics", &event("busy-2", "Swim"));
+        dav.fault(nth(1, |r| r.method == "PROPFIND", Fault::Busy(429, Some(120))));
+        let now = jiff::Timestamp::now().as_second();
+        let report = sync_with(&client(), &account).unwrap();
+        let failed = report.problems.iter().find(|e| matches!(e, SyncError::Wait { .. })).cloned().expect("a wait");
+        let SyncError::Wait { until, .. } = failed else { unreachable!() };
+        assert!((now + 119..=now + 122).contains(&until), "{until} {now}");
+        assert!(waited(&Ok(report)) >= Duration::from_secs(118));
+        assert!(!failed.is_lasting() && !failed.wants_password());
+        let sentence = failed.sentence(&sioul_core::i18n::Translator::new("en"), "home");
+        assert!(sentence.contains("asked Sioul to wait"), "{sentence}");
+        // Nothing more reached it, this round nor the next.
+        let seen = dav.seen().len();
+        assert!(sync_with(&client(), &account).unwrap().problems.iter().all(|e| matches!(e, SyncError::Wait { .. })));
+        assert_eq!(dav.seen().len(), seen, "no request while it waits");
+        // Its time over (here, forgotten), it is asked again and the clock is cleared.
+        crate::hostclock::answered(&host, None);
+        sync_with(&client(), &account).unwrap();
+        assert!(crate::hostclock::may_ask(&host, Some("jane")).is_ok());
+    }
+
+    /// A 429 or 503 without `Retry-After`: a minute at least, an hour at
+    /// most; a passing PUT error stops the round there, the next items wait.
+    #[test]
+    fn a_503_without_retry_after_backs_off_and_stops_the_round() {
+        let account = account("busy-503");
+        let (dav, home) = Dav::start(&["a"]);
+        let host = real_clock(&home);
+        Homes { calendars: Some(home.clone()), contacts: None }.save(&account.id).unwrap();
+        sync_with(&client(), &account).unwrap();
+        let dir = folder("busy-503", "a");
+        for n in 0..3 {
+            vdir::write_item(&dir.join(format!("n{n}.ics")), &event(&format!("busy-n{n}"), "Lesson")).unwrap();
+        }
+        dav.fault(|r: &stand_in::Request| (r.method == "PUT").then_some(Fault::Busy(503, None)));
+        let now = jiff::Timestamp::now().as_second();
+        let report = sync_with(&client(), &account).unwrap();
+        let puts = dav.seen().iter().filter(|s| s.starts_with("PUT")).count();
+        assert_eq!(puts, 1, "the first refused, the others wait: {:?}", dav.seen());
+        assert!(report.problems.iter().any(|e| matches!(e, SyncError::Wait { until, .. } if (now + 60..=now + 3601).contains(until))), "{:?}", report.problems);
+        crate::hostclock::answered(&host, None);
+    }
+
+    /// A refused password (401 on the home): the round stops, the host keeps
+    /// it refused, and no request with it goes there again by itself; the
+    /// person's own try goes, once; a new password saved clears it.
+    #[test]
+    fn a_refused_password_is_not_sent_again_by_itself() {
+        let account = account("refused-401");
+        let (dav, home) = Dav::start(&["a"]);
+        let host = real_clock(&home);
+        Homes { calendars: Some(home.clone()), contacts: None }.save(&account.id).unwrap();
+        dav.fault(|r: &stand_in::Request| (r.method == "PROPFIND").then_some(Fault::Status(401)));
+        let first = client();
+        let refused = sync_with(&first, &account).unwrap_err();
+        assert!(refused.wants_password(), "{refused:?}");
+        crate::hostclock::refused(&first.refused_by().expect("its host"), "jane", refused.detail());
+        let seen = dav.seen().len();
+        for _ in 0..3 {
+            assert!(matches!(sync_with(&client(), &account), Err(SyncError::Login(_))));
+        }
+        assert_eq!(dav.seen().len(), seen, "the refused password never sent again by itself");
+        // The person's own try reaches the server, once.
+        let _ = discover_on(&Client::by_person("jane", "secret"), &home);
+        assert!(dav.seen().len() > seen, "the person's try goes");
+        crate::hostclock::forgive_host(&host);
+        assert!(crate::hostclock::may_ask(&host, Some("jane")).is_ok());
+    }
+
+    /// A slow server (each answer late) is waited for, and is no reason to
+    /// wait longer: no host clock is set, the next round asks as usual.
+    #[test]
+    fn a_slow_server_sets_no_wait() {
+        let account = account("slow-server");
+        let (dav, home) = Dav::start(&["a"]);
+        let host = real_clock(&home);
+        Homes { calendars: Some(home.clone()), contacts: None }.save(&account.id).unwrap();
+        dav.fault(|_: &stand_in::Request| Some(Fault::Late(Duration::from_millis(300))));
+        sync_with(&client(), &account).unwrap();
+        assert!(crate::hostclock::may_ask(&host, Some("jane")).is_ok());
     }
 
     fn event(uid: &str, summary: &str) -> String {
@@ -5833,7 +6034,9 @@ mod tests {
         let mut once = true;
         dav.fault(move |r: &stand_in::Request| (r.method == "PUT" && std::mem::take(&mut once)).then_some(Fault::Status(503)));
         let report = sync_one(&client, "passing", &home, "tasks").unwrap();
-        assert_eq!((report.rewritten, report.passing, report.problems.len()), (0, 1, 0), "{report:?}");
+        // A 503 asks to wait (`hostclock`): said as a wait, never as a refusal.
+        assert_eq!((report.rewritten, report.passing), (0, 1), "{report:?}");
+        assert!(report.problems.iter().all(|e| matches!(e, SyncError::Wait { .. })), "{report:?}");
         assert!(crashes_the_phone(&dav.items("tasks")["t0.ics"]), "not rewritten yet");
         assert!(state_of("passing", "tasks").interop < sioul_core::interop::FORMAT, "the form not said done");
         let report = sync_one(&client, "passing", &home, "tasks").unwrap();

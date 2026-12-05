@@ -993,6 +993,11 @@ sioul-sync/src/remote.rs	save	1	crate::share::write_atomically(&lane.memory(memo
 sioul-sync/src/remote.rs	place_urgent	1	crate::files::remove_file(&target)
 sioul-sync/src/remote.rs	place_urgent	1	crate::share::write_atomically(&target, &bytes)
 
+# sioul-sync/src/hostclock.rs: the servers that asked this device to wait or refused its password (state, its own): no item.
+sioul-sync/src/hostclock.rs	save	1	crate::files::remove_file(&path)
+sioul-sync/src/hostclock.rs	save	1	crate::files::write(&temporary, text)
+sioul-sync/src/hostclock.rs	save	1	crate::files::rename(&temporary, &path)
+
 # sioul-sync/src/renumbered.rs: a renumbered mail folder's old copies, under the fetch lock, the log of their removal, and the numberings left (state): no item.
 sioul-sync/src/renumbered.rs	remove	1	crate::files::remove_file(&removal.path)
 sioul-sync/src/renumbered.rs	append	1	crate::files::OpenOptions::new()

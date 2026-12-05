@@ -1,0 +1,397 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright © 2026 Aurélien Pierre
+
+//! One clock per host, shared by every sync of this device (docs/servers.md).
+//!
+//! A server that answers 429 (too many requests) or 503 (unavailable), or an
+//! IMAP server that says `[UNAVAILABLE]` or `[LIMIT]` at login (RFC 5530),
+//! asked Sioul to wait. Its `Retry-After` is kept (seconds or a date, RFC
+//! 9110 §10.2.3); without one, Sioul waits a minute, then twice as long each
+//! time it is asked again, up to an hour, each wait moved a little at
+//! random so that devices behind one address do not come back at the same
+//! second. Meanwhile every request of this device to that host waits too:
+//! the calendars' and contacts' sync, the sharing's pulls and sends, the
+//! notes' folder, mail. None is sent; each says when it tries again.
+//!
+//! A password the server refused is never sent again by itself: the host
+//! and the login are marked refused, and every request with that login to
+//! that host stops before the network, until a new password is saved
+//! (`secret::save`), the person asks ("Sync now", trying an account), or a
+//! request with it goes through. Servers count failed logins by address
+//! (Nextcloud's brute-force protection slows, then refuses, every device
+//! behind it after ten in half an hour), so one device trying a refused
+//! password every minute would lock the others out.
+//!
+//! Kept in `$XDG_STATE_HOME/sioul/hosts.toml`, this device's alone (never
+//! shared), so that the window, `sioul sync` and a phone's background
+//! service keep the same clock. A device of an older version neither reads
+//! nor writes it: it goes on as before.
+
+#[allow(unused_imports)]
+use crate::files::Probe as _;
+use crate::SyncError;
+use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
+use std::path::PathBuf;
+use std::sync::Mutex;
+
+/// The file's shape: raised with a migration if it changes.
+const VERSION: u32 = 1;
+
+/// The first wait without `Retry-After` (seconds), doubled each time after.
+pub const FIRST_WAIT: i64 = 60;
+/// The longest wait without `Retry-After` (seconds).
+pub const LONGEST_WAIT: i64 = 3600;
+/// The longest `Retry-After` taken as said (seconds): a server asking for
+/// more is asked again after a day.
+pub const LONGEST_ASKED: i64 = 24 * 3600;
+
+/// What this device knows of the hosts it syncs with.
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Hosts {
+    #[serde(default)]
+    version: u32,
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    host: BTreeMap<String, Host>,
+}
+
+/// One host (`name:port`).
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Host {
+    /// Nothing is sent there before this (Unix seconds); 0 for no wait.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    until: i64,
+    /// How many times in a row it asked to wait, for the next wait's length.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    asked: u32,
+    /// The logins it refused, and what it said.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    refused: Vec<Refused>,
+}
+
+#[derive(Debug, Default, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct Refused {
+    login: String,
+    /// When (Unix seconds).
+    at: i64,
+    /// The server's words, said again with each request kept back.
+    #[serde(default)]
+    said: String,
+}
+
+fn is_zero(n: &i64) -> bool {
+    *n == 0
+}
+
+fn is_zero_u32(n: &u32) -> bool {
+    *n == 0
+}
+
+/// One process at a time reads and writes the file; between processes, the
+/// last write wins (a wait lost is only asked again).
+static LOCK: Mutex<()> = Mutex::new(());
+
+fn path() -> PathBuf {
+    sioul_core::config::state_dir().join("hosts.toml")
+}
+
+fn load() -> Hosts {
+    // No file (the usual case): nothing to wait for, without reading.
+    let path = path();
+    if !path.present_file() {
+        return Hosts::default();
+    }
+    let hosts: Hosts = crate::files::read_to_string(&path).ok().and_then(|text| toml::from_str(&text).ok()).unwrap_or_default();
+    // A later shape this version does not know: read as nothing to wait for.
+    if hosts.version > VERSION { Hosts::default() } else { hosts }
+}
+
+fn save(hosts: &Hosts) {
+    let path = path();
+    if hosts.host.is_empty() {
+        let _ = crate::files::remove_file(&path);
+        return;
+    }
+    if let Some(parent) = path.parent() {
+        let _ = crate::files::create_dir_all(parent);
+    }
+    let text = format!("# Sioul: the servers that asked this device to wait, or refused its password (never shared).\n{}", toml::to_string(&Hosts { version: VERSION, ..hosts.clone() }).unwrap_or_default());
+    let temporary = path.with_extension("toml.new");
+    if crate::files::write(&temporary, text).is_ok() {
+        let _ = crate::files::rename(&temporary, &path);
+    }
+}
+
+fn change<T>(edit: impl FnOnce(&mut Hosts) -> T) -> T {
+    let _held = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut hosts = load();
+    let before = hosts.clone();
+    let out = edit(&mut hosts);
+    hosts.host.retain(|_, h| h.until > 0 || h.asked > 0 || !h.refused.is_empty());
+    if hosts != before {
+        save(&hosts);
+    }
+    out
+}
+
+fn now() -> i64 {
+    jiff::Timestamp::now().as_second()
+}
+
+/// A host as the clock names it: its name in small letters and its port
+/// (`example.org:443`), from an address (`https://example.org/dav/`) or a
+/// mail server's name and port.
+pub fn of_url(url: &str) -> String {
+    let (scheme, rest) = url.split_once("://").unwrap_or(("https", url));
+    let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
+    let authority = authority.rsplit('@').next().unwrap_or(authority).to_ascii_lowercase();
+    // "[::1]:8080", "example.org:8443", "example.org".
+    let has_port = authority.rsplit_once(':').is_some_and(|(before, port)| port.chars().all(|c| c.is_ascii_digit()) && !port.is_empty() && (!before.contains(':') || before.ends_with(']')));
+    if has_port {
+        authority
+    } else {
+        format!("{authority}:{}", if scheme.eq_ignore_ascii_case("http") { 80 } else { 443 })
+    }
+}
+
+/// A mail server's name and port, as the clock names it.
+pub fn of_server(host: &str, port: u16) -> String {
+    format!("{}:{port}", host.trim().trim_end_matches('.').to_ascii_lowercase())
+}
+
+/// Whether a request may go to `host` now with `login` (None: a token, not
+/// a password): an error that says why not, without the network.
+pub fn may_ask(host: &str, login: Option<&str>) -> Result<(), SyncError> {
+    may_ask_at(host, login, now())
+}
+
+fn may_ask_at(host: &str, login: Option<&str>, now: i64) -> Result<(), SyncError> {
+    let hosts = {
+        let _held = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        load()
+    };
+    let Some(known) = hosts.host.get(host) else { return Ok(()) };
+    if let Some(refused) = login.and_then(|login| known.refused.iter().find(|r| r.login == login)) {
+        return Err(SyncError::Login(if refused.said.is_empty() { "401".into() } else { refused.said.clone() }));
+    }
+    if known.until > now {
+        return Err(SyncError::Wait { host: host.to_string(), until: known.until });
+    }
+    Ok(())
+}
+
+/// The host asked to wait (429, 503, an IMAP server's `[UNAVAILABLE]`):
+/// `retry_after` as it said it, if it did. The error to return, saying
+/// until when.
+pub fn asked_to_wait(host: &str, retry_after: Option<&str>) -> SyncError {
+    let now = now();
+    let jitter = random_fraction();
+    let until = change(|hosts| {
+        let known = hosts.host.entry(host.to_string()).or_default();
+        known.asked = known.asked.saturating_add(1);
+        let wait = retry_after.and_then(|said| parse_retry_after(said, now)).unwrap_or_else(|| if quick(host) { 0 } else { backoff(known.asked, jitter) });
+        // Never sooner than a wait already running (another process's, a longer one).
+        known.until = known.until.max(now + wait);
+        known.until
+    });
+    eprintln!("sioul: {host} asked to wait, until {until} (Unix seconds)");
+    SyncError::Wait { host: host.to_string(), until }
+}
+
+/// A request to `host` with `login` went through: its waits and its
+/// refusal of that login are over. Writes only when something was kept.
+pub fn answered(host: &str, login: Option<&str>) {
+    {
+        let _held = LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        let hosts = load();
+        let Some(known) = hosts.host.get(host) else { return };
+        let refused = login.is_some_and(|login| known.refused.iter().any(|r| r.login == login));
+        if known.asked == 0 && !refused {
+            return;
+        }
+    }
+    change(|hosts| {
+        if let Some(known) = hosts.host.get_mut(host) {
+            known.asked = 0;
+            known.until = 0;
+            if let Some(login) = login {
+                known.refused.retain(|r| r.login != login);
+            }
+        }
+    });
+}
+
+/// The host refused `login`'s password (a 401, an IMAP NO to LOGIN): kept,
+/// so that nothing sends it again by itself.
+pub fn refused(host: &str, login: &str, said: &str) {
+    let now = now();
+    change(|hosts| {
+        let known = hosts.host.entry(host.to_string()).or_default();
+        known.refused.retain(|r| r.login != login);
+        known.refused.push(Refused { login: login.to_string(), at: now, said: said.to_string() });
+    });
+    eprintln!("sioul: {host} refused the password; nothing is sent there with it again until it changes");
+}
+
+/// The person asked (a new password saved, "Sync now", an account tried):
+/// every password refused may be tried again, once. The waits a server
+/// asked for stay.
+pub fn forgive_logins() {
+    change(|hosts| {
+        for known in hosts.host.values_mut() {
+            known.refused.clear();
+        }
+    });
+}
+
+/// What is left of the wait an error says (`SyncError::Wait`); none for any other.
+pub fn left(error: &SyncError) -> std::time::Duration {
+    match error {
+        SyncError::Wait { until, .. } => std::time::Duration::from_secs(u64::try_from(until - now()).unwrap_or(0)),
+        _ => std::time::Duration::ZERO,
+    }
+}
+
+/// The person asked about one account ("Refresh everything"): the
+/// passwords `host` refused may be tried again, once.
+pub fn forgive_host(host: &str) {
+    change(|hosts| {
+        if let Some(known) = hosts.host.get_mut(host) {
+            known.refused.clear();
+        }
+    });
+}
+
+/// The wait before asking again, the `asked`-th time in a row, without
+/// `Retry-After`: a minute, doubled each time, an hour at most; moved by
+/// `jitter` (0 to 1) within a quarter of it either way, never under a
+/// minute nor over an hour.
+pub fn backoff(asked: u32, jitter: f64) -> i64 {
+    let base = FIRST_WAIT.saturating_mul(1_i64 << asked.saturating_sub(1).min(12)).min(LONGEST_WAIT);
+    let moved = base as f64 * (0.75 + 0.5 * jitter.clamp(0.0, 1.0));
+    (moved.round() as i64).clamp(FIRST_WAIT, LONGEST_WAIT)
+}
+
+/// `Retry-After` as said (RFC 9110 §10.2.3): seconds, or a date; how long
+/// from `now`, a day at most, never negative. None when it does not read.
+pub fn parse_retry_after(said: &str, now: i64) -> Option<i64> {
+    let said = said.trim();
+    let wait = if !said.is_empty() && said.chars().all(|c| c.is_ascii_digit()) {
+        said.parse::<i64>().ok()?
+    } else {
+        jiff::fmt::rfc2822::DateTimeParser::new().parse_timestamp(said).ok()?.as_second() - now
+    };
+    Some(wait.clamp(0, LONGEST_ASKED))
+}
+
+/// A fraction from 0 to 1, a new one each time (a version 4 UUID's randomness).
+fn random_fraction() -> f64 {
+    let bytes = uuid::Uuid::new_v4();
+    let n = u32::from_le_bytes(bytes.as_bytes()[..4].try_into().unwrap_or([0; 4]));
+    f64::from(n) / f64::from(u32::MAX)
+}
+
+/// `every`, moved by up to a tenth either way at random: each device's
+/// rounds drift apart instead of meeting at the same second.
+pub fn spread(every: std::time::Duration) -> std::time::Duration {
+    every.mul_f64(0.9 + 0.2 * random_fraction())
+}
+
+/// The hosts whose waits a test checks (`real_waits`): every other stand-in
+/// of this crate's tests, meeting a 503 while it tests something else, waits
+/// no time without `Retry-After`, and goes on at once as before.
+#[cfg(test)]
+static REAL: Mutex<Vec<String>> = Mutex::new(Vec::new());
+
+/// A test of the waits themselves: `host` waits as a real one does.
+#[cfg(test)]
+pub(crate) fn real_waits(host: &str) {
+    REAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner).push(host.to_string());
+}
+
+fn quick(host: &str) -> bool {
+    #[cfg(test)]
+    return !REAL.lock().unwrap_or_else(std::sync::PoisonError::into_inner).iter().any(|h| h == host);
+    #[cfg(not(test))]
+    {
+        let _ = host;
+        false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hosts_are_named_with_their_port() {
+        assert_eq!(of_url("https://Cloud.Example.org/remote.php/dav/"), "cloud.example.org:443");
+        assert_eq!(of_url("http://127.0.0.1:8080/cal/"), "127.0.0.1:8080");
+        assert_eq!(of_url("https://user@example.org:8443"), "example.org:8443");
+        assert_eq!(of_url("https://[::1]:9000/x"), "[::1]:9000");
+        assert_eq!(of_server("IMAP.example.org.", 993), "imap.example.org:993");
+    }
+
+    #[test]
+    fn retry_after_reads_seconds_and_dates() {
+        let now = 1_765_000_000;
+        assert_eq!(parse_retry_after("120", now), Some(120));
+        assert_eq!(parse_retry_after(" 0 ", now), Some(0));
+        let date = jiff::fmt::rfc2822::DateTimePrinter::new().timestamp_to_rfc9110_string(&jiff::Timestamp::from_second(now + 600).unwrap()).unwrap();
+        assert_eq!(parse_retry_after(&date, now), Some(600));
+        // A date gone by: no wait; a week: a day; words: not read.
+        let past = jiff::fmt::rfc2822::DateTimePrinter::new().timestamp_to_rfc9110_string(&jiff::Timestamp::from_second(now - 600).unwrap()).unwrap();
+        assert_eq!(parse_retry_after(&past, now), Some(0));
+        assert_eq!(parse_retry_after("604800", now), Some(LONGEST_ASKED));
+        assert_eq!(parse_retry_after("soon", now), None);
+    }
+
+    #[test]
+    fn backoff_doubles_from_a_minute_to_an_hour_with_jitter() {
+        assert_eq!(backoff(1, 0.5), 60);
+        assert_eq!(backoff(2, 0.5), 120);
+        assert_eq!(backoff(3, 0.5), 240);
+        assert_eq!(backoff(7, 0.5), 3600);
+        assert_eq!(backoff(40, 0.5), 3600);
+        // Moved by a quarter either way, within a minute and an hour.
+        assert_eq!(backoff(2, 0.0), 90);
+        assert_eq!(backoff(2, 1.0), 150);
+        assert_eq!(backoff(1, 0.0), 60);
+        assert_eq!(backoff(7, 1.0), 3600);
+        let spread = spread(std::time::Duration::from_secs(900)).as_secs();
+        assert!((810..=990).contains(&spread), "{spread}");
+    }
+
+    #[test]
+    fn a_host_waits_and_a_refused_login_stops_until_forgiven() {
+        let host = "clock.example.org:443";
+        let now = jiff::Timestamp::now().as_second();
+        assert!(may_ask(host, Some("jane")).is_ok());
+        real_waits(host);
+        // Without Retry-After: a minute at least, an hour at most.
+        let said = asked_to_wait(host, None);
+        assert!(matches!(&said, SyncError::Wait { until, .. } if (now + 60..=now + 3601).contains(until)), "{said:?}");
+        answered(host, None);
+        // Asked to wait two minutes: nothing goes there meanwhile, whoever asks.
+        let said = asked_to_wait(host, Some("120"));
+        assert!(matches!(&said, SyncError::Wait { until, .. } if (now + 119..=now + 122).contains(until)), "{said:?}");
+        assert!(matches!(may_ask(host, Some("jane")), Err(SyncError::Wait { .. })));
+        assert!(matches!(may_ask(host, None), Err(SyncError::Wait { .. })));
+        // Another host is not held.
+        assert!(may_ask("other.example.org:443", None).is_ok());
+        // Once over, it may be asked again.
+        assert!(may_ask_at(host, None, now + 200).is_ok());
+        answered(host, None);
+        assert!(may_ask(host, None).is_ok());
+        // A refused password: stopped for that login, not for another one.
+        refused(host, "jane", "401");
+        assert!(matches!(may_ask(host, Some("jane")), Err(SyncError::Login(_))));
+        assert!(may_ask(host, Some("alex")).is_ok());
+        assert!(may_ask(host, None).is_ok());
+        forgive_host(host);
+        assert!(may_ask(host, Some("jane")).is_ok());
+        refused(host, "jane", "401");
+        answered(host, Some("jane"));
+        assert!(may_ask(host, Some("jane")).is_ok());
+    }
+}

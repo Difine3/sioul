@@ -53,6 +53,41 @@ impl Server {
 /// Connects, encrypts and logs in: with the password, or, for an account
 /// signed in with OAuth, with an access token (the password is then unused).
 pub async fn open(server: &Server, password: &str) -> Result<Imap, SyncError> {
+    open_as(server, password, false).await
+}
+
+/// `open`, for the person's own try (an account added, its password given):
+/// a password the server refused before is tried all the same, once.
+pub async fn open_by_person(server: &Server, password: &str) -> Result<Imap, SyncError> {
+    open_as(server, password, true).await
+}
+
+/// Signs in, minding the host's clock (`hostclock`): nothing is sent while
+/// the server asked to wait, nor with a password it refused unless the
+/// person asks; a refusal is kept, a server too busy to sign in
+/// (`[UNAVAILABLE]`, `[LIMIT]`, too many connections) makes every request to
+/// it wait, and a sign-in that goes through ends both.
+async fn open_as(server: &Server, password: &str, person: bool) -> Result<Imap, SyncError> {
+    let host = crate::hostclock::of_server(&server.host, server.port);
+    let login = server.oauth.is_none().then_some(server.login.as_str());
+    crate::hostclock::may_ask(&host, login.filter(|_| !person))?;
+    let opened = sign_in(server, password).await;
+    match opened {
+        Ok(session) => {
+            crate::hostclock::answered(&host, login);
+            Ok(session)
+        }
+        Err(SyncError::Login(said) | SyncError::AppPassword(_, said)) if busy(&said) => Err(crate::hostclock::asked_to_wait(&host, None)),
+        Err(e) => {
+            if let Some(login) = login.filter(|_| e.wants_password()) {
+                crate::hostclock::refused(&host, login, e.detail());
+            }
+            Err(e)
+        }
+    }
+}
+
+async fn sign_in(server: &Server, password: &str) -> Result<Imap, SyncError> {
     if let Some(oauth) = server.oauth {
         // Microsoft's token to Microsoft's server alone, before any is asked.
         oauth.may_reach(&server.host, false)?;
@@ -60,6 +95,15 @@ pub async fn open(server: &Server, password: &str) -> Result<Imap, SyncError> {
     }
     let client = connect(server).await?;
     within(COMMAND, client.login(&server.login, password)).await?.map_err(|(e, _)| login_error(e, &server.host))
+}
+
+/// Whether a refused sign-in says the server is busy, not the password
+/// wrong: RFC 5530's `[UNAVAILABLE]` (a part of the server down) and
+/// `[LIMIT]`, or Dovecot's words for too many connections from one address
+/// (`mail_max_userip_connections`, ten by default).
+pub(crate) fn busy(said: &str) -> bool {
+    let said = said.to_ascii_lowercase();
+    said.contains("[unavailable]") || said.contains("[limit]") || said.contains("maximum number of connections") || said.contains("too many connections")
 }
 
 /// AUTHENTICATE XOAUTH2 on connections `connect` makes, with the tokens
@@ -262,6 +306,11 @@ mod tests {
         let wrong = async_imap::error::Error::No("[AUTHENTICATIONFAILED] Authentication failed.".into());
         assert_eq!(login_error(wrong, "mail.example.org"), SyncError::Login("[AUTHENTICATIONFAILED] Authentication failed.".into()));
         // Google refusing a password: an app password, made at Google, is the way.
+        // A server too busy to sign in: never a wrong password.
+        assert!(busy("[UNAVAILABLE] Temporary authentication failure."));
+        assert!(busy("[LIMIT] Too many connections"));
+        assert!(busy("Maximum number of connections from user+IP exceeded (mail_max_userip_connections=10)"));
+        assert!(!busy("[AUTHENTICATIONFAILED] Authentication failed."));
         let google = async_imap::error::Error::No("[AUTHENTICATIONFAILED] Invalid credentials (Failure)".into());
         assert!(matches!(login_error(google, "imap.gmail.com"), SyncError::AppPassword(AppPasswords::Google, _)));
         // Yahoo refusing a password, whatever its words: an app password, made

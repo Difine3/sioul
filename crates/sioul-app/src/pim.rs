@@ -252,6 +252,10 @@ fn sync_line(result: &Result<dav::Report, SyncError>) -> String {
 /// a partial state is never silent).
 fn status_of(report: &dav::Report, account: &str, time: &str) -> (String, bool) {
     let (found, synced) = (report.listed.to_string(), report.collections.to_string());
+    // The server asked Sioul to wait: said calmly, with the time it tries again.
+    if let Some(wait) = report.problems.iter().find(|e| matches!(e, SyncError::Wait { .. })) {
+        return (wait.sentence(tr(), account), false);
+    }
     match report.problems.first() {
         None => (say("dav-synced-counts", &[("time", time.to_string()), ("found", found), ("synced", synced)]), false),
         Some(e) => (say("dav-synced-partial", &[("found", found), ("synced", synced), ("problem", e.sentence(tr(), account))]), true),
@@ -313,7 +317,8 @@ fn reported(qt: &QtThread, shared: &Arc<Shared>, account: &Account, result: Resu
     eprintln!("{}", sync_line(&result));
     let (line, problem) = match &result {
         Ok(report) => status_of(report, &account.id, &sioul_core::zone::now().strftime("%H:%M").to_string()),
-        Err(e) => (e.sentence(tr(), &account.id), true),
+        // The server asked Sioul to wait: said calmly, with the time it tries again, never as a problem.
+        Err(e) => (e.sentence(tr(), &account.id), !matches!(e, SyncError::Wait { .. })),
     };
     if let Ok(mut statuses) = shared.statuses.lock() {
         statuses.insert(account.id.clone(), (line.clone(), problem));

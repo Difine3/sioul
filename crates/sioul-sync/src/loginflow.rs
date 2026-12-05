@@ -419,14 +419,14 @@ pub fn forget(login: &str, host: &str) -> Result<(), crate::SyncError> {
 /// Where the contacts and calendars are on the grant's server, found there
 /// alone, with its app password (`dav::discover_on`).
 pub fn homes(grant: &Grant) -> Result<dav::Homes, crate::SyncError> {
-    dav::discover_on(&dav::Client::new(&grant.login, grant.password()), &grant.server)
+    dav::discover_on(&dav::Client::by_person(&grant.login, grant.password()), &grant.server)
 }
 
 /// Whether the app password opens the account under `login` there (one
 /// account's login may differ from the sign-in's own: its address rather
 /// than its name): a principal asked of its server, on its origin alone.
 pub fn opens(grant: &Grant, login: &str) -> Result<bool, crate::SyncError> {
-    let client = dav::Client::new(login, grant.password());
+    let client = dav::Client::by_person(login, grant.password());
     match dav::discover_on(&client, &grant.server) {
         Ok(_) => Ok(true),
         Err(crate::SyncError::Login(_)) => Ok(false),

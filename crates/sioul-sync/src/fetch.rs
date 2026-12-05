@@ -263,23 +263,20 @@ impl Control {
     }
 }
 
-/// A refused password is tried again, unchanged, this long after at the
-/// soonest, however often the watcher is nudged: retries can lock an account.
-const REFUSED_AGAIN: Duration = Duration::from_secs(60 * 60);
-
 /// A watcher parked after a lasting error: it waits for a nudge (a new
 /// password, "Sync now", the app back) instead of ending, then tries again;
-/// a refused password, unchanged, not before `REFUSED_AGAIN`, unless asked
-/// to ([`Control::retry`]).
+/// a refused password, unchanged, never by itself, only when asked to
+/// ([`Control::retry`]): servers count failed logins by address, and lock
+/// out every device behind it (`hostclock`). Until 5 December 2026 it was
+/// tried again after an hour.
 pub(crate) struct Parked {
     refused: Option<String>,
-    since: SystemTime,
 }
 
 impl Parked {
     /// After `error`, met with `password` (the one refused, when it says so).
     pub(crate) fn after(error: &SyncError, password: Option<String>) -> Parked {
-        Parked { refused: password.filter(|_| error.wants_password()), since: SystemTime::now() }
+        Parked { refused: password.filter(|_| error.wants_password()) }
     }
 
     /// Whether going on depends on the password kept: one was refused.
@@ -289,7 +286,7 @@ impl Parked {
 
     /// Whether to try again, nudged, with the password kept now.
     pub(crate) fn again(&self, kept: Option<&str>) -> bool {
-        self.refused.as_deref().is_none_or(|refused| kept.is_some_and(|k| k != refused) || SystemTime::now().duration_since(self.since).is_ok_and(|d| d >= REFUSED_AGAIN))
+        self.refused.as_deref().is_none_or(|refused| kept.is_some_and(|k| k != refused))
     }
 }
 
@@ -317,7 +314,7 @@ impl Deadline {
 pub fn test(account: &Account, password: &str) -> Result<u32, SyncError> {
     let server = Server::of(account)?;
     block_on(async {
-        let mut session = imap::open(&server, password).await?;
+        let mut session = imap::open_by_person(&server, password).await?;
         let inbox = imap::within(COMMAND, session.examine(INBOX)).await?.map_err(imap::server)?;
         let _ = session.logout().await;
         Ok(inbox.exists)
@@ -443,6 +440,9 @@ pub fn watch(account: &Account, password: &str, control: &Control, mut report: i
         while !control.stopped() {
             let Err(e) = keep_open(&server, &password, account, control, &mut report, &mut pause).await else { continue };
             let parked = e.is_lasting().then(|| Parked::after(&e, Some(password.clone())));
+            // The server asked to wait (`hostclock`): not before the time it gave; a nudge
+            // meanwhile only says it again, without the network.
+            let asked = crate::hostclock::left(&e);
             report(Err(e));
             if let Some(parked) = parked {
                 control.retried();
@@ -455,7 +455,12 @@ pub fn watch(account: &Account, password: &str, control: &Control, mut report: i
                         break;
                     }
                     let kept = crate::secret::password(account).ok();
-                    if parked.again(kept.as_deref()) || control.retried() {
+                    let asked = control.retried();
+                    if parked.again(kept.as_deref()) || asked {
+                        // Asked by the person: the refused password may go once more (`hostclock`).
+                        if asked {
+                            crate::hostclock::forgive_host(&crate::hostclock::of_server(&server.host, server.port));
+                        }
                         password = kept.unwrap_or(password);
                         break;
                     }
@@ -464,7 +469,7 @@ pub fn watch(account: &Account, password: &str, control: &Control, mut report: i
                 continue;
             }
             // Nudged (the app back, "Sync now"): tried again at once, and soon again if it fails.
-            pause = if wait(pause, control).await { FIRST_PAUSE } else { (pause * 2).min(LONGEST_PAUSE) };
+            pause = if wait(pause.max(asked), control).await { FIRST_PAUSE } else { (pause * 2).min(LONGEST_PAUSE) };
         }
     });
 }
@@ -1166,16 +1171,15 @@ mod tests {
         assert!(control.wait_ended(Duration::ZERO), "ended stays ended");
     }
 
-    /// A2: a refused password is tried again once another is kept, or an hour
-    /// later, however often nudged; anything else lasting, at the next nudge.
+    /// A2: a refused password is tried again once another is kept, never by
+    /// itself however long or often nudged ("Sync now" apart, in `watch`);
+    /// anything else lasting, at the next nudge.
     #[test]
     fn a_refused_password_waits_for_another() {
         let parked = Parked::after(&SyncError::Login("refused".into()), Some("old".into()));
         assert!(parked.refused());
         assert!(!parked.again(Some("old")) && !parked.again(None));
         assert!(parked.again(Some("new")));
-        let hour_later = Parked { since: SystemTime::now() - REFUSED_AGAIN, ..parked };
-        assert!(hour_later.again(Some("old")));
         let portal = Parked::after(&SyncError::Tls("certificate".into()), Some("old".into()));
         assert!(!portal.refused() && portal.again(Some("old")));
     }

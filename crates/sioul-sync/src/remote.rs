@@ -537,6 +537,9 @@ pub struct Login {
 pub(crate) struct Server {
     agent: ureq::Agent,
     authorization: String,
+    /// The login, for the host's clock (`hostclock`): a password it refused
+    /// is never sent again by itself.
+    user: String,
     started: Instant,
     limits: Limits,
     /// Bytes the listings of this step read, for the log (`Pulled::listed_bytes`).
@@ -624,6 +627,7 @@ impl Server {
         Ok(Server {
             agent: dav::shared_agent(),
             authorization: format!("Basic {}", sioul_core::lines::base64_encode(format!("{}:{password}", login.user).as_bytes())),
+            user: login.user.clone(),
             started: Instant::now(),
             limits,
             listed_bytes: std::sync::atomic::AtomicU64::new(0),
@@ -644,6 +648,9 @@ impl Server {
         if self.started.elapsed() > self.limits.pull {
             return Err(SyncError::Network("out of time".into()));
         }
+        // The host asked to wait, or refused this password: nothing sent (`hostclock`).
+        let host = crate::hostclock::of_url(url);
+        crate::hostclock::may_ask(&host, Some(&self.user))?;
         let mut request = ureq::http::Request::builder().method(method).uri(url).header("Authorization", &self.authorization).header("User-Agent", "Sioul");
         for (name, value) in headers {
             request = request.header(*name, *value);
@@ -652,10 +659,26 @@ impl Server {
         let request = self.agent.configure_request(request).timeout_connect(Some(self.limits.wait)).timeout_global(Some(whole)).build();
         crate::stalls::ask(self.limits.wait, false);
         let response = self.agent.run(request).map_err(|e| failed(&e))?;
-        if response.status().as_u16() == 401 {
-            return Err(SyncError::Login(format!("{method}: 401")));
-        }
+        self.heard(&host, &response)?;
         Ok(response)
+    }
+
+    /// What an answer tells the host's clock (`hostclock`): a refused
+    /// password kept as refused, a 429 or 503 a wait for every request to
+    /// that host, any other answer the end of both.
+    fn heard(&self, host: &str, response: &ureq::http::Response<ureq::Body>) -> Result<(), SyncError> {
+        match response.status().as_u16() {
+            401 => {
+                let said = format!("{}: 401", host);
+                crate::hostclock::refused(host, &self.user, &said);
+                Err(SyncError::Login(said))
+            }
+            429 | 503 => Err(crate::hostclock::asked_to_wait(host, header(response, "Retry-After").as_deref())),
+            _ => {
+                crate::hostclock::answered(host, Some(&self.user));
+                Ok(())
+            }
+        }
     }
 
     /// A folder's own ETag and what it holds (`Depth: 1`), by name.
@@ -757,6 +780,11 @@ impl Server {
         if self.started.elapsed() > self.limits.pull {
             return Err(gave_up(SyncError::Network("out of time".into()), "out-of-time", 0));
         }
+        let host = crate::hostclock::of_url(url);
+        crate::hostclock::may_ask(&host, Some(&self.user)).map_err(|e| {
+            let kind = if e.wants_password() { "login" } else { "waiting" };
+            gave_up(e, kind, 0)
+        })?;
         let precondition = match seen.filter(|etag| !etag.is_empty()) {
             Some(etag) => ("If-Match", etag),
             None => ("If-None-Match", "*"),
@@ -784,8 +812,15 @@ impl Server {
         let ran = self.agent.run(request);
         self.last_put.store(started.elapsed().as_millis() as u64, std::sync::atomic::Ordering::Relaxed);
         match ran {
-            Ok(response) if response.status().as_u16() == 401 => Err(gave_up(SyncError::Login("PUT: 401".into()), "login", moved.load(std::sync::atomic::Ordering::Relaxed))),
-            Ok(response) => Ok((response.status().as_u16(), header(&response, "ETag").or_else(|| header(&response, "OC-ETag")))),
+            Ok(response) if matches!(response.status().as_u16(), 401 | 429 | 503) => {
+                let error = self.heard(&host, &response).err().unwrap_or_else(|| SyncError::Server("PUT".into()));
+                let kind = if error.wants_password() { "login" } else { "waiting" };
+                Err(gave_up(error, kind, moved.load(std::sync::atomic::Ordering::Relaxed)))
+            }
+            Ok(response) => {
+                crate::hostclock::answered(&host, Some(&self.user));
+                Ok((response.status().as_u16(), header(&response, "ETag").or_else(|| header(&response, "OC-ETag"))))
+            }
             Err(e) => {
                 let sent = moved.load(std::sync::atomic::Ordering::Relaxed);
                 let kind = match &e {
@@ -1143,6 +1178,7 @@ fn sha1_of(checksums: &str) -> Option<String> {
 fn code(error: &SyncError, host: &str) -> String {
     let kind = match error {
         SyncError::Login(_) | SyncError::AppPassword(..) => "login",
+        SyncError::Wait { .. } => "waiting",
         SyncError::Tls(_) | SyncError::TlsName { .. } => "tls",
         SyncError::Network(_) => "network",
         SyncError::NoPassword => "no-password",
@@ -3649,7 +3685,9 @@ fn send_lane(lane: Lane, memory: &Path, folder: &Path, own: &str, login: &Login,
             Err(Stop::Failed(e)) => {
                 // Unreachable, refused, out of time: nothing more before the backoff.
                 sending.tries += 1;
-                sending.retry_at = now + backoff(sending.tries);
+                // The host's own wait when it asked for one (`hostclock`), else the send's backoff.
+                let asked = if let SyncError::Wait { until, .. } = &e { *until } else { 0 };
+                sending.retry_at = (now + backoff(sending.tries)).max(asked);
                 sending.said = code(&e, &host);
                 if sending.failure.as_ref().is_none_or(|f| f.at != now) {
                     sending.failure = Some(Failure { kind: kind_of_error(&e).into(), file: String::new(), words: e.to_string(), at: now, ..Failure::default() });
@@ -3676,6 +3714,7 @@ fn send_lane(lane: Lane, memory: &Path, folder: &Path, own: &str, login: &Login,
 fn kind_of_error(e: &SyncError) -> &'static str {
     match e {
         SyncError::Login(_) | SyncError::AppPassword(..) => "login",
+        SyncError::Wait { .. } => "waiting",
         SyncError::Tls(_) | SyncError::TlsName { .. } => "tls",
         SyncError::Server(d) if d == "quota" => "quota",
         SyncError::Server(_) => "server",
@@ -4571,6 +4610,9 @@ pub(crate) mod fake {
     pub(crate) enum Fault {
         /// Answers this status, doing nothing.
         Status(u16),
+        /// Answers this status (429, 503) with `Retry-After` in seconds when
+        /// given, doing nothing: a server asking to wait.
+        Busy(u16, Option<u64>),
         /// Waits this long, then answers.
         Late(Duration),
         /// Says the whole answer's length, sends this many bytes of it, and closes.
@@ -4684,6 +4726,7 @@ pub(crate) mod fake {
                     return;
                 }
                 Some(Fault::Status(status)) => (status, Vec::new(), Vec::new()),
+                Some(Fault::Busy(status, after)) => (status, after.map(|s| ("Retry-After", s.to_string())).into_iter().collect(), Vec::new()),
                 Some(Fault::Late(wait)) => {
                     std::thread::sleep(wait);
                     self.answer(&request)
@@ -4993,7 +5036,7 @@ pub(crate) mod fake {
 
 #[cfg(test)]
 mod tests {
-    use super::fake::{Fake, Fault, PASSWORD};
+    use super::fake::{Fake, Fault, PASSWORD, USER};
     use super::*;
     use crate::devices::{COMPUTER, Entry, PHONE};
     use crate::share::{Outcome, Roots, Sharing, Store};
@@ -5511,7 +5554,8 @@ mod tests {
             w.fake.fault(move |_| Some(fault));
             let pulled = w.pull(DUE + 100 + n as i64);
             let said = pulled.problem.clone().unwrap_or_default();
-            assert!(said.starts_with("server:") || said.starts_with("network:"), "{fault:?}: {pulled:?}");
+            // A 503 asks to wait (`hostclock`): said as such, nothing kept either.
+            assert!(said.starts_with("server:") || said.starts_with("network:") || said.starts_with("waiting:"), "{fault:?}: {pulled:?}");
             assert_eq!(walk(&w.cache()).into_keys().collect::<Vec<_>>(), ["seal.toml"], "{fault:?}: nothing kept");
             assert_eq!(State::load(&w.phone.memory).said, said);
         }
@@ -7092,8 +7136,8 @@ mod tests {
         let twice = phone_sends(&w, DUE + 80, true);
         assert!(twice.problem.is_none() && twice.sent == 0 && twice.same == own.len(), "{twice:?}");
         assert!(w.fake.seen().iter().all(|l| !l.starts_with("PUT ")), "{:?}", w.fake.seen());
-        // The server unreachable: said, nothing lost here.
-        w.fake.fault(|_| Some(Fault::Status(503)));
+        // The server failing: said, nothing lost here.
+        w.fake.fault(|_| Some(Fault::Status(500)));
         let failed = phone_sends(&w, DUE + 90, true);
         assert!(failed.problem.as_deref().is_some_and(|p| p.starts_with("server:")), "{failed:?}");
         assert!(Sending::load(&w.phone.memory).again.said.starts_with("server:"));
@@ -7642,6 +7686,45 @@ mod tests {
         }
     }
 
+    /// The server asking to wait (429 with `Retry-After`): the pull stops,
+    /// the send waits the time it gave, and no request goes to that host
+    /// meanwhile, a pull's nor a send's. A refused password (401) is never
+    /// sent again by itself, a minute later or ten (`hostclock`).
+    #[test]
+    fn a_server_asking_to_wait_or_refusing_the_password_is_left_alone() {
+        let w = World::new("hostclock");
+        assert!(w.find(DUE).confirmed_for(&w.phone_folder));
+        let host = crate::hostclock::of_url(&w.fake.base);
+        crate::hostclock::real_waits(&host);
+        w.fake.fault(|_| Some(Fault::Busy(429, Some(600))));
+        let now = jiff::Timestamp::now().as_second();
+        let pulled = w.pull(DUE + 100);
+        assert!(pulled.problem.as_deref().is_some_and(|p| p.starts_with("waiting:")), "{pulled:?}");
+        let SyncError::Wait { until, .. } = crate::hostclock::may_ask(&host, Some(USER)).unwrap_err() else { panic!("a wait") };
+        assert!((now + 599..=now + 602).contains(&until));
+        w.fake.clear_faults();
+        w.fake.forget_seen();
+        for minute in 1..=5 {
+            let later = w.pull(DUE + 100 + 60 * minute);
+            assert!(later.problem.as_deref().is_some_and(|p| p.starts_with("waiting:")), "{later:?}");
+        }
+        assert!(w.fake.seen().is_empty(), "nothing sent while it waits: {:?}", w.fake.seen());
+        crate::hostclock::answered(&host, None);
+        assert!(w.pull(DUE + 500).problem.is_none());
+        // A refused password: once, then never again by itself.
+        w.fake.fault(|_| Some(Fault::Status(401)));
+        assert!(w.pull(DUE + 600).problem.as_deref().is_some_and(|p| p.starts_with("login:")));
+        w.fake.clear_faults();
+        w.fake.forget_seen();
+        for minute in 1..=10 {
+            assert!(w.pull(DUE + 600 + 60 * minute).problem.as_deref().is_some_and(|p| p.starts_with("login:")));
+        }
+        assert!(w.fake.seen().is_empty(), "the refused password never sent again: {:?}", w.fake.seen());
+        // A new password saved (here: forgiven as `secret::save` does): it goes again.
+        crate::hostclock::forgive_host(&host);
+        assert!(w.pull(DUE + 1300).problem.is_none());
+    }
+
     /// The server unreachable, or refusing: nothing tried again before the backoff.
     #[test]
     fn a_failed_send_waits_for_its_backoff() {
@@ -7649,7 +7732,7 @@ mod tests {
         let desk_folder = desk_beside(&w);
         w.desk.write("health-state.toml", "[taken]\n\"levo@1800000000\" = 1800000040\n");
         w.desk.exchange(&desk_folder, DUE + 40);
-        w.fake.fault(|r| (r.method == "PUT").then_some(Fault::Status(503)));
+        w.fake.fault(|r| (r.method == "PUT").then_some(Fault::Status(500)));
         let failed = send_with(&w.desk.memory, &desk_folder, &w.desk.id, &w.fake.login(), &BTreeMap::new(), DUE + 41, false, TEST);
         assert!(failed.problem.as_deref().is_some_and(|p| p.starts_with("server:")), "{failed:?}");
         assert_eq!(Sending::load(&w.desk.memory).retry_at, DUE + 41 + backoff(1));
@@ -8352,7 +8435,9 @@ mod tests {
     /// first such answer failed the whole send and backed the next ones off.
     #[test]
     fn a_delete_answered_otherwise_holds_nothing_back() {
-        for status in [423, 503, 403] {
+        // A 503 asks the whole host to wait (`hostclock`): the send stops there, as
+        // `a_server_asking_to_wait_or_refusing_the_password_is_left_alone` checks.
+        for status in [423, 403] {
             let w = World::new(&format!("delete-{status}"));
             assert!(w.find(DUE).confirmed_for(&w.phone_folder));
             let round = |n: u32| format!("{}-{n}.jsonl", w.phone.id);

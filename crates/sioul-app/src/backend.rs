@@ -5107,7 +5107,8 @@ fn reported(qt: &QtThread, shared: &Arc<Shared>, account: &Account, result: Resu
             (tr().text("sync-first", Some(&args)), false)
         }
         Ok(_) => (say("ui-synced-at", &[("time", sioul_core::zone::now().strftime("%H:%M").to_string())]), false),
-        Err(e) => (e.sentence(tr(), &account.id), true),
+        // The server asked Sioul to wait: said calmly, with the time it tries again, never as a problem.
+        Err(e) => (e.sentence(tr(), &account.id), !matches!(e, SyncError::Wait { .. })),
     };
     // A server that refused to keep a draft in its Drafts folder (`draftserver`): said once, here.
     let line = match &result {

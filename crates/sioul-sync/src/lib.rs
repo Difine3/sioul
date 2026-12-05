@@ -48,6 +48,7 @@
 //!
 //! - [`discover`](mod@discover): finding an account's servers from its address, as Thunderbird does.
 //! - [`scout`]: what a server offers for one address: mail, calendars and contacts, a Nextcloud's apps.
+//! - [`hostclock`]: one clock per host for every sync of this device: a server asking to wait (429, 503, `Retry-After`) is waited for, a refused password never sent again by itself.
 //! - [`imap`]: an encrypted, logged-in IMAP session.
 //! - [`sasl`]: signing in to IMAP and SMTP with an access token instead of a password (XOAUTH2).
 //! - [`microsoft`]: Microsoft's mail (Outlook.com, Hotmail, Live, MSN, Microsoft 365), signed in with OAuth 2.0.
@@ -137,6 +138,7 @@ pub mod fetch;
 pub mod filters;
 pub mod geocode;
 // hours: an office's opening hours looked up because you pressed Look up (`sioul_core::hourslookup`).
+pub mod hostclock;
 pub mod hours;
 pub mod google;
 pub mod google_tasks;
@@ -372,6 +374,10 @@ pub enum SyncError {
     /// names, if anything (a folder's name). Matched as `Server` was, which
     /// held these in English before (the review of 5 October 2026).
     Said(&'static str, String),
+    /// The server asked Sioul to wait (429, 503, an IMAP server's
+    /// `[UNAVAILABLE]` or `[LIMIT]`): nothing goes to `host` before `until`
+    /// (Unix seconds), whatever asks (`hostclock`). Said calmly, with the time.
+    Wait { host: String, until: i64 },
 }
 
 /// Whose server wants an app password: the sentence that says so names the
@@ -501,6 +507,7 @@ impl SyncError {
             SyncError::Message(_) => "send-error-message",
             SyncError::Elsewhere(_) => "sync-error-elsewhere",
             SyncError::Said(id, _) => id,
+            SyncError::Wait { .. } => "sync-error-wait",
         }
     }
 
@@ -522,7 +529,8 @@ impl SyncError {
             | SyncError::PartlySent { detail: d, .. }
             | SyncError::Message(d)
             | SyncError::Elsewhere(d)
-            | SyncError::Said(_, d) => d,
+            | SyncError::Said(_, d)
+            | SyncError::Wait { host: d, .. } => d,
         }
     }
 
@@ -550,8 +558,19 @@ impl SyncError {
             args.set("host", asked.clone());
             args.set("names", presented.clone());
         }
+        if let SyncError::Wait { until, .. } = self {
+            args.set("time", time_of(*until));
+        }
         tr.text(self.message_id(), Some(&args))
     }
+}
+
+/// A time as the account's line says it: "14:20" today, else its date too.
+fn time_of(at: i64) -> String {
+    let zone = sioul_core::zone::current();
+    let Ok(at) = jiff::Timestamp::from_second(at) else { return String::new() };
+    let (at, today) = (at.to_zoned(zone.clone()), jiff::Timestamp::now().to_zoned(zone).date());
+    if at.date() == today { at.strftime("%H:%M").to_string() } else { at.strftime("%Y-%m-%d %H:%M").to_string() }
 }
 
 impl std::fmt::Display for SyncError {
