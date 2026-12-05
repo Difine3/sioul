@@ -376,6 +376,33 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev libpcsclite-dev lld
 
+      # Windows: the build folder, the temporary folder and the tests' folders
+      # on a Dev Drive (ReFS, trusted: Defender scans it in performance mode),
+      # mounted at target/ so that the cache finds it there. On the runner's
+      # NTFS drive, Defender scanning each file, the sharing's simulations
+      # (files written and read at every simulated minute) took three times
+      # as long as on Linux. And Rust's own linker, rust-lld, in place of
+      # Microsoft's link.exe.
+      - name: Dev Drive
+        if: runner.os == 'Windows'
+        uses: samypr100/setup-dev-drive@562171fe8df7401fdf582d766cd3b6ab80d5b1a0 # v4.1.0
+        with:
+          drive-size: 20GB
+          drive-format: ReFS
+          drive-type: Fixed
+          mount-path: target
+          trusted-dev-drive: true
+          env-mapping: |
+            TMP,{{ DEV_DRIVE }}/tmp
+            TEMP,{{ DEV_DRIVE }}/tmp
+            TESTS_HOME,{{ DEV_DRIVE }}/xdg
+      - name: Rust's own linker on Windows
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p "$TMP"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=rust-lld.exe" >> "$GITHUB_ENV"
+
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           shared-key: tests
@@ -388,7 +415,9 @@ jobs:
       - name: Folders for the tests
         shell: bash
         run: |
-          temp="${RUNNER_TEMP//\\//}"
+          temp="${TESTS_HOME:-$RUNNER_TEMP/xdg}"
+          temp="${temp//\\//}"
+          temp="${temp%/xdg}"
           for folder in config data state cache; do
             mkdir -p "$temp/xdg/$folder" && echo "A folder made for Sioul's tests." > "$temp/xdg/$folder/.sioul-stand-in"
             echo "XDG_$(echo $folder | tr a-z A-Z)_HOME=$temp/xdg/$folder" >> "$GITHUB_ENV"
@@ -412,6 +441,12 @@ jobs:
           else
             $py tools/affected-tests.py --ci --part tests --cargo-arg=--release --cargo-arg=--locked --all
           fi
+
+      # The temporary and tests' folders out of target/ before the cache keeps it.
+      - name: Tidy the Dev Drive
+        if: always() && runner.os == 'Windows'
+        shell: bash
+        run: rm -rf target/tmp target/xdg
 
   # The window's two tests that need no display, with each system's own Qt:
   # every icon the window names is in its bundled themes, as Qt reads them
