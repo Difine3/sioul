@@ -380,7 +380,7 @@ pub fn send(account: &Account, password: &str, outgoing: &Outgoing) -> Result<()
     let oauth = OAuth::of(account);
     let sent = block_on(async {
         let mut client = match oauth {
-            None => smtp_builder(account, &host, Some((login.as_str(), password)))?.connect().await.map_err(|e| password_error(e, &host))?,
+            None => signed_in(account, &host, &login, password).await?,
             Some(oauth) => {
                 // Microsoft's token to Microsoft's sending server alone, before any is asked.
                 oauth.may_reach(&host, true)?;
@@ -409,6 +409,34 @@ pub fn send(account: &Account, password: &str, outgoing: &Outgoing) -> Result<()
         }
     }
     partly.map_or(Ok(()), Err)
+}
+
+/// Signs in to the sending server with the password, minding the host's
+/// clock (`hostclock`), as the receiving side does (`imap::open`): nothing is
+/// sent with a password that server refused, nor while it asked to wait; a
+/// refusal is kept, a temporary one (a 4xx answer to AUTH) is a wait, and a
+/// sign-in that goes through ends both. The outbox tries a message its
+/// server refused again every two minutes by itself (`outbox::RETRY` in the
+/// window): until the review of the branch `ratelimits` each try sent the
+/// refused password again, which servers count against every device behind
+/// the address.
+async fn signed_in(account: &Account, host: &str, login: &str, password: &str) -> Result<mail_send::SmtpClient<tokio_rustls::client::TlsStream<tokio::net::TcpStream>>, SyncError> {
+    let clock = crate::hostclock::of_server(host, account.smtp_port_or_default());
+    crate::hostclock::may_ask(&clock, Some(login))?;
+    match smtp_builder(account, host, Some((login, password)))?.connect().await {
+        Ok(client) => {
+            crate::hostclock::answered(&clock, Some(login));
+            Ok(client)
+        }
+        Err(mail_send::Error::AuthenticationFailed(r)) if r.code / 100 == 4 => Err(crate::hostclock::asked_to_wait(&clock, None)),
+        Err(e) => {
+            let e = password_error(e, host);
+            if e.wants_password() {
+                crate::hostclock::refused(&clock, login, e.detail());
+            }
+            Err(e)
+        }
+    }
 }
 
 /// The message to its recipients, then each copy of its own (an encrypted
@@ -524,6 +552,8 @@ pub fn test(account: &Account, password: &str) -> Result<(), SyncError> {
     let login = account.login().ok_or(SyncError::NoServer)?.to_string();
     block_on(async {
         let client = smtp_builder(account, &host, Some((login.as_str(), password)))?.connect().await.map_err(|e| password_error(e, &host))?;
+        // The person's own try went through: what that server refused before is over (`hostclock`).
+        crate::hostclock::answered(&crate::hostclock::of_server(&host, account.smtp_port_or_default()), Some(&login));
         let _ = client.quit().await;
         Ok(())
     })
@@ -720,6 +750,28 @@ mod tests {
         let said = Moved { from: "smtp.example.org".into(), to: "ssl0.host.example".into() }.sentence(&Translator::new("fr"), "maison");
         assert!(said.starts_with("maison") && said.contains("smtp.example.org") && said.contains("ssl0.host.example"), "{said}");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A sending server that refused the password: the outbox's next try,
+    /// two minutes on, sends nothing (`hostclock`), never reaching the server
+    /// to be refused again; forgiven (a new password saved), it goes.
+    #[test]
+    fn a_refused_sending_password_is_not_sent_again_by_itself() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let mut account = Account::imap("refused-smtp", "jane@example.org", "127.0.0.1", 993, Security::Tls, None);
+        account.smtp_host = Some("127.0.0.1".into());
+        account.smtp_port = Some(port);
+        let clock = crate::hostclock::of_server("127.0.0.1", port);
+        crate::hostclock::refused(&clock, account.login().unwrap(), "535 5.7.8 Authentication failed");
+        let outgoing = Outgoing { raw: b"Subject: x\r\n\r\nx\r\n".to_vec(), from: "jane@example.org".into(), recipients: vec!["alex@example.org".into()], apart: Vec::new() };
+        let refused = send(&account, "old", &outgoing).unwrap_err();
+        assert!(refused.wants_password(), "{refused:?}");
+        assert!(listener.accept().is_err(), "nothing reached the server");
+        // Forgiven for this host alone: `forgive_logins` would lift the refusals other tests hold meanwhile.
+        crate::hostclock::forgive_host(&clock);
+        assert!(crate::hostclock::may_ask(&clock, account.login()).is_ok());
     }
 
     /// Part 8, 10: Microsoft's servers file their own copy in Sent, as Gmail's do: no APPEND.
