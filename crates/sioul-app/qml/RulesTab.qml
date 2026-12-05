@@ -218,14 +218,19 @@ ColumnLayout {
         }
     }
 
+    // The page's Flickable that scrolls the tab, if any.
+    function pageFlick() {
+        let up = tab.parent
+        while (up && !(up instanceof Flickable))
+            up = up.parent
+        return up as Flickable
+    }
+
     // A row kept in view in the page that scrolls it.
     function reveal(item) {
         if (!item)
             return
-        let up = tab.parent
-        while (up && !(up instanceof Flickable))
-            up = up.parent
-        const flick = up as Flickable
+        const flick = tab.pageFlick()
         if (flick === null)
             return
         const top = item.mapToItem(flick.contentItem, 0, 0).y
@@ -573,6 +578,123 @@ ColumnLayout {
         }
     }
 
+    // The chosen rows' bar: how many, and what can be done to them all at once. It keeps to the top
+    // of the page's view while rows are chosen further down, so that it is always in reach.
+    Item {
+        id: barPlace
+
+        objectName: "rulesChosenPlace"
+        visible: tab.chosen.length > 0
+        Layout.fillWidth: true
+        implicitHeight: barBack.height
+        z: 2
+
+        Rectangle {
+            id: barBack
+
+            objectName: "rulesChosenBack"
+
+            width: parent.width
+            height: barColumn.implicitHeight + 2 * tab.theme.labelGap
+            color: tab.theme.background
+            // Scrolled past: kept at the top of the view, never below the table's end.
+            y: {
+                const flick = tab.pageFlick()
+                if (!flick || !barPlace.visible)
+                    return 0
+                const top = barPlace.mapToItem(flick.contentItem, 0, 0).y
+                return Math.max(0, Math.min(flick.contentY - top, tab.height - barPlace.y - barBack.height))
+            }
+
+            Column {
+                id: barColumn
+
+                x: 0
+                y: tab.theme.labelGap
+                width: parent.width
+                spacing: tab.theme.labelGap
+
+                Flow {
+                    id: chosenFlow
+
+                    objectName: "rulesChosenBar"
+                    width: parent.width
+                    spacing: tab.theme.labelGap
+
+                    Label {
+                        objectName: "rulesChosenCount"
+                        height: onButton.height
+                        verticalAlignment: Text.AlignVCenter
+                        text: tab.sioul.textWith("rules-selected", "count", String(tab.chosen.length))
+                        textFormat: Text.PlainText
+                        font.bold: true
+                    }
+                    Button {
+                        id: onButton
+
+                        objectName: "rulesChosenOn"
+                        enabled: tab.chosen.some(r => tab.canSwitch(r) && r.on === false)
+                        text: tab.sioul.text("rules-select-on")
+                        onClicked: tab.switchChosen(true)
+                        Keys.onReturnPressed: tab.switchChosen(true)
+                        Keys.onEnterPressed: tab.switchChosen(true)
+                    }
+                    Button {
+                        objectName: "rulesChosenOff"
+                        enabled: tab.chosen.some(r => tab.canSwitch(r) && r.on !== false)
+                        text: tab.sioul.text("rules-select-off")
+                        onClicked: tab.switchChosen(false)
+                        Keys.onReturnPressed: tab.switchChosen(false)
+                        Keys.onEnterPressed: tab.switchChosen(false)
+                    }
+                    Button {
+                        objectName: "rulesChosenDuplicate"
+                        enabled: tab.removable().length > 0
+                        text: tab.sioul.text("rules-select-duplicate")
+                        onClicked: tab.duplicateChosen()
+                        Keys.onReturnPressed: tab.duplicateChosen()
+                        Keys.onEnterPressed: tab.duplicateChosen()
+                    }
+                    Button {
+                        objectName: "rulesChosenRemove"
+                        enabled: tab.removable().length > 0
+                        text: tab.sioul.text("rules-select-remove")
+                        onClicked: tab.removeChosen()
+                        Keys.onReturnPressed: tab.removeChosen()
+                        Keys.onEnterPressed: tab.removeChosen()
+                    }
+                    Button {
+                        objectName: "rulesChosenNone"
+                        flat: true
+                        text: tab.sioul.text("rules-select-clear")
+                        onClicked: tab.chooseNone()
+                        Keys.onReturnPressed: tab.chooseNone()
+                        Keys.onEnterPressed: tab.chooseNone()
+                    }
+                }
+                // A preset's row among the chosen: it can be turned off, never removed; said once, under the bar.
+                Label {
+                    objectName: "rulesChosenPresets"
+                    visible: tab.chosen.some(r => r.kind === "preset")
+                    width: parent.width
+                    text: tab.sioul.text("rules-select-presets-stay")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    font.pixelSize: 13
+                    color: tab.theme.muted
+                }
+            }
+            Rectangle {
+                anchors.left: parent.left
+                anchors.right: parent.right
+                anchors.bottom: parent.bottom
+                height: 1
+                visible: barBack.y > 0
+                color: tab.theme.line
+            }
+        }
+    }
+
     // The columns' heads: each sorts the table by its column, again the other way round.
     RowLayout {
         objectName: "rulesHead"
@@ -645,76 +767,6 @@ ColumnLayout {
         text: tab.sioul.text("rules-none-found")
         textFormat: Text.PlainText
         wrapMode: Text.Wrap
-        color: tab.theme.muted
-    }
-
-    // The chosen rows' bar: how many, and what can be done to them all at once.
-    Flow {
-        objectName: "rulesChosenBar"
-        visible: tab.chosen.length > 0
-        Layout.fillWidth: true
-        spacing: tab.theme.labelGap
-
-        Label {
-            objectName: "rulesChosenCount"
-            height: onButton.height
-            verticalAlignment: Text.AlignVCenter
-            text: tab.sioul.textWith("rules-selected", "count", String(tab.chosen.length))
-            textFormat: Text.PlainText
-            font.bold: true
-        }
-        Button {
-            id: onButton
-
-            objectName: "rulesChosenOn"
-            enabled: tab.chosen.some(r => tab.canSwitch(r) && r.on === false)
-            text: tab.sioul.text("rules-select-on")
-            onClicked: tab.switchChosen(true)
-            Keys.onReturnPressed: tab.switchChosen(true)
-            Keys.onEnterPressed: tab.switchChosen(true)
-        }
-        Button {
-            objectName: "rulesChosenOff"
-            enabled: tab.chosen.some(r => tab.canSwitch(r) && r.on !== false)
-            text: tab.sioul.text("rules-select-off")
-            onClicked: tab.switchChosen(false)
-            Keys.onReturnPressed: tab.switchChosen(false)
-            Keys.onEnterPressed: tab.switchChosen(false)
-        }
-        Button {
-            objectName: "rulesChosenDuplicate"
-            enabled: tab.removable().length > 0
-            text: tab.sioul.text("rules-select-duplicate")
-            onClicked: tab.duplicateChosen()
-            Keys.onReturnPressed: tab.duplicateChosen()
-            Keys.onEnterPressed: tab.duplicateChosen()
-        }
-        Button {
-            objectName: "rulesChosenRemove"
-            enabled: tab.removable().length > 0
-            text: tab.sioul.text("rules-select-remove")
-            onClicked: tab.removeChosen()
-            Keys.onReturnPressed: tab.removeChosen()
-            Keys.onEnterPressed: tab.removeChosen()
-        }
-        Button {
-            objectName: "rulesChosenNone"
-            flat: true
-            text: tab.sioul.text("rules-select-clear")
-            onClicked: tab.chooseNone()
-            Keys.onReturnPressed: tab.chooseNone()
-            Keys.onEnterPressed: tab.chooseNone()
-        }
-    }
-    // A preset's row among the chosen: it can be turned off, never removed; said once, under the bar.
-    Label {
-        objectName: "rulesChosenPresets"
-        visible: tab.chosen.some(r => r.kind === "preset")
-        Layout.fillWidth: true
-        text: tab.sioul.text("rules-select-presets-stay")
-        textFormat: Text.PlainText
-        wrapMode: Text.Wrap
-        font.pixelSize: 13
         color: tab.theme.muted
     }
 
@@ -1007,7 +1059,10 @@ ColumnLayout {
                             // The check column: a row chosen for the bar's acts.
                             CheckBox {
                                 objectName: "ruleChoose"
-                                visible: tab.selectable(line.row)
+                                // A row that cannot be chosen keeps the column's room, so that every switch lines up.
+                                enabled: tab.selectable(line.row)
+                                opacity: enabled ? 1 : 0
+                                Accessible.ignored: !enabled
                                 Layout.alignment: Qt.AlignTop
                                 focusPolicy: Qt.NoFocus
                                 checked: line.chosen

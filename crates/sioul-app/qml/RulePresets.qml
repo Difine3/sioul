@@ -54,14 +54,29 @@ ColumnLayout {
         }
     }
 
-    // A column's share of the width on a computer: the name and the two parts wide, the mark narrow.
+    // A column's share of the width on a computer: the name and the two parts wide, the mark as
+    // narrow as its head allows, whole with its ▲ or ▼.
     function widthOf(id) {
-        const star = 44
+        const star = Math.max(44, Math.ceil(headFont.advanceWidth(presets.sioul.text("rules-presets-col-star") + "  ▲") * 1.1) + 12)
         const rest = Math.max(120, presets.width - star - 3 * presets.theme.labelGap)
         return id === "star" ? star : id === "name" ? Math.floor(rest * 0.3) : Math.floor(rest * 0.35)
     }
 
     spacing: presets.theme.labelGap
+
+    // The heads' words, measured in the font a head's Label has.
+    Label {
+        id: headProbe
+
+        visible: false
+        Layout.preferredWidth: 0
+        Layout.preferredHeight: 0
+    }
+    FontMetrics {
+        id: headFont
+
+        font: headProbe.font
+    }
 
     Label {
         Layout.fillWidth: true

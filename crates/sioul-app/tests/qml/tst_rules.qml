@@ -910,8 +910,10 @@ Item {
         // instead of opening its card.
         function test_several_rows_chosen_by_hand() {
             const box = find(tab.line("r1"), "ruleChoose")
-            verify(box.visible)
-            verify(!find(tab.line("read:route:1"), "ruleChoose").visible, "kept elsewhere: no box")
+            verify(box.visible && box.enabled)
+            const none = find(tab.line("read:route:1"), "ruleChoose")
+            verify(!none.enabled && none.opacity === 0, "kept elsewhere: no box, its room kept")
+            compare(Math.round(find(tab.line("read:route:1"), "ruleSwitchNarrow").mapToItem(tab, 0, 0).x), Math.round(find(tab.line("r1"), "ruleSwitchNarrow").mapToItem(tab, 0, 0).x), "every switch lines up")
             mouseClick(box)
             compare(tab.chosen.map(r => r.id).join(","), "r1")
             mouseClick(find(tab.line("r4"), "ruleWords"))
@@ -1078,6 +1080,24 @@ Item {
             compare(form.step, "rule")
             form.close()
             compare(past(tab, []).join("; "), "", "nothing past 412 points")
+        }
+            // Rows chosen further down: the bar keeps to the top of the page's view, in reach, and goes
+        // back to its place when the page is scrolled up again.
+        function test_the_bar_stays_in_reach() {
+            mouseClick(find(tab.line("r1"), "ruleChoose"))
+            verify(find(tab, "rulesChosenPlace").visible)
+            const back = find(tab, "rulesChosenBack")
+            flick.contentY = 0
+            waitForRendering(tab)
+            compare(back.y, 0, "in its place")
+            const place = find(tab, "rulesChosenPlace")
+            flick.contentY = place.mapToItem(flick.contentItem, 0, 0).y + 120
+            waitForRendering(tab)
+            tryVerify(() => Math.abs(back.mapToItem(flick, 0, 0).y) < 1, 2000, "at the top of the view: " + back.mapToItem(flick, 0, 0).y)
+            flick.contentY = 0
+            waitForRendering(tab)
+            tryVerify(() => back.y === 0)
+            tab.chooseNone()
         }
     }
 }
