@@ -30,6 +30,13 @@
 // and changed since (its card offers "Put back as the preset has it"). A
 // card also offers Duplicate: the copy opens new, to change before saving.
 // A rule is turned off by its switch and stays in the table.
+// Everything is done from the table alone: "Add a rule…" (Enter or Space
+// on it) opens a new rule's card; a row opens its card (Enter, a click),
+// which shows the rule, its switch and its parts, saves a change, duplicates
+// or removes it; a row's menu (a right click, a long press, the Menu key or
+// Shift+F10) opens it, turns it on or off, duplicates it or removes it; the
+// Delete key removes the row the keyboard is on, or the rows chosen (asked
+// once), each with Undo.
 // Several rows at once: Shift with the arrows, Space or a click chooses
 // from the row last chosen, Ctrl with Space or a click one more, Ctrl with
 // the arrows moves without choosing, Escape chooses none; on a phone a check
@@ -88,6 +95,8 @@ ColumnLayout {
     readonly property var editor: editorLater.item
     // "Add a rule…"'s card, once made (the window's pictures).
     readonly property var starts: startLater.item
+    // A row's menu (tests and the window's pictures).
+    readonly property var rowsMenu: rowMenu
 
     // What happens and what is done, each once, for the filters: {id, name, available}.
     readonly property var triggers: tab.distinct("whenKey", "when", "whenOrder")
@@ -306,6 +315,43 @@ ColumnLayout {
         editorLater.now().edit(row.rule, (tab.view.readOnly && row.kind === "own") || row.unknown === true, row)
     }
 
+    // A row's menu, at a point of the row (a right click, a long press) or under it (the keyboard).
+    function menuFor(row, item, x, y) {
+        if (!row || row.kind === "kept")
+            return
+        rowMenu.row = row
+        rowMenu.popup(item, x, y)
+    }
+
+    // The Delete key: the rows chosen (asked once), else the row the keyboard is on (Undo in the
+    // status line); a preset's row stays, said so; a row kept elsewhere is removed where it is kept.
+    function removeCurrent() {
+        if (tab.chosen.length > 0) {
+            if (tab.removable().length > 0)
+                tab.removeChosen()
+            else
+                tab.sioul.status = tab.sioul.text("rules-select-presets-stay")
+            return
+        }
+        const row = tab.shown[table.current]
+        if (!row || tab.view.readOnly)
+            return
+        if (row.kind === "own")
+            tab.remove(row)
+        else if (row.kind === "preset")
+            tab.sioul.status = tab.sioul.text("rules-select-presets-stay")
+    }
+
+    // A copy of a row's rule, new, in the card, to change before saving (as its card's Duplicate).
+    function duplicateRow(row) {
+        const copy = JSON.parse(JSON.stringify(row.rule))
+        copy.id = ""
+        copy.on = true
+        delete copy.since
+        delete copy.origin
+        tab.edit(copy)
+    }
+
     // A rule to change, or a new one (null), or a draft made elsewhere.
     function edit(rule) {
         editorLater.now().edit(rule)
@@ -492,6 +538,8 @@ ColumnLayout {
         implicitWidth: implicitContentWidth + leftPadding + rightPadding
         text: "+  " + tab.sioul.text("rules-add")
         onClicked: tab.add()
+        Keys.onReturnPressed: tab.add()
+        Keys.onEnterPressed: tab.add()
     }
 
     // Nothing yet: one line that invites.
@@ -643,30 +691,40 @@ ColumnLayout {
             enabled: tab.chosen.some(r => tab.canSwitch(r) && r.on === false)
             text: tab.sioul.text("rules-select-on")
             onClicked: tab.switchChosen(true)
+            Keys.onReturnPressed: tab.switchChosen(true)
+            Keys.onEnterPressed: tab.switchChosen(true)
         }
         Button {
             objectName: "rulesChosenOff"
             enabled: tab.chosen.some(r => tab.canSwitch(r) && r.on !== false)
             text: tab.sioul.text("rules-select-off")
             onClicked: tab.switchChosen(false)
+            Keys.onReturnPressed: tab.switchChosen(false)
+            Keys.onEnterPressed: tab.switchChosen(false)
         }
         Button {
             objectName: "rulesChosenDuplicate"
             enabled: tab.removable().length > 0
             text: tab.sioul.text("rules-select-duplicate")
             onClicked: tab.duplicateChosen()
+            Keys.onReturnPressed: tab.duplicateChosen()
+            Keys.onEnterPressed: tab.duplicateChosen()
         }
         Button {
             objectName: "rulesChosenRemove"
             enabled: tab.removable().length > 0
             text: tab.sioul.text("rules-select-remove")
             onClicked: tab.removeChosen()
+            Keys.onReturnPressed: tab.removeChosen()
+            Keys.onEnterPressed: tab.removeChosen()
         }
         Button {
             objectName: "rulesChosenNone"
             flat: true
             text: tab.sioul.text("rules-select-clear")
             onClicked: tab.chooseNone()
+            Keys.onReturnPressed: tab.chooseNone()
+            Keys.onEnterPressed: tab.chooseNone()
         }
     }
     // A preset's row among the chosen: it can be turned off, never removed; said once, under the bar.
@@ -683,7 +741,8 @@ ColumnLayout {
 
     // The rows. The keyboard: Tab reaches the table on its current row; Up and Down move,
     // Home and End go to the ends, Page Up and Page Down by ten; Enter opens the row's card;
-    // Space turns the rule on or off. No letter does anything (BÉPO).
+    // Space turns the rule on or off; Delete removes it (or the rows chosen); the Menu key or
+    // Shift+F10 opens its menu. No letter does anything (BÉPO).
     FocusScope {
         id: table
 
@@ -744,7 +803,15 @@ ColumnLayout {
             tab.chooseNone()
         }
         Keys.onPressed: event => {
-            if (event.key === Qt.Key_Space && (event.modifiers & Qt.ControlModifier)) {
+            if (event.key === Qt.Key_Delete) {
+                tab.removeCurrent()
+                event.accepted = true
+            } else if (event.key === Qt.Key_Menu || (event.key === Qt.Key_F10 && (event.modifiers & Qt.ShiftModifier))) {
+                const item = rowsRepeater.itemAt(table.current)
+                if (item)
+                    tab.menuFor(tab.shown[table.current], item, 24, item.height)
+                event.accepted = true
+            } else if (event.key === Qt.Key_Space && (event.modifiers & Qt.ControlModifier)) {
                 const row = tab.shown[table.current]
                 tab.choose(row, !(row && tab.selected[row.id]))
                 event.accepted = true
@@ -825,6 +892,19 @@ ColumnLayout {
                                 tab.choose(line.row, !line.chosen)
                             else
                                 tab.openRow(line.row)
+                        }
+                        // A long press: the row's menu, where the finger is.
+                        onLongPressed: {
+                            table.current = line.index
+                            tab.menuFor(line.row, line, point.position.x, point.position.y)
+                        }
+                    }
+                    // A right click: the row's menu.
+                    TapHandler {
+                        acceptedButtons: Qt.RightButton
+                        onTapped: (point, button) => {
+                            table.current = line.index
+                            tab.menuFor(line.row, line, point.position.x, point.position.y)
                         }
                     }
                     // A click with Ctrl chooses this row or lets it go; with Shift, every row from the last chosen.
@@ -1029,6 +1109,39 @@ ColumnLayout {
                     }
                 }
             }
+        }
+    }
+
+    // A row's menu: open it, turn it on or off, duplicate it, remove it (yours alone).
+    SioulMenu {
+        id: rowMenu
+
+        objectName: "rulesRowMenu"
+
+        property var row: null
+
+        MenuItem {
+            objectName: "rulesRowOpen"
+            text: tab.sioul.text("rules-row-open")
+            onTriggered: tab.openRow(rowMenu.row)
+        }
+        MenuItem {
+            objectName: "rulesRowSwitch"
+            enabled: rowMenu.row !== null && tab.canSwitch(rowMenu.row)
+            text: tab.sioul.text(rowMenu.row && rowMenu.row.on !== false ? "rules-select-off" : "rules-select-on")
+            onTriggered: tab.toggle(rowMenu.row)
+        }
+        MenuItem {
+            objectName: "rulesRowDuplicate"
+            enabled: rowMenu.row !== null && rowMenu.row.unknown !== true && !tab.view.readOnly
+            text: tab.sioul.text("rules-duplicate")
+            onTriggered: tab.duplicateRow(rowMenu.row)
+        }
+        MenuItem {
+            objectName: "rulesRowRemove"
+            enabled: rowMenu.row !== null && rowMenu.row.kind === "own" && !tab.view.readOnly
+            text: tab.sioul.text("ui-remove")
+            onTriggered: tab.remove(rowMenu.row)
         }
     }
 

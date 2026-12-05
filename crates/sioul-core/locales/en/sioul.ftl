@@ -10995,6 +10995,9 @@ rules-remove-many = { $count ->
    *[other] { $count } rules will be removed. One Undo puts them all back.
 }
 rules-select-help = Shift with the arrows or a click chooses several rules; Ctrl with Space or a click chooses one more; Escape chooses none.
+rules-row-open = Open
+rules-card-on = This rule is on
+rules-card-on-new = On once saved
 rules-switched-many-on = { $count ->
     [one] One rule turned on.
    *[other] { $count } rules turned on.

@@ -60,6 +60,19 @@ SafeDialog {
     // The table's row it was opened from (RulesTab.qml): what it did lately, and Remove; null for a new rule.
     property var row: null
 
+    // The card's switch: a rule of yours or a preset's row turned on or off at once, as its row's
+    // switch does (said, with Undo); a new rule, on or off once saved.
+    function setOn(on) {
+        if (form.row !== null && form.row.kind === "preset")
+            form.sioul.setPresetOn(form.row.preset, on)
+        else if (form.row !== null && form.draft.id !== "")
+            form.sioul.setRuleOn(form.draft.id, on)
+        form.draft.on = on
+        if (form.row !== null)
+            form.row = Object.assign({}, form.row, { on: on })
+        form.draft = form.copy(form.draft)
+    }
+
     // Saved: the list reads its rules again (the store's change says it too).
     signal saved(string id)
     // Remove pressed at the foot: the table removes it (Undo in the status line), or asks first.
@@ -391,6 +404,15 @@ SafeDialog {
                     font.pixelSize: 16
                     lineHeight: 1.2
                     color: form.theme.text
+                }
+                // On or off: at once for a rule of the table (as its row's switch), at saving for a new one.
+                Switch {
+                    objectName: "ruleOn"
+                    visible: form.row === null || form.row.switchable === true
+                    enabled: !form.viewOnly || (form.row !== null && form.row.unknown === true && form.row.kind === "own")
+                    checked: form.draft !== null && (form.row !== null ? form.row.on !== false : form.draft.on !== false)
+                    text: form.sioul.text(form.row === null ? "rules-card-on-new" : "rules-card-on")
+                    onToggled: form.setOn(checked)
                 }
                 // A preset: what is changed here, and what is not.
                 Label {

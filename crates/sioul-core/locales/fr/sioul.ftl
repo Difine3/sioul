@@ -11439,6 +11439,9 @@ rules-remove-many = { $count ->
    *[other] { $count } règles vont être retirées. Un seul Annuler les remet toutes.
 }
 rules-select-help = Maj avec les flèches ou un clic choisit plusieurs règles ; Ctrl avec Espace ou un clic en choisit une de plus ; Échap n’en choisit aucune.
+rules-row-open = Ouvrir
+rules-card-on = Cette règle est active
+rules-card-on-new = Active une fois enregistrée
 rules-switched-many-on = { $count ->
     [one] Une règle activée.
    *[other] { $count } règles activées.

@@ -813,5 +813,83 @@ Item {
             waitForRendering(tab)
             compare(past(tab, []).join("; "), "", "the bar fits on a phone")
         }
+            // Everything from the table alone, by keyboard: Delete removes the row the keyboard is on
+        // (Undo in the status line), never a preset's, which says it stays; the Menu key and
+        // Shift+F10 open a row's menu (open, turn on or off, duplicate, remove), which a right
+        // click opens too; Enter opens the card, whose switch turns the rule on or off at once.
+        function test_everything_from_the_table() {
+            tab.width = 1000
+            waitForRendering(tab)
+            const table = find(tab, "rulesTable")
+            table.forceActiveFocus()
+            keyClick(Qt.Key_Home)
+            keyClick(Qt.Key_Delete)
+            compare(calls("removeRule").length, 1)
+            compare(calls("removeRule")[0].id, "r2", "the row the keyboard is on")
+            table.current = tab.shown.findIndex(r => r.id === "preset:payment-refused-task")
+            keyClick(Qt.Key_Delete)
+            compare(calls("removeRule").length, 1, "a preset's row is never removed")
+            compare(mock.status, "rules-select-presets-stay")
+            // The row's menu by keyboard.
+            table.current = tab.shown.findIndex(r => r.id === "r1")
+            keyClick(Qt.Key_Menu)
+            const menu = tab.rowsMenu
+            tryVerify(() => menu.opened)
+            compare(menu.row.id, "r1")
+            const items = []
+            for (let i = 0; i < menu.count; i++)
+                items.push(menu.itemAt(i))
+            compare(items.map(i => i.objectName).join(","), "rulesRowOpen,rulesRowSwitch,rulesRowDuplicate,rulesRowRemove")
+            compare(items[1].text, "rules-select-off", "on: the menu turns it off")
+            verify(items.every(i => i.enabled))
+            items[1].triggered()
+            menu.close()
+            compare([calls("setRuleOn")[0].id, calls("setRuleOn")[0].on].join("|"), "r1|false")
+            keyClick(Qt.Key_F10, Qt.ShiftModifier)
+            tryVerify(() => menu.opened)
+            menu.itemAt(2).triggered()
+            menu.close()
+            tryVerify(() => editor() !== null && editor().opened)
+            compare([editor().draft.id, editor().draft.when.if[0].value[0]].join("|"), "|impots.example", "the copy, new, in the card")
+            editor().close()
+            // A preset's row: its menu removes nothing; a row kept elsewhere has none.
+            tab.menuFor(tab.shown.find(r => r.id === "preset:missed-call-task"), tab.line("preset:missed-call-task"), 5, 5)
+            tryVerify(() => menu.opened)
+            verify(!menu.itemAt(3).enabled, "a preset's row: Remove greyed")
+            menu.close()
+            tryVerify(() => !menu.visible)
+            tab.menuFor(tab.shown.find(r => r.id === "read:route:1"), tab.line("read:route:1"), 5, 5)
+            verify(!menu.opened, "kept elsewhere: opened where it is kept")
+            mouseClick(find(tab.line("r5"), "ruleWhen"), 5, 5, Qt.RightButton)
+            tryVerify(() => menu.opened)
+            compare(menu.row.id, "r5", "a right click: the row's menu")
+            menu.close()
+            tryVerify(() => !menu.visible)
+            // Enter opens the card; its switch turns the rule off at once, and Save keeps it off.
+            table.forceActiveFocus()
+            table.current = tab.shown.findIndex(r => r.id === "r5")
+            keyClick(Qt.Key_Return)
+            const form = editor()
+            tryVerify(() => form.opened)
+            const on = find(form.contentItem, "ruleOn")
+            verify(on.visible && on.enabled && on.checked)
+            compare(on.text, "rules-card-on")
+            on.toggle()
+            on.toggled()
+            compare([calls("setRuleOn")[1].id, calls("setRuleOn")[1].on].join("|"), "r5|false")
+            verify(!on.checked)
+            form.save()
+            compare(calls("saveRule")[0].rule.on, false, "a save keeps it as switched")
+            // A preset's card: its switch is the preset's.
+            tab.openRow(tab.shown.find(r => r.id === "preset:missed-call-task"))
+            tryVerify(() => form.opened)
+            const presetOn = find(form.contentItem, "ruleOn")
+            presetOn.toggle()
+            presetOn.toggled()
+            compare([calls("setPresetOn")[0].id, calls("setPresetOn")[0].on].join("|"), "missed-call-task|false")
+            form.close()
+            tab.width = Qt.binding(() => root.width)
+            waitForRendering(tab)
+        }
     }
 }
