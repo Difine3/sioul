@@ -59,7 +59,7 @@ nav = [
       { "Health" = "guide/health.md" },
       { "Sites" = "guide/sites.md" },
       { "Bookmarks" = "guide/bookmarks.md" },
-      { "Rules: how your things tie together" = "guide/rules.md" },
+      { "Rules: what Sioul does when something happens" = "guide/rules.md" },
       { "Accounts" = "guide/accounts.md" },
       { "Settings" = "guide/settings.md" },
     ] },

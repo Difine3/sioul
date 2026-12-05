@@ -60,7 +60,7 @@ nav = [
       { "La santé" = "guide/health.md" },
       { "Les sites" = "guide/sites.md" },
       { "Les signets" = "guide/bookmarks.md" },
-      { "Les règles : comment vos choses se relient" = "guide/rules.md" },
+      { "Les règles : ce que fait Sioul quand quelque chose arrive" = "guide/rules.md" },
       { "Les comptes" = "guide/accounts.md" },
       { "Les paramètres" = "guide/settings.md" },
     ] },

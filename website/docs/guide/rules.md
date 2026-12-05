@@ -1,12 +1,12 @@
 ---
-description: Rules in Sioul - what Sioul does by itself when something happens, and how the things it keeps tie to one another - a missed call becomes a task that closes once you have spoken, a message joins its project or makes a task; on your own devices, no server, sealed between them; one table on the Rules page, the last place of the menu; each act said once with Undo; what a rule may never do.
+description: Rules in Sioul - automation across the things Sioul keeps, each in its own open standard - on an event, a rule does what you said once - a missed call becomes a task that closes once you have spoken, a message joins its project or makes a task; on your own devices, no server, sealed between them; one table on the Rules page, the last place of the menu; each act said once with Undo; what a rule may never do.
 ---
 
 # Rules
 
 ## Why rules matter {#why-rules-matter}
 
-Sioul keeps the things of your admin: messages, tasks, appointments, calls, contacts, projects, papers. What makes them useful is how they tie to one another: the call that needs an answer, the task that answers it, the project a letter belongs to, the person who wrote. Usually you are the one who carries those ties in your head and copies them from one program to the next. Rules carry them for you, and you decide which: you say once what Sioul does by itself when something happens, and it does it from then on, on each of your devices, saying each thing it did with **Undo**.
+Sioul keeps the things of your admin, messages, tasks, appointments, calls, contacts, projects, papers, each in its own open standard, and the links between them: the call that needs an answer, the task that answers it, the project a letter belongs to, the person who wrote. Those links are what binds your mail, your agendas, your contacts and your files to one another ([Not an ecosystem](why.md#not-an-ecosystem)). Rules are the automation on top of them: you say once what Sioul does by itself when something happens, and from then on it acts, across the boundaries between those standards (a call on your phone makes a task in your CalDAV list, a message read over IMAP goes to its project), on each of your devices, saying each thing it did with **Undo**.
 
 What rules do today:
 
@@ -15,11 +15,11 @@ What rules do today:
 - **Messages join their project by themselves.** "When a message arrives from the tax office with “notice” in its subject: tie it to the project Taxes 2025." The project's page then holds it, with everything else of that case.
 - **Sioul's own presets** do more of this, each on until you turn it off: a refused payment becomes a task to pay again, sending a message written from a task marks that task done, a sign-in notice is filed with its code ([Presets](#presets)).
 
-Beside the rules, Sioul keeps ties of its own that need no rule: a contact's card lists every message that person sent you, each a link, when something proves the message is theirs ([Ties](ties.md)).
+Some links need no rule at all: a contact's card lists every message that person sent you, each a link, when something proves the message is theirs ([Ties](ties.md)).
 
-**On your devices, with no server.** Rules run where your data is, on your phone and your computers: the phone runs them as it fetches your mail in the background, so that your computer finds the work done. There is no server of Sioul's that reads your mail to sort it, and no account to make. Sioul's own files, your rules and what they did among them, are sealed on each device, and travel between your devices sealed too, through a folder your own sync app carries ([Sharing](sharing.md)); your notes, papers and letters stay plain files of yours, on purpose ([Your admin stays usable without Sioul](without-sioul.md)). We know of no other software that ties the things of your admin to one another this way, on your own devices, without a server.
+**On your devices, with no server.** Rules run where your data is, on your phone and your computers: the phone runs them as it fetches your mail in the background, so that your computer finds the work done. There is no server of Sioul's that reads your mail to sort it, and no account to make. Sioul's own files, your rules and what they did among them, are sealed on each device, and travel between your devices sealed too, through a folder your own sync app carries ([Sharing](sharing.md)); your notes, papers and letters stay plain files of yours, on purpose ([Your admin stays usable without Sioul](without-sioul.md)). We know of no other software that acts across the things of your admin this way, on your own devices, without a server.
 
-**What binds the standards.** Sioul is not an ecosystem but a binding interface between open standards ([Not an ecosystem](why.md#not-an-ecosystem)), and the rules are what binds them: each thing a rule ties stays in its own standard, the message on its IMAP server, the task in its CalDAV list, the event in its CalDAV calendar, readable by any other program and by the people you share them with. The tie is Sioul's; the things stay yours.
+**Links bind; rules act.** Sioul is not an ecosystem but a binding interface between open standards ([Not an ecosystem](why.md#not-an-ecosystem)): what binds is the links Sioul keeps between things. A rule is automation: on an event, it does an action across the boundaries between standards, and each thing it touches stays in its own, the message on its IMAP server, the task in its CalDAV list, readable by any other program and by the people you share them with.
 
 **What comes next.** Today a rule starts from a message, a task, an appointment or a call. Rules over everything else Sioul keeps (contacts, notes, papers, paper letters, money, supplies, texts), and a rule that ties any of them to any other, are being built; a new rule's card already shows several of them, greyed, with "(later)".
 
@@ -129,8 +129,8 @@ A call of your phones is a thing of its own ([Calls](calls.md#call-card)), and a
 
 ## Why it works this way {#why-it-works-this-way}
 
-- **A place of its own, last in the menu.** Rules tie together everything the other places hold, so they come after all of them, one step away like any place, rather than among the settings. What you decide gets through and what Sioul does by itself are the heart of Sioul, not a preference.
-- **Ties, not filters.** A mail filter moves a message. A rule ties things: a call to the task it asks for, a message to its project or to the task it brings, so that each thing leads to the others. That is why a rule starts from any kind of thing, and why what it did can always be undone.
+- **A place of its own, last in the menu.** Rules act across everything the other places hold, so they come after all of them, one step away like any place, rather than among the settings. What Sioul does by itself is at the heart of Sioul, not a preference.
+- **Across standards, not inside one.** A mail filter moves a message inside your mailbox. A rule acts across: a call makes a task, a message goes to its project or brings its task. That is why a rule starts from any kind of thing, and why what it did can always be undone.
 - **On your devices.** A service that runs your rules on its servers has to read your mail and know your contacts. Sioul runs them where your data already is, and what travels between your devices is sealed first.
 - **A new rule asks what happens first, on anything.** Rules are not only about mail: starting from a card full of a message's fields made every rule look like a mail filter. Asking first what happens, on any thing Sioul keeps, then showing that thing's own fields, keeps the card short and lets new kinds of things join the list by declaring what can happen to them.
 - **Several at once, one Undo.** Turning off or removing a dozen rules one by one is a dozen chances to slip; one choice, one question, one Undo is one.

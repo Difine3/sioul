@@ -3,8 +3,8 @@
 
 // The Rules page (docs/rules.md, "The view"): the last place of the menu,
 // after Supplies, on computers and phones. Rules say what Sioul does by
-// itself when something happens, and how the things it holds tie to one
-// another; they are one of Sioul's central features, so they have a place
+// itself when something happens, across mail, agenda, tasks and calls (the
+// links between things are kept apart, in the data model); they are one of Sioul's central features, so they have a place
 // of their own rather than a tab in Settings (the owner's word of 5
 // December 2026). The page opens calm: its name, one sentence saying what
 // rules do, then the table (RulesTab.qml) with everything it does: several
