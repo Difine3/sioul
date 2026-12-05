@@ -1201,6 +1201,9 @@ final class Calls
         case "calls-open-sims":
             // Android's page of the SIMs (calls per phone: Sioul cannot screen by SIM; a SIM is turned off there).
             return openSims(context) ? "true" : "false";
+        case "calls-ask-camera":
+            // Android's question for the camera ("Read a code" on a supply), from Settings ▸ Devices.
+            return start(context, new Intent(context, CallsSetup.class).putExtra(CallsSetup.ASKED, CallsSetup.CAMERA)) ? "true" : "false";
         case "calls-ask-stars":
             // Android's questions for reading contacts and writing their stars (starred people both ways).
             return start(context, new Intent(context, CallsSetup.class).putExtra(CallsSetup.ASKED, CallsSetup.STARS)) ? "true" : "false";
@@ -1243,6 +1246,8 @@ final class Calls
         state.put("held", held);
         state.put("contacts", context.checkSelfPermission(Manifest.permission.READ_CONTACTS) == PackageManager.PERMISSION_GRANTED);
         state.put("history", context.checkSelfPermission(Manifest.permission.READ_CALL_LOG) == PackageManager.PERMISSION_GRANTED);
+        // The camera, for "Read a code" on a supply: listed with the others in Settings ▸ Devices.
+        state.put("camera", context.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED);
         state.put("table", new File(folder(context), TABLE).isFile());
         state.put("emergency_at", emergencyAt(context));
         return state;

@@ -5,7 +5,8 @@
 //! the tab "This phone" merges into it): "What Android must allow", one
 //! line per access, in the order the design gives (the role for calls,
 //! contacts, the call log, notification access, the texts' permissions,
-//! do-not-disturb access, exact alarms, no battery restriction; and, while
+//! do-not-disturb access, exact alarms, no battery restriction, the camera
+//! (for "Read a code" on a supply); and, while
 //! starred people both ways is on, the permission to modify contacts), each
 //! with what it is for in a few words, its state (given, not given, cannot
 //! tell) and one button that asks Android or opens its page; Android's
@@ -31,6 +32,8 @@ pub(crate) struct Allowed {
     pub dnd: Option<bool>,
     pub alarms: bool,
     pub battery: bool,
+    /// The camera, for "Read a code" (docs/supplies.md, "Codes").
+    pub camera: bool,
     /// Starred people both ways is on: the permission to modify contacts, and whether given.
     pub stars: Option<bool>,
 }
@@ -52,6 +55,7 @@ pub(crate) fn checklist(a: &Allowed, tr: &Translator) -> Vec<Value> {
         ("dnd", a.dnd),
         ("alarms", Some(a.alarms)),
         ("battery", Some(a.battery)),
+        ("camera", Some(a.camera)),
     ];
     if let Some(stars) = a.stars {
         lines.push(("stars", Some(stars)));
@@ -106,7 +110,7 @@ pub(crate) fn demo() -> bool {
 fn allowed_here() -> Option<Allowed> {
     if demo() {
         let stars = crate::backend::load_config().dnd.stars;
-        return Some(Allowed { role: Some(true), contacts: true, history: false, notifications: Some(false), texts: Some(false), dnd: Some(true), alarms: true, battery: false, stars: stars.then_some(false) });
+        return Some(Allowed { role: Some(true), contacts: true, history: false, notifications: Some(false), texts: Some(false), dnd: Some(true), alarms: true, battery: false, camera: false, stars: stars.then_some(false) });
     }
     if !cfg!(target_os = "android") {
         return None;
@@ -124,6 +128,7 @@ fn allowed_here() -> Option<Allowed> {
         dnd: (!dnd.offers.is_empty() || dnd.on).then_some(dnd.on),
         alarms: crate::wake::allowed_bits() & 1 != 0,
         battery: crate::steps::java("battery", "{}") == true,
+        camera: calls["camera"] == true,
         stars: config.dnd.stars.then(crate::stars::writable_here),
     })
 }
@@ -175,6 +180,9 @@ pub(crate) fn ask(what: &str) -> String {
         "stars" => {
             crate::steps::java("calls-ask-stars", "{}");
         }
+        "camera" => {
+            crate::steps::java("calls-ask-camera", "{}");
+        }
         // Android's page of the SIMs, from the section Calls (Sioul cannot screen by SIM).
         "sims" => {
             crate::steps::java("calls-open-sims", "{}");
@@ -201,9 +209,9 @@ mod tests {
     #[test]
     fn what_android_must_allow_is_one_checklist() {
         let tr = Translator::new("en");
-        let all = Allowed { role: Some(true), contacts: true, history: true, notifications: Some(true), texts: Some(true), dnd: Some(true), alarms: true, battery: true, stars: None };
+        let all = Allowed { role: Some(true), contacts: true, history: true, notifications: Some(true), texts: Some(true), dnd: Some(true), alarms: true, battery: true, camera: true, stars: None };
         let whats = |a: &Allowed| checklist(a, &tr).iter().map(|l| (l["what"].as_str().unwrap().to_string(), l["state"].as_str().unwrap().to_string())).collect::<Vec<_>>();
-        assert_eq!(whats(&all).iter().map(|(w, _)| w.as_str()).collect::<Vec<_>>(), ["role", "contacts", "history", "notifications", "texts", "dnd", "alarms", "battery"]);
+        assert_eq!(whats(&all).iter().map(|(w, _)| w.as_str()).collect::<Vec<_>>(), ["role", "contacts", "history", "notifications", "texts", "dnd", "alarms", "battery", "camera"]);
         assert!(whats(&all).iter().all(|(_, s)| s == "given"));
         let some = Allowed { role: None, notifications: Some(false), texts: None, stars: Some(false), ..all.clone() };
         let said = whats(&some);

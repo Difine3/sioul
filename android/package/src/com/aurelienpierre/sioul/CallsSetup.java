@@ -19,7 +19,9 @@ import android.util.Log;
  * spam app?", or, asked with {@link #ASKED} {@link #HISTORY}, whether Sioul
  * may read the phone's call history (READ_CALL_LOG), or with {@link #STARS},
  * whether it may read your contacts and write their stars (READ_CONTACTS,
- * WRITE_CONTACTS; starred people both ways). Android answers only an
+ * WRITE_CONTACTS; starred people both ways), or with {@link #CAMERA},
+ * whether it may use the camera to read a supply's code (Settings ▸
+ * Devices; the card "Read a code" asks by itself). Android answers only an
  * activity that asks for a result, so this one, never seen, asks and goes.
  * Its answer is read again by Sioul when its window comes back.
  */
@@ -31,10 +33,13 @@ public final class CallsSetup extends Activity
     static final String HISTORY = "history";
     /** Asked: reading your contacts and writing their stars (starred people both ways). */
     static final String STARS = "stars";
+    /** Asked: the camera, for "Read a code" (docs/supplies.md, "Codes"). */
+    static final String CAMERA = "camera";
 
     private static final int ASK = 0x5139;
     private static final int ASK_HISTORY = 0x513a;
     private static final int ASK_STARS = 0x513b;
+    private static final int ASK_CAMERA = 0x513c;
 
     @Override
     protected void onCreate(Bundle saved)
@@ -53,6 +58,14 @@ public final class CallsSetup extends Activity
         if (STARS.equals(getIntent().getStringExtra(ASKED))) {
             if (!DndContacts.writable(this)) {
                 requestPermissions(new String[] { Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS }, ASK_STARS);
+                return;
+            }
+            finish();
+            return;
+        }
+        if (CAMERA.equals(getIntent().getStringExtra(ASKED))) {
+            if (checkSelfPermission(Manifest.permission.CAMERA) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[] { Manifest.permission.CAMERA }, ASK_CAMERA);
                 return;
             }
             finish();
@@ -89,6 +102,8 @@ public final class CallsSetup extends Activity
             Log.i(Calls.TAG, "Calls: the call history " + (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED ? "may be read." : "is not read."));
         if (request == ASK_STARS)
             Log.i(Calls.TAG, "Stars: " + (DndContacts.writable(this) ? "may be written." : "not written."));
+        if (request == ASK_CAMERA)
+            Log.i(Calls.TAG, "Camera: " + (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED ? "may be used." : "not used."));
         finish();
     }
 }

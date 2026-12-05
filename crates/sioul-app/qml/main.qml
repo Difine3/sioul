@@ -7644,6 +7644,9 @@ SioulWindow {
                         return false
                     suppliesPage.open(group.supplies[0].id)
                     return true
+                }, () => frame.Overlay.overlay), grabber.tourCard("card-code", "the card that reads a code, with the camera's view", () => {
+                    suppliesPage.readCode(true)
+                    return true
                 }, () => frame.Overlay.overlay), grabber.tourGo(13), grabber.tourCard("card-paper", "a paper's form, unsaved", () => {
                     const family = (papersPage.shown.families || []).find(f => (f.papers || []).length > 0)
                     if (!family)
