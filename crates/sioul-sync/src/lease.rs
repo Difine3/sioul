@@ -289,6 +289,16 @@ pub fn renew_with(folder: &Path, key: &[u8; 32], part: &str, computer: &str, ren
         return Ok(keeper(&claims, part, computer, rule, now));
     }
     write(folder, key, part, computer, &claim)?;
+    // Begun again (lapsed while this computer slept, or closed): whatever this
+    // process saw before, it keeps the part from now on, and settles anew. A
+    // computer waking after its claim lapsed, the others having kept the part
+    // meanwhile, acted at once as if it had kept it all along (review of the
+    // branch `ratelimits`: a claim alive half an hour made it likelier).
+    if old.as_ref().is_some_and(|old| old.closed || old.until <= now)
+        && let Ok(mut kept) = KEPT.lock()
+    {
+        kept.remove(&kept_key(part, computer));
+    }
     claims.retain(|c| c.computer != computer);
     claims.push(claim);
     Ok(keeper(&claims, part, computer, rule, now))
@@ -698,6 +708,35 @@ mod tests {
         assert!(writes <= 2 * 37 + moves, "{writes} writes for {moves} moves in six hours (each minute before: 720)");
         eprintln!("two computers, six hours, {moves} moves: {writes} claims written (720 before), nobody keeping for {longest_neither} minute(s) at most");
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A computer asleep past its claim's life, the other keeping the
+    /// medicines meanwhile: woken, and you at it, it keeps them again, but
+    /// acts only once settled, never at once as if it had kept them through
+    /// its sleep; its `since` says it kept them from its waking.
+    #[test]
+    fn a_computer_waking_after_its_claim_lapsed_settles_anew() {
+        let dir = folder("wake");
+        let key = [3u8; 32];
+        let part = "wake";
+        let t = 50_000;
+        // The desk keeps them, settled, the laptop beside it.
+        renew(&dir, &key, part, "laptop", t, t - 600, false, Rule::FollowsYou, None).unwrap();
+        renew(&dir, &key, part, "desk", t, t, false, Rule::FollowsYou, None).unwrap();
+        let desk = renew(&dir, &key, part, "desk", t + SETTLING, t + SETTLING, false, Rule::FollowsYou, None).unwrap();
+        assert!(desk.mine && desk.settled, "{desk:?}");
+        // Asleep: no tick of the desk for 31 minutes; the laptop takes them once the desk's claim lapsed.
+        let slept = t + SETTLING + ALIVE + 60;
+        let laptop = renew(&dir, &key, part, "laptop", slept, t - 600, false, Rule::FollowsYou, None).unwrap();
+        assert!(laptop.mine && laptop.settled, "{laptop:?}");
+        // Awake, you at it: the desk keeps them again, settling first.
+        let woken = slept + 30;
+        let desk = renew(&dir, &key, part, "desk", woken, woken, false, Rule::FollowsYou, None).unwrap();
+        assert!(desk.mine && !desk.settled, "acts only once the laptop can know: {desk:?}");
+        assert_eq!(desk.since, woken, "kept from its waking, not through its sleep");
+        let desk = renew(&dir, &key, part, "desk", woken + SETTLING, woken + SETTLING, false, Rule::FollowsYou, None).unwrap();
+        assert!(desk.mine && desk.settled, "{desk:?}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     /// A computer gone without a word (a crash, its sync stopped): its claim
