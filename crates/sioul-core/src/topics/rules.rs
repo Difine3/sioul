@@ -371,7 +371,7 @@ mod tests {
         let matcher = Matcher::new(&presets, &crate::presets::Presets::default());
         let topics = vec![
             Topic { id: "banque".into(), name: "Banque".into(), preset: Some("bank".into()), ..Topic::default() },
-            Topic { id: "my-logins".into(), name: "My logins".into(), ..Topic::default() },
+            Topic { id: "passwords".into(), name: "Passwords".into(), ..Topic::default() },
             Topic { id: "orders".into(), name: "Orders".into(), preset: Some("orders".into()), ..Topic::default() },
         ];
         let with = |domain: Option<&'static str>, subject: &'static str| Facts { id: Some("m@x.example"), verified_domain: domain, subject: Some(subject), ..Facts::default() };
@@ -386,7 +386,7 @@ mod tests {
         let started = vec![Topic { id: "x".into(), name: "Codes".into(), preset: Some("sign-in".into()), ..Topic::default() }, Topic { id: "y".into(), name: "Login".into(), ..Topic::default() }];
         assert_eq!(matcher.topic_for(&started, 1), Some(0));
         assert_eq!(matcher.topic_for(&[Topic { id: "z".into(), name: "Loginator".into(), ..Topic::default() }], 1), None);
-        // The shipped presets: Sign-in and security adopts a "My logins", Orders reads subjects.
+        // The shipped presets: Sign-in and security adopts a "Passwords", Orders reads subjects.
         let shipped = Matcher::new(&super::super::presets::built_in(), &crate::presets::Presets::default());
         let sign_in = shipped.presets.iter().position(|p| p.id == "sign-in").unwrap();
         assert_eq!(shipped.topic_for(&topics, sign_in), Some(1));
