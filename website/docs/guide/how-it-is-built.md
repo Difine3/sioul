@@ -8,7 +8,7 @@ A tool meant to take admin off a person cannot hand them a server to run. So Sio
 
 ## No server, by design {#no-server}
 
-- **No central database.** Nothing holds anyone's data in one place: each of your devices keeps its own complete copy, in plain files and standard formats. Your mail, calendars and contacts stay on the servers of your own accounts (IMAP, CalDAV, CardDAV), where any other program reads them too. Nothing reaches the developer.
+- **No central database.** Nothing holds anyone's data in one place: each of your devices keeps its own complete copy, in ordinary files and standard formats, Sioul's own sealed on a computer's disk. Your mail, calendars, tasks and contacts stay on the servers of your own accounts (IMAP, CalDAV, CardDAV), where any other program reads them too. Nothing reaches the developer.
 - **No server of Sioul's to run.** There is nothing to install on a machine of your own, to rent, to update or to keep safe.
 - **No background jobs to set up.** No scripts to write, no scheduled tasks, no Cron. What must keep running runs on a device you already carry (below).
 

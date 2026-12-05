@@ -6,7 +6,7 @@ description: Privacy and security in Sioul - why Sioul encrypts mail, when banks
 
 ## In short {#in-short}
 
-Admin mail is where scams aim, and you should not have to be on guard every time you open it. So Sioul protects you by default, without asking you to set anything up. It runs on your devices, keeps your data in plain files in your own folders, and has no server of its own: nothing reaches the developer. Every message is checked before you see it, nothing loads from the network while you read, and an attachment goes to your antivirus before it opens. What travels between your devices is sealed with a key only you hold, passwords stay in your system's keyring, and a security key can guard your encrypted mail, the sites you keep and your Bitwarden vault.
+Admin mail is where scams aim, and you should not have to be on guard every time you open it. So Sioul protects you by default, without asking you to set anything up. It runs on your devices, keeps your data in ordinary files and open formats in your own folders, its own sealed on a computer's disk, and has no server of its own: nothing reaches the developer. Every message is checked before you see it, nothing loads from the network while you read, and an attachment goes to your antivirus before it opens. What travels between your devices is sealed with a key only you hold, passwords stay in your system's keyring, and a security key can guard your encrypted mail, the sites you keep and your Bitwarden vault.
 
 The formal text, for Google's sign-in among others: [Privacy policy](../privacy.md).
 
@@ -63,7 +63,7 @@ The CNIL sums it up: in 2024, breaches affecting more than a million people doub
 
 ### Your data stays yours {#what-stays-on-your-computer}
 
-Sioul runs on your device. There is no Sioul server and no account with us; Sioul sends no statistics, no crash reports and no update checks, and never contacts the developer. Your mail, calendars and contacts travel only between your device and your own providers.
+Sioul runs on your device. There is no Sioul server and no account with us; Sioul sends no statistics, no crash reports and no update checks, and never contacts the developer. Your mail, calendars, tasks and contacts travel only between your device and your own providers.
 
 What Sioul keeps on a computer is sealed on the disk: each file compressed and encrypted under a key your system's keyring keeps, with names that say nothing, so that a lost or stolen disk, or a backup in other hands, gives nothing without your session. Sioul opens it with your session, as any application does: lock your session when you walk away. Inside, each file stays a standard one, and `sioul store export --to <folder>` writes them all out in clear, in the folders below (which programs open each kind, and where this does not hold yet: [Your admin stays usable without Sioul](without-sioul.md)):
 
@@ -248,9 +248,9 @@ Sioul has no analytics, no advertising, no crash reports and no update checks.
 
 Saying where protection stops is part of it:
 
-- **Your mailbox stays at your provider.** Sioul is a mail program: your mail, calendars and contacts stay on your providers' servers, and what those servers can read depends on them. Only the mail you encrypt with OpenPGP is unreadable to them, its subject aside. Choose a provider you trust.
+- **Your mailbox stays at your provider.** Sioul is a mail program: your mail, calendars, tasks and contacts stay on your providers' servers, and what those servers can read depends on them. Only the mail you encrypt with OpenPGP is unreadable to them, its subject aside. Choose a provider you trust.
 - **Patients' data and the law.** For a health professional, where you work the law may ask that whoever keeps your patients' data on their servers be certified for it, even when Sioul seals them: in France it does. Sioul cannot be certified itself; it can send all it keeps off your devices to a host that is ([Health data and a certified host](health-data.md)).
-- **Your device is protected by your system.** Sioul's files are plain files, so that you and other programs can read them; your system's disk encryption and your session's password keep others out.
+- **Your device is protected by your system.** On a computer, Sioul seals its own files on the disk; your notes, papers and letters stay plain files, so that you and other programs can read them, and your system's disk encryption and your session's password keep others out of them. On a phone, Sioul's files are in its private storage, which other apps cannot open.
 - **What a disk keeps of a file replaced.** Until 19 October 2026, answering an encrypted message kept its decrypted text with the draft, on each device the draft reached. Sioul now encrypts those copies again and overwrites each old copy it replaces itself; the earlier copies the sharing replaced on your other devices are freed as any deleted file is, without being overwritten. SSDs, phones and some filesystems (Btrfs, APFS) keep the old blocks until they are reused, and backups keep what they saved: your system's disk encryption is what makes those unreadable ([Your data stays yours](#what-stays-on-your-computer)). The folder between your devices and its server keep the old copies too, sealed with your sharing's key, until Sioul takes their files out of the folder and the server forgets them (its file versions, its trash): anyone holding your sharing's passphrase could open them meanwhile.
 - **Attachments, crashes and swap.** An attachment you open is written to Sioul's cache for the program that opens it, decrypted when its message was encrypted; Sioul overwrites it when it goes: at once when you save it, the next day when a program opened it. A crash leaves no copy of Sioul's memory on the disk, where your system would keep one (`SIOUL_CORE_DUMP=1` allows one, to debug it). Your system may still write memory to its swap, or all of it when a laptop hibernates: your disk encryption covers that when the swap is on the encrypted disk, as encrypted installs set it up ([Technical details](../dev/client.md#what-a-disk-keeps)).
 - **The folder between your devices tells a little.** Its server sees which device wrote, when and how much ([details](sharing.md#what-it-protects-and-what-it-cannot-hide)).
@@ -316,13 +316,13 @@ Each column is a whole set of tools: Thunderbird with Firefox and its password m
     24. On by default for every mailbox; detonation in Defender for Office 365.
     25. Proton Mail: on its servers, for mail that is not end-to-end encrypted; Proton Drive checks files against a list of known malicious ones.
     26. Files uploaded to Nextcloud, with its antivirus app; not mail attachments.
-    27. What Sioul carries between your devices, with no server of Sioul's; your mail, calendars and contacts travel through your own providers, as with any mail program.
+    27. What Sioul carries between your devices, with no server of Sioul's; your mail, calendars, tasks and contacts travel through your own providers, as with any mail program.
     28. Firefox Sync is end to end; Thunderbird has no sync of its own.
     29. Not Gmail or Drive; client-side encryption in Enterprise Plus, Education Standard and Plus, Frontline Plus; passwords once on-device encryption is set up.
     30. Microsoft holds the keys, except with Double Key Encryption (Microsoft 365 E5); Edge encrypts passwords before syncing them.
     31. Mail, calendar, Drive and Pass; subjects and addresses are not end to end.
     32. Chosen empty folders, from the desktop and mobile apps; not calendars, contacts or mail.
-    33. In plain files; your mail also at your provider; the sharing folder sealed, on the cloud you choose.
+    33. In ordinary files and open formats, Sioul's own sealed on a computer's disk; your mail also at your provider; the sharing folder sealed, on the cloud you choose.
     34. Thunderbird's profile; your mail at your provider; Firefox Sync's data at Mozilla, encrypted.
     35. The EU Data Boundary for organisations signed up in the EU or EFTA.
     36. Proton AG, in Switzerland.

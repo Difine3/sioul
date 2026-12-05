@@ -34,7 +34,7 @@ Quelles applications lisent et écrivent chaque chose que Sioul garde, sur Windo
 | Vos SMS | sur votre téléphone, dans le stockage propre d’Android | l’application de messages de votre téléphone, et les applications qui sauvegardent vos SMS |
 | Les lignes de votre banque | l’export de votre banque (OFX, CAMT.053 ou CSV), que Sioul lit | votre banque, un tableur |
 
-Sioul garde une copie de vos courriels, de votre agenda et de vos contacts sur chaque appareil, pour fonctionner sans attendre le réseau. Le serveur garde l’original, et chacun des autres programmes que vous utilisez sur le même compte voit la même boîte, le même agenda et les mêmes contacts : ce que chacun voit de ce que Sioul a fait est dans [Fonctionne avec](compatibility.md#other-apps-on-the-same-accounts).
+Sioul garde une copie de vos courriels, de votre agenda, de vos tâches et de vos contacts sur chaque appareil, pour fonctionner sans attendre le réseau. Le serveur garde l’original, et chacun des autres programmes que vous utilisez sur le même compte voit la même boîte, le même agenda, les mêmes tâches et les mêmes contacts : ce que chacun voit de ce que Sioul a fait est dans [Fonctionne avec](compatibility.md#other-apps-on-the-same-accounts).
 
 ## Ce qui est propre à Sioul, et comment le sortir {#what-is-sioul-s-own}
 

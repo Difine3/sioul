@@ -8,7 +8,7 @@ Un outil fait pour décharger une personne de ses démarches ne peut pas lui con
 
 ## Aucun serveur, par principe {#no-server}
 
-- **Aucune base de données centrale.** Rien ne rassemble les données de qui que ce soit en un seul endroit : chacun de vos appareils en garde sa propre copie complète, dans de simples fichiers et des formats standard. Vos courriels, vos agendas et vos contacts restent sur les serveurs de vos propres comptes (IMAP, CalDAV, CardDAV), où n’importe quel autre logiciel les lit aussi. Rien ne parvient au développeur.
+- **Aucune base de données centrale.** Rien ne rassemble les données de qui que ce soit en un seul endroit : chacun de vos appareils en garde sa propre copie complète, dans des fichiers ordinaires et des formats standard, ceux de Sioul scellés sur le disque d’un ordinateur. Vos courriels, vos agendas, vos tâches et vos contacts restent sur les serveurs de vos propres comptes (IMAP, CalDAV, CardDAV), où n’importe quel autre logiciel les lit aussi. Rien ne parvient au développeur.
 - **Aucun serveur de Sioul à faire tourner.** Rien à installer sur une machine à vous, à louer, à mettre à jour ou à protéger.
 - **Aucune tâche de fond à mettre en place.** Pas de scripts à écrire, pas de tâches planifiées, pas de Cron. Ce qui doit continuer de tourner tourne sur un appareil que vous avez déjà sur vous (ci-dessous).
 

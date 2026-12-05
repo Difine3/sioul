@@ -55,7 +55,7 @@ Each app above was checked one of three ways, said app by app below: **source co
 | Kleopatra, OpenKeychain | not tried: they use the same OpenPGP standard; OpenKeychain's own notice read (no longer developed) |
 | SMS Backup & Restore, DB Browser for SQLite, spreadsheets | not tried: they read the formats Sioul's export commands write, which Sioul's own tests check |
 
-Nothing on this page was tried on a phone or a computer for it; what is tried with a real service or device, part by part, is on the [status page](status.md).
+Apart from the trials marked above, the apps in this table were not tried with Sioul, and none on every system listed; what is tried with a real service or device, part by part, is on the [status page](status.md).
 
 ## Good to know {#good-to-know}
 
@@ -85,5 +85,5 @@ Most of what you keep is already outside Sioul:
 **What does not hold yet, said plainly:**
 
 - Today, only Sioul opens its sealed files. Their format is written down in the developers' notes, and every part of it is a published standard (XChaCha20-Poly1305, HKDF, Argon2id), but no general-purpose tool reads it: write them out with the commands above while Sioul still runs on one of your computers.
-- A phone has no command line: on a phone alone, what only Sioul keeps is reached through Sioul. Your mail, agendas, contacts and notes are not concerned.
+- A phone has no command line: on a phone alone, what only Sioul keeps is reached through Sioul. Your mail, agendas, tasks, contacts and notes are not concerned.
 - Your rules and mail filters run only in Sioul: another program keeps their file but does not run them.

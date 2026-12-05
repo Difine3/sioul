@@ -34,7 +34,7 @@ Which apps read and write each kind of thing Sioul keeps, on Windows, Linux, mac
 | Your texts | on your phone, in Android's own store | your phone's messages app, and the backup apps that copy it |
 | Your bank's lines | your bank's own export (OFX, CAMT.053 or CSV), which Sioul reads | your bank, a spreadsheet |
 
-Sioul keeps a copy of your mail, agenda and contacts on each device, so that it works without waiting for the network. The server keeps the original, and every other program you use on the same account sees the same mailbox, the same agenda and the same contacts: what each one sees of what Sioul did is in [Works with](compatibility.md#other-apps-on-the-same-accounts).
+Sioul keeps a copy of your mail, agenda, tasks and contacts on each device, so that it works without waiting for the network. The server keeps the original, and every other program you use on the same account sees the same mailbox, the same agenda, the same tasks and the same contacts: what each one sees of what Sioul did is in [Works with](compatibility.md#other-apps-on-the-same-accounts).
 
 ## What is Sioul's own, and the way out {#what-is-sioul-s-own}
 

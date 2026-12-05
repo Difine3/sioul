@@ -55,7 +55,7 @@ Chaque application ci-dessus a été vérifiée de l’une de trois façons, dit
 | Kleopatra, OpenKeychain | non essayés : ils suivent la même norme OpenPGP ; l’avis d’OpenKeychain lu (plus développé) |
 | SMS Backup & Restore, DB Browser for SQLite, les tableurs | non essayés : ils lisent les formats qu’écrivent les commandes d’export de Sioul, que les tests de Sioul vérifient |
 
-Rien sur cette page n’a été essayé sur un téléphone ou un ordinateur pour elle ; ce qui est essayé avec un vrai service ou appareil, partie par partie, est sur la [page d’état](status.md).
+En dehors des essais indiqués plus haut, les applications de ce tableau n’ont pas été essayées avec Sioul, et aucune sur chacun des systèmes cités ; ce qui est essayé avec un vrai service ou appareil, partie par partie, est sur la [page d’état](status.md).
 
 ## Bon à savoir {#good-to-know}
 
@@ -85,5 +85,5 @@ L’essentiel de ce que vous gardez est déjà hors de Sioul :
 **Ce qui ne tient pas encore, dit simplement :**
 
 - Aujourd’hui, seul Sioul ouvre ses fichiers scellés. Leur format est décrit dans les notes des développeurs, et chacune de ses pièces est un standard publié (XChaCha20-Poly1305, HKDF, Argon2id), mais aucun outil courant ne le lit : écrivez-les en clair avec les commandes ci-dessus tant que Sioul fonctionne sur l’un de vos ordinateurs.
-- Un téléphone n’a pas de ligne de commande : sur un téléphone seul, ce que seul Sioul garde s’atteint par Sioul. Vos courriels, agendas, contacts et notes ne sont pas concernés.
+- Un téléphone n’a pas de ligne de commande : sur un téléphone seul, ce que seul Sioul garde s’atteint par Sioul. Vos courriels, agendas, tâches, contacts et notes ne sont pas concernés.
 - Vos règles et vos filtres de courriel ne tournent que dans Sioul : un autre logiciel garde leur fichier mais ne les exécute pas.
