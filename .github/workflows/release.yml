@@ -50,6 +50,10 @@ jobs:
   version:
     name: Version
     runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # The runs of "Build on three systems" on the tag's commit (step "The whole tests, green").
+      actions: read
     outputs:
       version: ${{ steps.version.outputs.version }}
       tag: ${{ steps.version.outputs.tag }}
@@ -75,6 +79,26 @@ jobs:
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Version $version, tag '${tag}'"
+
+      # A version is published only from a commit whose whole sequence of
+      # tests passed: a green run of "Build on three systems" started by hand
+      # or by its weekly schedule on that very commit (a push's run tests only
+      # what the change can reach). The release recipe starts it before the
+      # tag is signed (docs/building.md, "The tests on GitHub").
+      - name: The whole tests, green
+        if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.version.outputs.tag }}
+        run: |
+          sha=$(gh api "repos/$GITHUB_REPOSITORY/commits/$TAG" --jq .sha)
+          green=$(gh run list -R "$GITHUB_REPOSITORY" --workflow build.yml --commit "$sha" --status success --limit 50 --json event \
+                    --jq '[.[] | select(.event == "workflow_dispatch" or .event == "schedule")] | length')
+          if [ "${green:-0}" -eq 0 ]; then
+            echo "::error title=No whole run::$TAG is $sha, and no whole run of \"Build on three systems\" (started by hand or weekly) passed on it. Start one (gh workflow run build.yml --ref main) and tag once it is green."
+            exit 1
+          fi
+          echo "$TAG ($sha): $green green whole run(s) of Build on three systems"
 
   windows:
     name: Windows installer

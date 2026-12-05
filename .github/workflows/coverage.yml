@@ -10,12 +10,12 @@
 # as an artifact, and the analysis is skipped.
 name: Coverage and SonarQube Cloud
 
+# Once a week and by hand, no longer on each push (5 December 2026: a push
+# runs the tests that can see the change; the whole, coverage among it,
+# weekly, by hand and before a release).
 on:
-  push:
-    branches: [main]
-    paths-ignore:
-      - 'website/**'
-      - '**/*.md'
+  schedule:
+    - cron: '47 3 * * 1'
   workflow_dispatch:
 
 permissions:

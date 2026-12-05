@@ -1,9 +1,20 @@
-# Builds and tests Sioul on Linux, Windows and macOS.
+# Builds and tests Sioul on Linux, Windows and macOS (docs/building.md,
+# "The tests on GitHub").
 #
-# Runs on each push to main that touches code (docs and website are skipped),
-# and by hand: Actions → "Build on three systems" → "Run workflow", where the
-# Windows folder and the macOS .dmg (Qt gathered beside the program) can be
-# asked for. On a private repository every minute counts: Windows ×2, macOS ×10.
+# - A push to main that touches code (docs and website are skipped): the
+#   programs built on the three systems, and the tests that can see the
+#   change since the last green run of this workflow (tools/affected-tests.py
+#   --ci): everything when that base is unknown, or when Cargo.lock, a
+#   Cargo.toml, a build.rs, this workflow or the script changed.
+# - Once a week (Monday, 03:17 UTC), and by hand (Actions → "Build on three
+#   systems" → "Run workflow"): the whole sequence, every test, Linux with
+#   every seed of the sharing's sweep. The release recipe starts it on the
+#   commit to tag; release.yml stops a tag whose commit has no green whole
+#   run. By hand, the Windows folder and the macOS .dmg (Qt gathered beside
+#   the program) can be asked for.
+# - Each system's programs and tests are jobs of their own, at once: the
+#   wall time is the longest, not the sum. rustdoc runs with the website
+#   (pages.yml), coverage weekly (coverage.yml).
 #
 # Versions checked on 5 October 2026: actions/checkout v7.0.1,
 # jurplel/install-qt-action v4.4.1, Swatinem/rust-cache v2.9.2,
@@ -21,6 +32,9 @@ on:
       # Android's own files: android.yml builds them.
       - 'android/**'
       - '.github/workflows/android.yml'
+  schedule:
+    # The whole sequence once a week (decided on 5 December 2026).
+    - cron: '17 3 * * 1'
   workflow_dispatch:
     inputs:
       bundle:
@@ -39,14 +53,18 @@ on:
 permissions:
   contents: read
 
-# A newer push to the same branch replaces the run still going.
+# A newer push to the same branch replaces the push's run still going (the
+# next one tests from the last green run, so nothing goes untested); a whole
+# run (weekly, by hand) is never replaced.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && 'push' || github.run_id }}
   cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
   RUST_BACKTRACE: 1
+  # tools/affected-tests.py prints file names as they are, on every system.
+  PYTHONUTF8: 1
   # Qt 6.9 at least: the Sites page uses WebEngineProfilePrototype (6.9), permissions
   # and client hints (6.8). 6.11 is what the development machine has (Fedora, 6.11.2).
   QT_VERSION: ${{ inputs.qt_version || '6.11.*' }}
@@ -54,8 +72,71 @@ env:
   MACOSX_DEPLOYMENT_TARGET: '13.0'
 
 jobs:
-  build:
-    name: ${{ matrix.name }}
+  # What this run tests: from the last green run of this workflow on main
+  # (a cancelled or failed run's changes stay in the next one's diff), the
+  # tests that can see the change (tools/affected-tests.py --ci); the whole
+  # on the weekly and the hand-started runs. With the checks of the words and
+  # of the store's door, which read the sources alone.
+  scope:
+    name: What to test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+      # The last green run of this workflow, its commit the base of the diff.
+      actions: read
+    outputs:
+      base: ${{ steps.scope.outputs.base }}
+      full: ${{ steps.scope.outputs.full }}
+      tests: ${{ steps.scope.outputs.tests }}
+      app: ${{ steps.scope.outputs.app }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The history back to the last green run, for the diff.
+          fetch-depth: 0
+
+      # Every message the code asks for exists in each language (tools/check-messages.py).
+      - name: Messages in every language
+        run: python3 tools/check-messages.py
+
+      # No new direct file call outside the sealed store's door: the list of
+      # today's only shrinks as stores move (tools/check-store-door.py, docs/store.md).
+      - name: The sealed store's door
+        run: python3 tools/check-store-door.py
+
+      # No shipped word that looks like one person's (docs/words.md, the third rule).
+      - name: Word packs
+        run: python3 tools/check-word-packs.py --self-test && python3 tools/check-word-packs.py
+
+      # Every Rust file of every crate maps to a module (the scope's map).
+      - name: The map of the tests
+        run: python3 tools/affected-tests.py --check
+
+      - name: The tests that can see the change
+        id: scope
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          base=
+          if [ "$EVENT" = push ]; then
+            for sha in $(gh run list -R "$GITHUB_REPOSITORY" --workflow build.yml --branch main --status success --limit 30 --json headSha --jq '.[].headSha'); do
+              if git merge-base --is-ancestor "$sha" "$GITHUB_SHA" 2> /dev/null; then base=$sha; break; fi
+            done
+            [ -n "$base" ] || echo "::notice title=Whole run::No green run of this workflow is an ancestor of this commit: every test runs."
+          fi
+          echo "base=$base" >> "$GITHUB_OUTPUT"
+          if [ -n "$base" ]; then
+            python3 tools/affected-tests.py --ci --dry-run --github-output "$base" "$GITHUB_SHA"
+          else
+            python3 tools/affected-tests.py --ci --dry-run --github-output --all
+          fi
+
+  # The programs, built, checked and packed on each system, with nothing of
+  # the tests' features in them.
+  programs:
+    name: ${{ matrix.name }} programs
     strategy:
       fail-fast: false
       matrix:
@@ -71,14 +152,7 @@ jobs:
           - name: macOS
             os: macos-15
     runs-on: ${{ matrix.os }}
-    # Windows runs the tests slowest: the sharing's simulations read and write
-    # files at every simulated minute, and took about fifteen times as long on
-    # Windows as on Linux. They run a few seeds each on Windows and macOS,
-    # every seed on Linux (SIOUL_SWEEP, in the tests' step): from the timings
-    # measured, the Windows job should take under an hour, against more than
-    # three before (docs/building.md, "The tests on GitHub"). This room is for
-    # a slow runner; a stuck job still ends.
-    timeout-minutes: 150
+    timeout-minutes: 90
     steps:
       # Git on the Windows runners turns LF into CRLF at checkout: the files built
       # into the programs (locales, presets, scripts) would differ from Linux's.
@@ -97,15 +171,12 @@ jobs:
       # through pkg-config); pcsc-lite's client library for security keys
       # (pcsc-sys, through pkg-config); Vulkan and xkbcommon headers, which Qt's
       # own Linux binaries include; lld, which CXX-Qt picks over GNU ld (it
-      # cannot link Qt). And the libraries Qt WebEngine loads with (NSS, ALSA,
-      # X11's extensions, GBM), for the test of the icons, the one test that
-      # runs a program linked with it: most come with the runner's browsers.
+      # cannot link Qt).
       - name: Linux packages
         if: runner.os == 'Linux'
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev libpcsclite-dev libvulkan-dev libxkbcommon-dev lld
-          sudo apt-get install -y --no-install-recommends libnss3 libasound2t64 libxkbfile1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libgbm1 libxshmfence1
 
       # Modules: the window links WebEngineQuick (build.rs); the pages import
       # QtWebEngine (with its QtWebChannel and QtPositioning), QtMultimedia,
@@ -129,26 +200,14 @@ jobs:
           qmake -query QT_VERSION || true
           rustc --version
 
+      # The external crates as the programs build them; the window's tests
+      # (job "app tests") read the same cache, their features being nearly
+      # these. Saved from main alone.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
-          key: qt6
+          shared-key: programs
           cache-on-failure: true
-
-      # Every message the code asks for exists in each language (tools/check-messages.py).
-      - name: Messages in every language
-        if: runner.os == 'Linux'
-        run: python3 tools/check-messages.py
-
-      # No new direct file call outside the sealed store's door: the list of
-      # today's only shrinks as stores move (tools/check-store-door.py, docs/store.md).
-      - name: The sealed store's door
-        if: runner.os == 'Linux'
-        run: python3 tools/check-store-door.py
-
-      # No shipped word that looks like one person's (docs/words.md, the third rule).
-      - name: Word packs
-        if: runner.os == 'Linux'
-        run: python3 tools/check-word-packs.py --self-test && python3 tools/check-word-packs.py
+          save-if: ${{ github.ref == 'refs/heads/main' }}
 
       - name: Build the window and the command line
         run: cargo build --release --locked -p sioul-app -p sioul-cli
@@ -271,69 +330,173 @@ jobs:
           retention-days: 7
           if-no-files-found: error
 
-      # Last, so a failing test still leaves the programs above, packed before
-      # it: a test run leaves programs built for tests in target/release/ (they
-      # keep no password), never to ship. In release, to reuse what the build
-      # compiled (a debug build would compile everything again).
-      # The sharing's simulations run every seed the reviews ran on Linux, where
-      # they take minutes, and a few on Windows and macOS (SIOUL_SWEEP; the
-      # seeds that once found a bug run everywhere).
+
+  # The tests of the core, the sync and the command line, in one command (one
+  # feature set: docs/building.md, "One command, one set of features"), or
+  # the part of them that can see the change (job "scope"). In release, as
+  # they always ran: the sharing's simulations take minutes there.
+  tests:
+    name: ${{ matrix.name }} tests
+    needs: scope
+    if: needs.scope.outputs.tests == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: Windows
+            os: windows-2022
+          - name: macOS
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    # Windows runs the tests slowest: the sharing's simulations read and write
+    # files at every simulated minute (docs/building.md, "The tests on
+    # GitHub"). Linux's whole run takes every seed of the sweep.
+    timeout-minutes: 150
+    steps:
+      - name: Keep line endings as committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          # The diff from the last green run (job "scope").
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      # D-Bus and pcsc-lite's development files, as the programs need them; no
+      # Qt: none of these three crates links it.
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev libpcsclite-dev lld
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: tests
+          cache-on-failure: true
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+
       # Folders made for tests, each holding the mark (core
       # config::STAND_IN_MARK) without which a test that writes Sioul's files
-      # refuses to run.
+      # refuses to run; named to every later step.
       - name: Folders for the tests
         shell: bash
         run: |
           temp="${RUNNER_TEMP//\\//}"
           for folder in config data state cache; do
             mkdir -p "$temp/xdg/$folder" && echo "A folder made for Sioul's tests." > "$temp/xdg/$folder/.sioul-stand-in"
-          done
-          # Every later step too (the window's icons and attachments tests
-          # among them): with the guard on under Rust 1.100's build layout,
-          # a step left without them stopped (5 December 2026).
-          for folder in config data state cache; do
             echo "XDG_$(echo $folder | tr a-z A-Z)_HOME=$temp/xdg/$folder" >> "$GITHUB_ENV"
           done
 
+      # The whole: `cargo test --release --locked -p sioul-core -p sioul-sync
+      # -p sioul-cli`, as before. A push: the same packages (the same compile),
+      # each command its own targets and filters. The sharing's simulations
+      # run every seed the reviews ran on Linux's whole run (SIOUL_SWEEP=wide),
+      # a few elsewhere and on a push (the seeds that once found a bug run
+      # everywhere).
       - name: Tests (core, sync, command line)
+        shell: bash
         env:
-          SIOUL_SWEEP: ${{ runner.os == 'Linux' && 'wide' || '' }}
-          # Folders of their own, under the runner's temporary folder, marked
-          # above: a test that writes Sioul's files refuses to run without
-          # them (core config::stand_ins_only), CI or not.
-          XDG_CONFIG_HOME: ${{ runner.temp }}/xdg/config
-          XDG_DATA_HOME: ${{ runner.temp }}/xdg/data
-          XDG_STATE_HOME: ${{ runner.temp }}/xdg/state
-          XDG_CACHE_HOME: ${{ runner.temp }}/xdg/cache
-        run: cargo test --release --locked -p sioul-core -p sioul-sync -p sioul-cli
-
-      # Every icon the window names is in its bundled themes, as Qt reads them
-      # with no theme of the system's, and every bundled icon draws
-      # (crates/sioul-app/tests/icons.rs): a name missing there shows nothing on
-      # Windows, macOS and phones, while a Linux desktop draws it from its own
-      # theme. After the tests, whose outcome it does not wait for.
-      - name: Icons (the bundled themes alone)
-        if: ${{ !cancelled() }}
-        run: cargo test --release --locked -p sioul-app --test icons
-
-      # What a computer attaches to a text, made fit for a multimedia message
-      # with each system's own Qt (crates/sioul-app/tests/attach.rs): a picture
-      # comes out a JPEG holding no metadata, its GPS position included; each
-      # format this Qt reads; the whole message's making and its refusals.
-      - name: Attachments (pictures made fit, no metadata left)
-        if: ${{ !cancelled() }}
-        run: cargo test --release --locked -p sioul-app --test attach
-
-      # The code's own comments as rustdoc reads them, private items included, as
-      # the website's API reference makes them (pages.yml, website/build.sh --api):
-      # a link to nothing or an unclosed tag fails on the push that wrote it, not
-      # at the next publication of the site. One job is enough: Linux's, after the
-      # tests, whose outcome it does not wait for.
-      - name: Documentation (rustdoc, warnings as errors)
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        env:
-          RUSTDOCFLAGS: -D warnings
+          SIOUL_SWEEP: ${{ (runner.os == 'Linux' && github.event_name != 'push') && 'wide' || '' }}
+          BASE: ${{ needs.scope.outputs.base }}
         run: |
-          for crate in sioul-core sioul-sync sioul-learn sioul-cli sioul-app; do
-            cargo doc --locked --no-deps --document-private-items -p "$crate"
+          py=python3; [ "$RUNNER_OS" = Windows ] && py=python
+          if [ -n "$BASE" ]; then
+            $py tools/affected-tests.py --ci --part tests --cargo-arg=--release --cargo-arg=--locked "$BASE" "$GITHUB_SHA"
+          else
+            $py tools/affected-tests.py --ci --part tests --cargo-arg=--release --cargo-arg=--locked --all
+          fi
+
+  # The window's two tests that need no display, with each system's own Qt:
+  # every icon the window names is in its bundled themes, as Qt reads them
+  # with no theme of the system's, and every bundled icon draws
+  # (crates/sioul-app/tests/icons.rs): a name missing there shows nothing on
+  # Windows, macOS and phones, while a Linux desktop draws it from its own
+  # theme. And what a computer attaches to a text, made fit for a multimedia
+  # message (crates/sioul-app/tests/attach.rs): a picture comes out a JPEG
+  # holding no metadata, its GPS position included; each format this Qt
+  # reads; the whole message's making and its refusals.
+  app-tests:
+    name: ${{ matrix.name }} window tests
+    needs: scope
+    if: needs.scope.outputs.app == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: Linux
+            os: ubuntu-24.04
+          - name: Windows
+            os: windows-2022
+          - name: macOS
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    steps:
+      - name: Keep line endings as committed
+        if: runner.os == 'Windows'
+        run: git config --global core.autocrlf false
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+
+      # As the programs' job, and the libraries Qt WebEngine loads with (NSS,
+      # ALSA, X11's extensions, GBM): the icons' test runs a program linked
+      # with it; most come with the runner's browsers.
+      - name: Linux packages
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends pkg-config libdbus-1-dev libpcsclite-dev libvulkan-dev libxkbcommon-dev lld
+          sudo apt-get install -y --no-install-recommends libnss3 libasound2t64 libxkbfile1 libxcomposite1 libxdamage1 libxrandr2 libxtst6 libgbm1 libxshmfence1
+
+      - name: Qt
+        uses: jurplel/install-qt-action@b344308e4483fc892e0d27b3cd1b173ebdd95f06 # v4
+        with:
+          version: ${{ env.QT_VERSION }}
+          modules: qtwebengine qtwebchannel qtpositioning qtmultimedia qtlocation qtpdf qtimageformats
+          cache: true
+          aqtsource: git+https://github.com/miurahr/aqtinstall.git@076e1659807d0b362a3ed684d54c2e9c775eb9c7
+
+      - name: Tell CXX-Qt which Qt
+        shell: bash
+        run: echo "QMAKE=${QT_ROOT_DIR}/bin/qmake${{ runner.os == 'Windows' && '.exe' || '' }}" >> "$GITHUB_ENV"
+
+      # The programs' cache, read only: these tests' external crates are
+      # nearly the programs' (six differ).
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          shared-key: programs
+          save-if: false
+
+      - name: Folders for the tests
+        shell: bash
+        run: |
+          temp="${RUNNER_TEMP//\\//}"
+          for folder in config data state cache; do
+            mkdir -p "$temp/xdg/$folder" && echo "A folder made for Sioul's tests." > "$temp/xdg/$folder/.sioul-stand-in"
+            echo "XDG_$(echo $folder | tr a-z A-Z)_HOME=$temp/xdg/$folder" >> "$GITHUB_ENV"
           done
+
+      - name: Icons and attachments
+        shell: bash
+        env:
+          BASE: ${{ needs.scope.outputs.base }}
+        run: |
+          py=python3; [ "$RUNNER_OS" = Windows ] && py=python
+          if [ -n "$BASE" ]; then
+            $py tools/affected-tests.py --ci --part app --cargo-arg=--release --cargo-arg=--locked "$BASE" "$GITHUB_SHA"
+          else
+            $py tools/affected-tests.py --ci --part app --cargo-arg=--release --cargo-arg=--locked --all
+          fi

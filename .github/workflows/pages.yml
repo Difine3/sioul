@@ -154,6 +154,9 @@ jobs:
     # A first run builds every crate the docs need (a few cached ones after);
     # the API reference's own steps have their own limits, within this one.
     timeout-minutes: 90
+    outputs:
+      # Whether rustdoc and javadoc passed (--strict), for the job "rustdoc" below.
+      api: ${{ steps.api.outcome }}
     steps:
       # main, the rolling version, also when a tag started the run.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -276,3 +279,24 @@ jobs:
     steps:
       - id: deployment
         uses: actions/deploy-pages@368f82528645a54fb793d4d04e342629a3f51346 # v5
+
+  # The code's comments as rustdoc reads them, private items included, warnings
+  # as errors, and javadoc's: a link to nothing or an unclosed tag fails here,
+  # in red, while the site is still published without the reference. This is
+  # where that check runs since 5 December 2026 (the docs are made once, with
+  # the website's rebuild, not with every build of the code); until then
+  # "Build on three systems" ran rustdoc on Linux at each push.
+  rustdoc:
+    name: rustdoc and javadoc, warnings as errors
+    needs: build
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: The API reference built
+        env:
+          API: ${{ needs.build.outputs.api }}
+        run: |
+          if [ "$API" != success ]; then
+            echo "::error title=API reference::rustdoc or javadoc failed in the job \"Build the site\" (step \"The API reference, into the site\"): its log says which warning."
+            exit 1
+          fi
