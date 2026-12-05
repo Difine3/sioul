@@ -1402,7 +1402,8 @@ fn forgive(account: &str) {
     }
 }
 
-/// `watch`, syncing with `sync`; `password` reads the one kept now.
+/// `watch`, syncing with `sync`; `password` reads the one kept now (the tests' own way in).
+#[cfg(test)]
 fn watch_with(control: &Control, every: Duration, mut sync: impl FnMut() -> Result<Report, SyncError>, password: impl Fn() -> Option<String>, mut report: impl FnMut(Result<Report, SyncError>)) {
     watch_forgiving(control, every, &mut sync, password, &mut report, || {});
 }
