@@ -70,6 +70,8 @@ libc = "0.2"
 
 [build-dependencies]
 cxx-qt-build.workspace = true
+# ZXing-C++, the barcode reader kept in third_party/zxing-cpp, compiled by build.rs (the version cxx-qt-build already brings).
+cc = "1.2"
 # The Windows program's icon and details (Explorer's properties); used only when building for Windows.
 winresource = { version = "0.1.31", default-features = false }
 

@@ -68,6 +68,7 @@ The guide says it for everyone: [How Sioul is built](https://sioul.aurelienpierr
 | Translations | `fluent-bundle`, `unic-langid` | Apache-2.0 or MIT |
 | Dates | `jiff` | Unlicense or MIT |
 | The Windows program's icon and details | `winresource` | MIT |
+| Barcodes and QR codes for supplies, from an image or a camera | ZXing-C++ 3.2.1, its readers alone, kept at that release in `third_party/zxing-cpp/` (`tools/vendor-zxing.sh`) and compiled by `crates/sioul-app/build.rs` with `cc` ([supplies.md](supplies.md#codes)) | Apache-2.0 |
 | Python filters (Virtual Secretary, mode B) | a separate process | — |
 
 Qt is LGPL-3.0. Every licence above is compatible with Sioul's, GPL-3.0-or-later.

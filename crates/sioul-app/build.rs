@@ -210,6 +210,9 @@ fn main() {
         "qml/BookmarkCard.qml",
         "qml/CaptureBar.qml",
         "qml/SupplyCard.qml",
+        // "Read a code": a barcode or a QR code from the camera (a phone) or an image (CodeReader, cpp/codereader.h).
+        "qml/CodeScan.qml",
+        "qml/CodeCamera.qml",
         "qml/SupplyLines.qml",
         "qml/SuppliesUsed.qml",
         // A route that makes a task of each message: its form.
@@ -340,7 +343,8 @@ fn main() {
     // icon; text and images made ready at the start; whether the palette is dark, for the icons;
     // the clipboard, for Copy buttons; the sounds made as they play, through Qt's audio output;
     // Sioul's overrides of the Basic style (a flat button's outline, a field's fill).
-    let mut cpp = vec!["cpp/textspacing.h", "cpp/textspacing.cpp", "cpp/pdfwriter.h", "cpp/pdfwriter.cpp", "cpp/appicon.cpp", "cpp/warmup.cpp", "cpp/palette.cpp", "cpp/clipboard.cpp", "cpp/livesound.cpp", "cpp/style.cpp"];
+    // Barcodes and QR codes read for supplies, from an image or the camera (ZXing-C++, `zxing` below).
+    let mut cpp = vec!["cpp/textspacing.h", "cpp/textspacing.cpp", "cpp/pdfwriter.h", "cpp/pdfwriter.cpp", "cpp/appicon.cpp", "cpp/warmup.cpp", "cpp/palette.cpp", "cpp/clipboard.cpp", "cpp/livesound.cpp", "cpp/style.cpp", "cpp/codereader.h", "cpp/codereader.cpp"];
     if !android {
         cpp.push("cpp/webengine.cpp");
         // SIGTERM and its kin end Sioul as its window's close does.
@@ -377,6 +381,42 @@ fn main() {
         // The symbols the system's fonts may lack (tools/make-symbols-font.py).
         .qrc("fonts/fonts.qrc")
         .build();
+    // After the window's C++, so that the linker finds ZXing's symbols for cpp/codereader.cpp.
+    zxing();
+}
+
+/// ZXing-C++, the barcode and QR code reader (docs/supplies.md, "Codes"),
+/// pinned at the release kept in third_party/zxing-cpp (tools/vendor-zxing.sh):
+/// its readers alone, compiled here with the compiler that compiles the
+/// window's C++, on every system and on Android, as a static library. No
+/// CMake, no system package (Fedora's is 2.2, too old for its API).
+fn zxing() {
+    const ZXING_VERSION: &str = "3.2.1";
+    let root = std::path::Path::new("../../third_party/zxing-cpp/src");
+    println!("cargo::rerun-if-changed={}", root.display());
+    let mut sources: Vec<std::path::PathBuf> = Vec::new();
+    for dir in [".", "oned", "datamatrix", "qrcode"] {
+        let mut found: Vec<std::path::PathBuf> = std::fs::read_dir(root.join(dir)).expect("third_party/zxing-cpp").flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e == "cpp")).collect();
+        found.sort();
+        sources.extend(found);
+    }
+    let version = std::fs::read_to_string(root.join("Version.h")).unwrap_or_default();
+    assert!(version.contains(&format!("\"{ZXING_VERSION}\"")), "third_party/zxing-cpp is not ZXing-C++ {ZXING_VERSION}");
+    let msvc = std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
+    let mut cpp = cc::Build::new();
+    cpp.cpp(true).std("c++20").include(root).files(&sources).define("ZXING_INTERNAL", None).warnings(false);
+    if msvc {
+        cpp.define("NOMINMAX", None).define("_CRT_SECURE_NO_WARNINGS", None).flag("/utf-8").flag("/EHsc");
+    }
+    // Its text conversions (libzueci), C, to UTF-8 only.
+    let mut c = cc::Build::new();
+    c.file(root.join("libzueci/zueci.c")).include(root).define("ZUECI_EMBED_NO_TO_ECI", None).warnings(false);
+    // Optimized even in a debug build: decoding a camera's frames is its whole work.
+    cpp.opt_level(2);
+    c.opt_level(2);
+    // ZXing first, then what it uses: a static library comes after those that need it.
+    cpp.compile("sioul_zxing");
+    c.compile("sioul_zueci");
 }
 
 /// On Windows, the program's own icon and its details, as Explorer shows them

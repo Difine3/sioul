@@ -1,3 +1,4 @@
 module com.aurelienpierre.sioul
 TextSpacing 1.0 TextSpacing.qml
 PdfWriter 1.0 PdfWriter.qml
+CodeReader 1.0 CodeReader.qml
