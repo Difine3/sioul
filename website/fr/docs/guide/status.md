@@ -110,6 +110,7 @@ Les extensions sont indépendantes et non officielles : ni Planity ni aucune p
 | Les rendez-vous et les clients de Planity (Planity 0.2.1) | oui | oui (Planity 0.2.0) | un vrai compte Planity Pro, sous Linux, Windows et Android, chaque jour depuis le 26 novembre 2026, sans problème signalé | des réponses enregistrées |
 | Un rendez-vous Planity lié à la fiche de sa cliente ou de son client | oui | non | inconnu | — |
 | L’emploi du temps Skolengo (Skolengo 0.1.0) | oui | oui | une vraie plateforme scolaire, sous Android et Windows, décembre 2026, sans problème signalé | des réponses enregistrées |
+| L’année scolaire entière de Skolengo et ses vacances, événements annulés gardés (Skolengo 0.2.0) | oui | non | inconnu | des réponses enregistrées, et les vraies réponses du ministère pour deux académies |
 
 ## Pas construit {#not-built}
 

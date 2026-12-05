@@ -110,6 +110,7 @@ Extensions are independent and unofficial: neither Planity nor any school platfo
 | Planity appointments and clients (Planity 0.2.1) | yes | yes (Planity 0.2.0) | a real Planity Pro account, on Linux, Windows and Android, daily since 26 November 2026, no problem reported | recorded answers |
 | A Planity appointment tied to its client's card | yes | no | unknown | — |
 | Skolengo timetable (Skolengo 0.1.0) | yes | yes | a real school platform, on Android and Windows, December 2026, no problem reported | recorded answers |
+| Skolengo's whole school year and its holidays, cancelled events kept (Skolengo 0.2.0) | yes | no | unknown | recorded answers, and the Ministry's real answers for two académies |
 
 ## Not built {#not-built}
 
