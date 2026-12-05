@@ -8,6 +8,15 @@
 // When: a type and what happens to it, then conditions, each a field, a test
 // and a value whose control follows the value's kind (words, addresses,
 // domains, a choice, a project, a topic, days, a time, a date, a size…).
+// A new rule starts generic (docs/rules.md, "Making a rule"): its first step
+// asks only what happens, the objects listed under the groups they declare
+// (what others send you, what you keep, money, the moments; a type not built
+// yet greyed with "later"), then what can happen to the one chosen; nothing
+// about mail shows until mail is chosen. A folded line offers to start from a
+// message of the last 30 days instead (the same draft as its menu's "Make a
+// rule from this…"). Once what happens is chosen, the card is the rule's:
+// one condition offered at once on that object's first field, then what it
+// does. A rule opened from a row, a message or a preset skips that step.
 // Then: one action of one type, its parameters each fixed or taken from what
 // triggered the rule ("its subject", "its project"). What the core declares
 // as not yet available is shown greyed with "later", and never chosen. Above
@@ -59,6 +68,23 @@ SafeDialog {
     property bool viewOnly: false
     // The table's row it was opened from (RulesTab.qml): what it did lately, and Remove; null for a new rule.
     property var row: null
+    // A new rule's first step ("start": what happens, until an event is chosen), then the rule's ("rule").
+    readonly property string step: form.draft !== null && form.draft.when.event === "" && !form.viewOnly ? "start" : "rule"
+    // The object chosen in the first step, whose events are shown ("" none yet).
+    property string pickedType: ""
+    // What a new rule can start from, found off the window's thread: {messages: [{key, subject, from, day}], presets}.
+    property var offered: ({ messages: [], presets: [] })
+    property bool startsLooking: false
+    // A few words to find a message by, and the messages they find (a dozen at most).
+    property string find: ""
+    readonly property var found: {
+        const words = form.find.trim().toLowerCase()
+        const all = form.offered.messages || []
+        return (words === "" ? all : all.filter(m => (m.subject + " " + m.from).toLowerCase().includes(words))).slice(0, 12)
+    }
+    // The objects something can happen to, under their groups, in the declarations' order:
+    // [{id, name, types: [{id, name, available}]}]; a group with no object left out.
+    readonly property var groups: (form.catalogue.groups || []).map(g => ({ id: g.id, name: g.name, types: (form.catalogue.types || []).filter(t => t.group === g.id && (t.events || []).length > 0).map(t => ({ id: t.id, name: t.name, available: t.available !== false && t.events.some(e => e.available) })) })).filter(g => g.types.length > 0)
 
     // The card's switch: a rule of yours or a preset's row turned on or off at once, as its row's
     // switch does (said, with Undo); a new rule, on or off once saved.
@@ -120,6 +146,14 @@ SafeDialog {
         form.catalogue = JSON.parse(form.sioul.rulesCatalogue() || "null") || { types: [] }
         form.choices = JSON.parse(form.sioul.rulesChoices() || "null") || {}
         form.draft = rule ? form.copy(rule) : form.blank()
+        form.pickedType = ""
+        form.find = ""
+        // A new rule from nothing: what it may start from, looked for off the window's thread.
+        if (!rule) {
+            form.offered = { messages: [], presets: [] }
+            form.startsLooking = true
+            form.sioul.rulesStartsAsk()
+        }
         if (!form.draft.when)
             form.draft.when = form.blank().when
         if (!form.draft.when.if)
@@ -134,15 +168,57 @@ SafeDialog {
         form.open()
     }
 
-    // A new rule: what the core declares first, available now; nothing done yet.
+    // A new rule: nothing chosen yet, not even what it watches (its first step asks).
     function blank() {
-        const type = form.catalogue.types.find(t => t.available && (t.events || []).some(e => e.available)) || null
-        const event = type ? type.events.find(e => e.available) : null
-        return { id: "", on: true, when: { type: type ? type.id : "", event: event ? event.id : "", match: "all", if: [] }, then: { type: "", action: "", with: {} } }
+        return { id: "", on: true, when: { type: "", event: "", match: "all", if: [] }, then: { type: "", action: "", with: {} } }
+    }
+
+    // The first step: an object chosen, its events shown; one not built yet is never chosen.
+    function pickType(id) {
+        const type = form.typeOf(id)
+        if (type && type.available !== false && (type.events || []).some(e => e.available))
+            form.pickedType = id
+    }
+    // What happens chosen: the rule's own step, one condition offered at once on its object's first field.
+    function chooseWhen(type, event) {
+        const decl = form.typeOf(type)
+        const happens = decl ? (decl.events || []).find(e => e.id === event) : null
+        if (!happens || !happens.available)
+            return
+        form.draft.when = { type: type, event: event, match: "all", if: [] }
+        form.dropUnfollowing()
+        const field = (decl.fields || []).find(f => f.available)
+        if (field)
+            form.draft.when.if.push({ field: field.id, test: field.tests[0].id, value: [] })
+        form.changed()
+    }
+    // A message chosen in the first step: its draft (`ruleFromMessage`) in this card.
+    function fromMessage(key) {
+        const draft = JSON.parse(form.sioul.ruleFromMessage(key) || "null")
+        if (draft === null || draft.error) {
+            form.refused = draft ? draft.error : ""
+            return
+        }
+        form.draft = draft
+        form.changed()
     }
 
     function copy(value) {
         return JSON.parse(JSON.stringify(value))
+    }
+
+    // An item by its objectName under `item` (the keyboard's way back to an object).
+    function findIn(item, name) {
+        if (!item)
+            return null
+        if (item.objectName === name)
+            return item
+        for (const kid of item.children || []) {
+            const found = form.findIn(kid, name)
+            if (found)
+                return found
+        }
+        return null
     }
 
     // ------------------------------------------------------------ the declarations
@@ -355,6 +431,11 @@ SafeDialog {
     Connections {
         target: form.sioul
 
+        // What a new rule may start from: the messages a rule can see, the presets.
+        function onRulesStartsFound(found) {
+            form.offered = JSON.parse(found || "null") || { messages: [], presets: [] }
+            form.startsLooking = false
+        }
         // The preview found: shown if it is the one asked last (`asked`, the rule as it was sent).
         function onRulesPreviewed(found) {
             if (!form.visible)
@@ -390,8 +471,231 @@ SafeDialog {
             width: scroll.availableWidth
             spacing: form.theme.sectionGap
 
+            // ---------------------------------------------------- What happens? (a new rule's first step)
+            Section {
+                objectName: "ruleWhat"
+                visible: form.step === "start"
+                Layout.fillWidth: true
+                theme: form.theme
+                title: form.sioul.text("rules-what-happens")
+                body.spacing: form.theme.labelGap
+
+                GridLayout {
+                    Layout.fillWidth: true
+                    columns: form.narrow ? 1 : 2
+                    columnSpacing: form.theme.gap
+                    rowSpacing: form.theme.labelGap
+
+                    // The objects, under their groups. On a phone, until one is chosen.
+                    ColumnLayout {
+                        objectName: "ruleObjects"
+                        visible: !form.narrow || form.pickedType === ""
+                        Layout.alignment: Qt.AlignTop
+                        Layout.fillWidth: form.narrow
+                        Layout.preferredWidth: form.narrow ? -1 : 220
+                        spacing: 0
+
+                        Repeater {
+                            model: form.groups
+
+                            delegate: ColumnLayout {
+                                id: group
+
+                                required property var modelData
+                                required property int index
+
+                                Layout.fillWidth: true
+                                spacing: 0
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    Layout.topMargin: group.index === 0 ? 0 : form.theme.labelGap
+                                    text: group.modelData.name
+                                    textFormat: Text.PlainText
+                                    font.pixelSize: 12
+                                    font.weight: Font.DemiBold
+                                    font.capitalization: Font.AllUppercase
+                                    color: form.theme.muted
+                                    Accessible.role: Accessible.Heading
+                                }
+                                Repeater {
+                                    model: group.modelData.types
+
+                                    delegate: ItemDelegate {
+                                        id: object
+
+                                        required property var modelData
+
+                                        objectName: "ruleObject:" + object.modelData.id
+                                        Layout.fillWidth: true
+                                        enabled: object.modelData.available
+                                        highlighted: form.pickedType === object.modelData.id
+                                        Accessible.name: object.enabled ? object.modelData.name : form.sioul.textWith("rules-later", "name", object.modelData.name)
+                                        onClicked: form.pickType(object.modelData.id)
+                                        Keys.onReturnPressed: form.pickType(object.modelData.id)
+                                        Keys.onEnterPressed: form.pickType(object.modelData.id)
+                                        // Up and Down from one object to the next; Right to its events.
+                                        Keys.onDownPressed: object.nextItemInFocusChain(true).forceActiveFocus()
+                                        Keys.onUpPressed: object.nextItemInFocusChain(false).forceActiveFocus()
+                                        Keys.onRightPressed: {
+                                            form.pickType(object.modelData.id)
+                                            Qt.callLater(() => {
+                                                const first = eventsRepeater.itemAt(0)
+                                                if (first)
+                                                    first.forceActiveFocus()
+                                            })
+                                        }
+
+                                        contentItem: Label {
+                                            text: object.Accessible.name + (object.highlighted && !form.narrow ? "  ›" : "")
+                                            textFormat: Text.PlainText
+                                            wrapMode: Text.Wrap
+                                            font.weight: object.highlighted ? Font.DemiBold : Font.Normal
+                                            color: object.enabled ? form.theme.text : form.theme.muted
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // What can happen to the object chosen.
+                    ColumnLayout {
+                        objectName: "ruleEvents"
+                        visible: form.pickedType !== ""
+                        Layout.alignment: Qt.AlignTop
+                        Layout.fillWidth: true
+                        spacing: 0
+
+                        // On a phone: back to the objects.
+                        Button {
+                            objectName: "ruleObjectsBack"
+                            visible: form.narrow
+                            flat: true
+                            text: "‹  " + form.sioul.text("rules-other-objects")
+                            onClicked: form.pickedType = ""
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: form.typeOf(form.pickedType) ? form.typeOf(form.pickedType).name + "…" : ""
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            font.weight: Font.DemiBold
+                            color: form.theme.text
+                        }
+                        Repeater {
+                            id: eventsRepeater
+
+                            model: form.typeOf(form.pickedType) ? form.typeOf(form.pickedType).events || [] : []
+
+                            delegate: ItemDelegate {
+                                id: happens
+
+                                required property var modelData
+
+                                objectName: "ruleHappens:" + happens.modelData.id
+                                Layout.fillWidth: true
+                                enabled: happens.modelData.available
+                                Accessible.name: happens.enabled ? happens.modelData.name : form.sioul.textWith("rules-later", "name", happens.modelData.name)
+                                onClicked: form.chooseWhen(form.pickedType, happens.modelData.id)
+                                Keys.onReturnPressed: form.chooseWhen(form.pickedType, happens.modelData.id)
+                                Keys.onEnterPressed: form.chooseWhen(form.pickedType, happens.modelData.id)
+                                Keys.onDownPressed: happens.nextItemInFocusChain(true).forceActiveFocus()
+                                Keys.onUpPressed: happens.nextItemInFocusChain(false).forceActiveFocus()
+                                Keys.onLeftPressed: {
+                                    const back = form.pickedType
+                                    if (form.narrow)
+                                        form.pickedType = ""
+                                    Qt.callLater(() => {
+                                        const object = form.findIn(column, "ruleObject:" + back)
+                                        if (object)
+                                            object.forceActiveFocus()
+                                    })
+                                }
+
+                                contentItem: Label {
+                                    text: (form.narrow ? "" : "○  ") + happens.Accessible.name
+                                    textFormat: Text.PlainText
+                                    wrapMode: Text.Wrap
+                                    color: happens.enabled ? form.theme.text : form.theme.muted
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Or from a message of the last 30 days a rule can see: its draft, as its menu's "Make a rule from this…".
+            Fold {
+                objectName: "ruleFromMessage"
+                visible: form.step === "start"
+                Layout.fillWidth: true
+                theme: form.theme
+                title: form.sioul.text("rules-start-message")
+                titleSize: 13
+
+                ColumnLayout {
+                    Layout.fillWidth: true
+                    spacing: 2
+
+                    TextField {
+                        objectName: "ruleStartFind"
+                        Layout.fillWidth: true
+                        Layout.bottomMargin: form.theme.labelGap
+                        placeholderText: form.sioul.text("rules-start-find")
+                        Accessible.name: placeholderText
+                        onTextEdited: form.find = text
+                    }
+                    Label {
+                        visible: form.found.length === 0
+                        Layout.fillWidth: true
+                        text: form.sioul.text(form.startsLooking ? "rules-start-looking" : (form.offered.messages || []).length === 0 ? "rules-start-no-message" : "rules-start-none-found")
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: form.theme.muted
+                    }
+                    Repeater {
+                        model: form.found
+
+                        delegate: ItemDelegate {
+                            id: message
+
+                            required property var modelData
+
+                            objectName: "ruleStartMessage"
+                            Layout.fillWidth: true
+                            Accessible.name: message.modelData.subject + ", " + message.modelData.from
+                            onClicked: form.fromMessage(message.modelData.key)
+                            Keys.onReturnPressed: form.fromMessage(message.modelData.key)
+                            Keys.onEnterPressed: form.fromMessage(message.modelData.key)
+
+                            contentItem: ColumnLayout {
+                                spacing: 1
+
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: message.modelData.subject
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    color: form.theme.text
+                                }
+                                Label {
+                                    Layout.fillWidth: true
+                                    text: message.modelData.from + " · " + message.modelData.day
+                                    textFormat: Text.PlainText
+                                    elide: Text.ElideRight
+                                    font.pixelSize: 13
+                                    color: form.theme.muted
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
             // The rule in words: what the list and the status line will say.
             ColumnLayout {
+                visible: form.step === "rule"
                 Layout.fillWidth: true
                 spacing: 2
 
@@ -440,6 +744,7 @@ SafeDialog {
             // ---------------------------------------------------- When
             Section {
                 objectName: "ruleWhen"
+                visible: form.step === "rule"
                 enabled: !form.viewOnly
                 Layout.fillWidth: true
                 theme: form.theme
@@ -580,6 +885,7 @@ SafeDialog {
             // ---------------------------------------------------- Then
             Section {
                 objectName: "ruleThen"
+                visible: form.step === "rule"
                 Layout.fillWidth: true
                 theme: form.theme
                 title: form.sioul.text("rules-then")
@@ -779,7 +1085,7 @@ SafeDialog {
             // ---------------------------------------------------- What it would have done
             Section {
                 objectName: "rulePreview"
-                visible: form.problem === "" && form.draft !== null
+                visible: form.step === "rule" && form.problem === "" && form.draft !== null
                 Layout.fillWidth: true
                 theme: form.theme
                 title: form.sioul.text("rules-preview-title")
@@ -921,7 +1227,7 @@ SafeDialog {
         sioul: form.sioul
         theme: form.theme
         mainText: form.sioul.text("ui-save")
-        mainEnabled: form.draft !== null && form.problem === "" && !form.viewOnly
+        mainEnabled: form.draft !== null && form.step === "rule" && form.problem === "" && !form.viewOnly
         onAccepted: form.save()
         onRejected: form.close()
 

@@ -25,7 +25,8 @@
 // Sioul does by itself through the rules' engine (a preset: the calls'
 // tasks, a refused payment's task…) is a row too, its switch here, its one
 // place; its card holds its details and its choices. There is no presets'
-// tab: "Add a rule…" offers the presets as templates that fill a new rule.
+// tab: "Add a rule…" opens a new rule's card, generic at first (RuleEditor.qml),
+// whose first step offers the presets as templates that fill it.
 // The mark column: ★ a rule as its preset has it, ☆ one made from a preset
 // and changed since (its card offers "Put back as the preset has it"). A
 // card also offers Duplicate: the copy opens new, to change before saving.
@@ -46,8 +47,7 @@
 // removed, and a row kept elsewhere is never chosen.
 // Every
 // sentence comes from the core (`rulesView`, one function: the card and the
-// status line say the same words). "Add a rule…" offers its starts
-// (RuleStart.qml).
+// status line say the same words).
 
 pragma ComponentBehavior: Bound
 
@@ -93,8 +93,6 @@ ColumnLayout {
     readonly property int cellGap: tab.theme.labelGap
     // The editor, once made.
     readonly property var editor: editorLater.item
-    // "Add a rule…"'s card, once made (the window's pictures).
-    readonly property var starts: startLater.item
     // A row's menu (tests and the window's pictures).
     readonly property var rowsMenu: rowMenu
 
@@ -367,28 +365,9 @@ ColumnLayout {
         tab.sioul.removeRule(row.id)
     }
 
-    // A start chosen in "Add a rule…": the editor on a blank rule, a message's draft, a preset's copy.
-    function startFrom(kind, id) {
-        if (kind === "nothing") {
-            tab.edit(null)
-            return
-        }
-        const draft = JSON.parse((kind === "message" ? tab.sioul.ruleFromMessage(id) : tab.sioul.ruleFromPreset(id)) || "null")
-        if (draft === null || draft.error) {
-            tab.sioul.status = draft ? draft.error : ""
-            return
-        }
-        tab.edit(draft)
-    }
-
-    // "Add a rule…": its starts.
+    // "Add a rule…": a new rule's card, generic at first (what happens, on any object).
     function add() {
-        startLater.now().ask()
-    }
-
-    // "Add a rule…" closed, if it was ever opened (the window's pictures).
-    function closeStart() {
-        startLater.close()
+        tab.edit(null)
     }
 
     // A rule's row, by its id (tests and the window's pictures).
@@ -1155,18 +1134,6 @@ ColumnLayout {
                 onSaved: tab.reload()
                 onRemoveAsked: row => tab.remove(row)
                 onDuplicateAsked: rule => Qt.callLater(() => tab.edit(rule))
-            }
-        }
-    }
-
-    Later {
-        id: startLater
-
-        sourceComponent: Component {
-            RuleStart {
-                sioul: tab.sioul
-                theme: tab.theme
-                onChosen: (kind, id) => tab.startFrom(kind, id)
             }
         }
     }

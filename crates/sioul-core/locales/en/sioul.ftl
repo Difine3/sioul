@@ -11031,6 +11031,12 @@ rules-unknown = Written by a newer Sioul: kept as it is, and not run on this dev
 rules-read-only = Your rules were written by a newer Sioul: they are shown, and nothing runs or changes on this device until it is brought up to date.
 rules-not-read = Your rules could not be read: { $error }
 rules-editor-new = New rule
+rules-what-happens = What happens?
+rules-other-objects = Other things
+rules-group-sent = What others send you
+rules-group-kept = What you keep
+rules-group-money = Money
+rules-group-moments = The moments
 rules-editor-edit = Edit the rule
 rules-when = When
 rules-then = Then
@@ -11122,9 +11128,7 @@ rules-done-past = { $n ->
        *[other] Done for { $n } messages of the last 30 days.
     }
 rules-preset-not-copied = This preset cannot be copied yet: Sioul does it by itself as it always has.
-rules-add-title = Add a rule
-rules-start-blank = Start from nothing
-rules-start-message = From a message
+rules-start-message = Or start from a message of the last 30 days
 rules-start-find = A few words of its subject or its sender
 rules-start-looking = Looking for the messages of the last 30 days a rule can see…
 rules-start-no-message = No message of the last 30 days is here yet.

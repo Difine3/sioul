@@ -220,7 +220,6 @@ fn main() {
         "qml/RuleEditor.qml",
         "qml/RuleValue.qml",
         "qml/RuleCombo.qml",
-        "qml/RuleStart.qml",
         "qml/Household.qml",
         "qml/PersonPage.qml",
         "qml/PersonDialog.qml",

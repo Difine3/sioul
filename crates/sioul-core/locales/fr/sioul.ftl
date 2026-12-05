@@ -11475,6 +11475,12 @@ rules-unknown = Écrite par un Sioul plus récent : gardée telle quelle, et p
 rules-read-only = Vos règles ont été écrites par un Sioul plus récent : elles sont montrées, et rien ne s’applique ni ne change sur cet appareil tant qu’il n’est pas mis à jour.
 rules-not-read = Vos règles n’ont pas pu être lues : { $error }
 rules-editor-new = Nouvelle règle
+rules-what-happens = Que se passe-t-il ?
+rules-other-objects = Autres choses
+rules-group-sent = Ce qu’on vous envoie
+rules-group-kept = Ce que vous gardez
+rules-group-money = L’argent
+rules-group-moments = Les moments
 rules-editor-edit = Modifier la règle
 rules-when = Quand
 rules-then = Alors
@@ -11566,9 +11572,7 @@ rules-done-past = { $n ->
        *[other] Fait pour { $n } courriels des 30 derniers jours.
     }
 rules-preset-not-copied = Ce préréglage ne peut pas encore être copié : Sioul le fait de lui-même, comme toujours.
-rules-add-title = Ajouter une règle
-rules-start-blank = Partir de rien
-rules-start-message = D’un courriel
+rules-start-message = Ou partir d’un courriel des 30 derniers jours
 rules-start-find = Quelques mots de son objet ou de son expéditeur
 rules-start-looking = Je cherche les courriels des 30 derniers jours qu’une règle peut voir…
 rules-start-no-message = Aucun courriel des 30 derniers jours n’est encore là.

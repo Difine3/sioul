@@ -17,7 +17,10 @@
 // control; what is not available yet is greyed with "later" and never
 // chosen; a parameter fixed or taken from the message; the preview's count
 // and "Also for these messages" unticked; Save sends the rule as edited.
-// "Add a rule…"'s three starts (RuleStart.qml). Nothing past the screen's
+// Several rows chosen at once and the bar; everything done from the table
+// alone (Delete, a row's menu, the card's switch); New ▾ ▸ A rule; a new
+// rule generic first (what happens, on any object, then its fields), made
+// by keyboard alone, or from a message. Nothing past the screen's
 // edge. Run by tools/qml-test.sh.
 
 import QtQuick
@@ -50,8 +53,9 @@ Item {
         // The declarations, as the core's catalogue gives them; a test adds to them.
         property var catalogue: ({
             format: 1, phase: 1, levels: [],
+            groups: [{ id: "sent", name: "What others send you" }, { id: "kept", name: "What you keep" }, { id: "money", name: "Money" }],
             types: [
-                { id: "message", name: "A message", available: true, phase: 1,
+                { id: "message", group: "sent", name: "A message", available: true, phase: 1,
                   events: [{ id: "arrives", name: "arrives", available: true, phase: 1 }, { id: "is-sent", name: "is sent", available: false, phase: 2 }],
                   fields: [
                       { id: "sender-domain", name: "its sender's domain", tests: [{ id: "is", name: "is", value: "domains" }], open: false, proof: true, available: true, phase: 1 },
@@ -64,8 +68,8 @@ Item {
                       { id: "tie-to-project", name: "tie it to a project", available: true, phase: 1, params: [{ id: "project", name: "the project", value: "project", required: true, fixed: true, from: [] }] },
                       { id: "trash", name: "move it to the trash", available: false, phase: 4, params: [] }
                   ] },
-                { id: "none", name: "Sioul", available: true, phase: 1, events: [], fields: [], actions: [{ id: "tell", name: "tell you", available: true, phase: 1, params: [] }] },
-                { id: "task", name: "A task", available: true, phase: 2, events: [{ id: "is-done", name: "is done", available: false, phase: 2 }], fields: [],
+                { id: "none", group: "", name: "Sioul", available: true, phase: 1, events: [], fields: [], actions: [{ id: "tell", name: "tell you", available: true, phase: 1, params: [] }] },
+                { id: "task", group: "kept", name: "A task", available: true, phase: 2, events: [{ id: "is-done", name: "is done", available: false, phase: 2 }], fields: [],
                   actions: [{ id: "make", name: "make a task from a model", available: true, phase: 1, params: [
                       { id: "model", name: "the model", value: "model", required: true, fixed: true, from: [] },
                       { id: "title", name: "its title", value: "text", required: false, fixed: true, from: [{ id: "subject", name: "its subject", available: true, phase: 1 }] },
@@ -581,7 +585,7 @@ Item {
             added.types[2].actions.forEach(a => a.after = ["message"])
             added.types[2].actions.push({ id: "call-back", name: "make a task to call them back", available: true, phase: 1, params: [], after: ["call/is-missed", "call/is-answered", "call/ends"] })
             added.types[1].actions[0].after = ["message"]
-            added.types.push({ id: "call", name: "A call", available: true, phase: 1,
+            added.types.push({ id: "call", group: "sent", name: "A call", available: true, phase: 1,
                 events: [{ id: "rings", name: "rings", available: true, phase: 1 }, { id: "is-missed", name: "is missed", available: true, phase: 1 }],
                 fields: [{ id: "card", name: "their card", tests: [{ id: "exists", name: "exists", value: "none" }], open: false, proof: false, available: true, phase: 1 }],
                 actions: [{ id: "decline", name: "decline it", available: false, phase: 1, params: [], after: ["call/rings"], elsewhere: true }] })
@@ -589,6 +593,7 @@ Item {
             tab.edit(null)
             const form = editor()
             tryVerify(() => form.opened)
+            form.chooseWhen("message", "arrives")
             const action = find(form.contentItem, "ruleAction")
             action.activated(action.model.findIndex(m => m.text === "tie it to a project"))
             compare(form.draft.then.action, "tie-to-project")
@@ -613,7 +618,11 @@ Item {
             tab.edit(null)
             const form = editor()
             tryVerify(() => form.opened)
-            compare(form.draft.when.type, "message", "what is available first")
+            compare(form.draft.when.type, "", "nothing chosen at first")
+            form.chooseWhen("message", "arrives")
+            compare(form.draft.when.type, "message")
+            compare(form.draft.when.if.length, 1, "one condition offered at once, on its first field")
+            form.removeCondition(0)
             const types = find(form.contentItem, "ruleType")
             compare(types.model.map(m => m.text).join(","), "A message,rules-later: A task", "Sioul, without events, is never a When; a task, with none available yet, later")
             compare(form.draft.when.event, "arrives")
@@ -718,26 +727,110 @@ Item {
             form.close()
         }
 
-        // "Add a rule…": three starts; a message found by its words opens the editor on its draft.
-        function test_three_starts() {
+        // A new rule starts generic: "Add a rule…" opens the card on what happens alone, the objects
+        // under their groups (one with nothing available yet greyed, never chosen), nothing about
+        // mail; an object chosen shows its events, one chosen the rule's own step, with one condition
+        // on that object's first field. On a phone the objects give way to the events, and back.
+        function test_a_new_rule_starts_generic() {
             mouseClick(find(tab, "rulesAdd"))
-            tryVerify(() => tab.children.some(c => c.item && c.item.objectName === "ruleStart" && c.item.opened))
-            const start = tab.children.find(c => c.item && c.item.objectName === "ruleStart").item
-            compare(calls("rulesStartsAsk").length, 1, "asked off the window's thread")
-            verify(!start.looking, "found")
-            verify(find(start.contentItem, "ruleStartBlank").visible)
-            verify(!find(start.contentItem, "ruleStartPresets").visible, "no preset to start from yet")
-            verify(find(start.contentItem, "ruleStartPresetsLater").visible, "said once, quietly")
-            find(start.contentItem, "ruleStartFind").text = "tax"
-            start.find = "tax"
-            compare(start.found.length, 1)
-            compare(start.found[0].subject, "Notice")
-            start.choose("message", start.found[0].key)
-            tryVerify(() => editor() !== null && editor().opened)
-            compare(editor().draft.when.if[1].value[0], "bill")
-            editor().close()
+            const form = editor()
+            tryVerify(() => form !== null && form.opened)
+            compare(form.title, "rules-editor-new")
+            compare(form.step, "start")
+            compare(calls("rulesStartsAsk").length, 1, "its starts asked off the window's thread")
+            verify(find(form.contentItem, "ruleWhat").visible)
+            verify(!find(form.contentItem, "ruleWhen").visible && !find(form.contentItem, "ruleThen").visible, "nothing but what happens")
+            verify(!find(form.contentItem, "ruleField"), "no field of a message")
+            verify(!form.footer.mainEnabled, "nothing to save yet")
+            waitForRendering(form.contentItem)
+            const message = find(form.contentItem, "ruleObject:message")
+            const task = find(form.contentItem, "ruleObject:task")
+            verify(message.enabled && !task.enabled, "a task, with nothing available yet, greyed")
+            compare(task.Accessible.name, "rules-later: A task")
+            verify(!find(form.contentItem, "ruleObject:none"), "Sioul, with no event, is no object")
+            verify(task.mapToItem(message, 0, 0).y >= message.height, "below the message, under its own group")
+            mouseClick(task)
+            compare(form.pickedType, "", "never chosen")
+            mouseClick(message)
+            compare(form.pickedType, "message")
+            waitForRendering(form.contentItem)
+            verify(!find(form.contentItem, "ruleObjects").visible, "a phone: the events in their place")
+            verify(find(form.contentItem, "ruleObjectsBack").visible)
+            const sent = find(form.contentItem, "ruleHappens:is-sent")
+            verify(!sent.enabled)
+            mouseClick(sent)
+            compare(form.step, "start")
+            mouseClick(find(form.contentItem, "ruleObjectsBack"))
+            verify(find(form.contentItem, "ruleObjects").visible)
+            waitForRendering(form.contentItem)
+            mouseClick(find(form.contentItem, "ruleObject:message"))
+            waitForRendering(form.contentItem)
+            mouseClick(find(form.contentItem, "ruleHappens:arrives"))
+            compare(form.step, "rule")
+            compare([form.draft.when.type, form.draft.when.event].join("/"), "message/arrives")
+            compare(form.draft.when.if.length, 1)
+            compare(form.draft.when.if[0].field, "sender-domain", "one condition on the object's first field")
+            verify(find(form.contentItem, "ruleWhen").visible && find(form.contentItem, "ruleThen").visible)
+            verify(!find(form.contentItem, "ruleWhat").visible)
+            form.close()
+            compare(past(tab, []).join("; "), "", "nothing past 412 points")
         }
-            // The question asked before removing (ConfirmDialog), once made.
+
+        // The first step by keyboard alone on a computer: Down through the objects, Right to the
+        // events of the one the keyboard is on, Down, Enter chooses; then Tab to the condition's value,
+        // typed; the action chosen with the arrows; Save by Space on it. Created without a mouse.
+        function test_a_rule_made_by_keyboard_alone() {
+            tab.width = 1000
+            waitForRendering(tab)
+            const add = find(tab, "rulesAdd")
+            add.forceActiveFocus()
+            keyClick(Qt.Key_Return)
+            const form = editor()
+            tryVerify(() => form !== null && form.opened)
+            compare(form.step, "start")
+            const message = find(form.contentItem, "ruleObject:message")
+            message.forceActiveFocus()
+            keyClick(Qt.Key_Right)
+            compare(form.pickedType, "message")
+            tryVerify(() => find(form.contentItem, "ruleHappens:arrives").activeFocus)
+            keyClick(Qt.Key_Return)
+            compare(form.step, "rule")
+            form.setValue(0, ["impots.example"])
+            const action = find(form.contentItem, "ruleAction")
+            action.forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            verify(form.draft.then.action !== "", "an action chosen with the arrows")
+            form.setAction("message", "tie-to-project")
+            form.setParam("project", "taxes")
+            compare(form.problem, "")
+            verify(form.footer.mainEnabled)
+            form.footer.accepted()
+            compare(calls("saveRule").length, 1)
+            compare([calls("saveRule")[0].rule.when.type, calls("saveRule")[0].rule.when.if[0].value[0], calls("saveRule")[0].rule.then.action].join("|"), "message|impots.example|tie-to-project")
+            tab.width = Qt.binding(() => root.width)
+            waitForRendering(tab)
+        }
+
+        // Or from a message of the last 30 days, in the same card's first step: found by its words,
+        // its draft fills the card.
+        function test_a_new_rule_from_a_message() {
+            tab.add()
+            const form = editor()
+            tryVerify(() => form !== null && form.opened)
+            verify(!form.startsLooking, "found")
+            const fold = find(form.contentItem, "ruleFromMessage")
+            verify(fold.visible)
+            form.find = "tax"
+            compare(form.found.length, 1)
+            compare(form.found[0].subject, "Notice")
+            form.fromMessage(form.found[0].key)
+            compare(form.step, "rule")
+            compare(form.draft.when.if[1].value[0], "bill")
+            verify(!fold.visible)
+            form.close()
+        }
+
+        // The question asked before removing (ConfirmDialog), once made.
         function question() {
             const kid = tab.children.find(c => c.item && typeof c.item.ask === "function" && c.item.confirmed !== undefined)
             return kid ? kid.item : null

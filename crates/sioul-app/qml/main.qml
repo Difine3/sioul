@@ -6171,9 +6171,9 @@ SioulWindow {
             // German read too, and the way there from the Filed lane's ⚙.
             // Settings ▸ Rules (docs/rules.md): the table with your rules and those kept elsewhere
             // (the demo's routes, a route that makes tasks, its budgets' mail rules, its filters, its
-            // topics' senders), a rule's card with what it did lately, the editor at each step and its
-            // preview, a rule from a message, "Add a rule…" with its presets as templates, a preset's card, the
-            // table narrowed and sorted.
+            // topics' senders), a rule's card with what it did lately, the editor at each step (what happens
+            // first, on any object) and its preview, a rule from a message, "Add a rule…" with its presets as
+            // templates, a preset's card, the table narrowed and sorted.
             function rulesTab() {
                 return parametersPage ? parametersPage.rules : null
             }
@@ -6227,14 +6227,18 @@ SioulWindow {
                 () => parametersPage.scrollBy(1),
                 () => {},
                 () => grabber.save("rules-list-end"),
-                // The editor, new, then at each step.
+                // The editor, new: what happens first (the objects, then a message's events), then at each step.
                 () => grabber.rulesTab().edit(null),
                 () => {},
+                () => {},
                 () => grabber.saveWindow("rules-editor-new"),
+                () => grabber.rulesEditor().pickType("message"),
+                () => {},
+                () => grabber.saveWindow("rules-editor-events"),
                 () => {
                     const fr = sioul.text("qt-locale").indexOf("fr") === 0
                     const form = grabber.rulesEditor()
-                    form.addCondition()
+                    form.chooseWhen("message", "arrives")
                     form.setField(0, "sender-domain")
                     form.setValue(0, [fr ? "ondea.example.org" : "wavecell.example.org"])
                     form.addCondition()
@@ -6279,19 +6283,19 @@ SioulWindow {
                         window.height = 891
                 },
                 () => grabber.rulesEditor().close(),
-                // "Add a rule…": its starts, the messages found off the window's thread.
+                // "Add a rule…": the new rule's card, its starts found off the window's thread.
                 () => grabber.rulesTab().add(),
                 () => {},
                 () => {},
                 () => {},
                 () => grabber.saveWindow("rules-start"),
-                // From a message: the first one a rule can see, its draft in the editor.
+                // From a message: the first one a rule can see, its draft in the same card.
                 () => {
-                    const start = grabber.rulesTab().starts
-                    if (start && start.offered.messages.length > 0)
-                        start.choose("message", start.offered.messages[0].key)
+                    const form = grabber.rulesEditor()
+                    if (form.offered.messages.length > 0)
+                        form.fromMessage(form.offered.messages[0].key)
                     else
-                        grabber.rulesTab().closeStart()
+                        form.close()
                 },
                 () => {},
                 () => {},

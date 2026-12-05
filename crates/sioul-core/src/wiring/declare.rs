@@ -208,6 +208,10 @@ pub struct TypeDecl {
     /// The optional feature it belongs to: a type whose feature is off
     /// declares nothing to the rules' editor. None for every type for now.
     pub feature: Option<&'static str>,
+    /// The group the rules' editor lists it under when asking what happens
+    /// (`GROUPS`: what others send you, what you keep, money, the moments);
+    /// "" for Sioul itself, which has no event.
+    pub group: &'static str,
     pub events: &'static [EventDecl],
     pub fields: &'static [FieldDecl],
     pub actions: &'static [ActionDecl],
@@ -329,6 +333,7 @@ const fn event(id: &'static str, phase: u8) -> EventDecl {
 const MESSAGE: TypeDecl = TypeDecl {
     id: "message",
     feature: None,
+    group: "sent",
     phase: 1,
     events: &[event("arrives", 1), event("is-sent", 2), event("is-said-spam", 3)],
     fields: &[
@@ -421,6 +426,7 @@ const MESSAGE: TypeDecl = TypeDecl {
 const TASK: TypeDecl = TypeDecl {
     id: "task",
     feature: None,
+    group: "kept",
     phase: 2,
     events: &[event("is-made", 2), event("is-done", 2), event("is-put-off", 3), event("comes-due", 2)],
     fields: &[
@@ -466,6 +472,7 @@ const TASK: TypeDecl = TypeDecl {
 const EVENT: TypeDecl = TypeDecl {
     id: "event",
     feature: None,
+    group: "kept",
     phase: 2,
     events: &[event("is-made", 2), event("moves", 2), event("starts-soon", 3), event("is-over", 2)],
     fields: &[
@@ -487,6 +494,7 @@ const EVENT: TypeDecl = TypeDecl {
 const MOVEMENT: TypeDecl = TypeDecl {
     id: "movement",
     feature: None,
+    group: "money",
     phase: 3,
     events: &[event("appears", 3), event("did-not-leave", 3), event("day-comes", 3)],
     fields: &[],
@@ -512,21 +520,21 @@ const MOVEMENT: TypeDecl = TypeDecl {
 
 /// The types the presets name whose events and actions come later (phase 3),
 /// with no fields yet.
-const fn later_type(id: &'static str, events: &'static [EventDecl], actions: &'static [ActionDecl]) -> TypeDecl {
-    TypeDecl { id, feature: None, phase: 3, events, fields: &[], actions }
+const fn later_type(id: &'static str, group: &'static str, events: &'static [EventDecl], actions: &'static [ActionDecl]) -> TypeDecl {
+    TypeDecl { id, feature: None, group, phase: 3, events, fields: &[], actions }
 }
 
 const fn later_action(id: &'static str, writes: Writes) -> ActionDecl {
     ActionDecl { id, params: &[], writes, undo: true, once: "rules-once-record", refuses: &[], phase: 3 }
 }
 
-const SUPPLY: TypeDecl = later_type("supply", &[event("runs-low", 3), event("comes-in", 3)], &[later_action("take-out", Writes::Supply)]);
-const PAPER: TypeDecl = later_type("paper", &[event("renewal-nears", 3)], &[later_action("keep", Writes::Paper)]);
-const LETTER: TypeDecl = later_type("letter", &[event("scan-arrives", 3)], &[later_action("read", Writes::Letter)]);
-const CONTRACT: TypeDecl = later_type("contract", &[event("notice-nears", 3)], &[]);
-const INVOICE: TypeDecl = later_type("invoice", &[event("is-issued", 3), event("is-due", 3)], &[]);
-const SITE: TypeDecl = later_type("site", &[event("offers-file", 3), event("notifies", 3)], &[]);
-const CLOCK: TypeDecl = later_type("clock", &[event("moment-begins", 3), event("day-comes", 3)], &[]);
+const SUPPLY: TypeDecl = later_type("supply", "money", &[event("runs-low", 3), event("comes-in", 3)], &[later_action("take-out", Writes::Supply)]);
+const PAPER: TypeDecl = later_type("paper", "kept", &[event("renewal-nears", 3)], &[later_action("keep", Writes::Paper)]);
+const LETTER: TypeDecl = later_type("letter", "sent", &[event("scan-arrives", 3)], &[later_action("read", Writes::Letter)]);
+const CONTRACT: TypeDecl = later_type("contract", "money", &[event("notice-nears", 3)], &[]);
+const INVOICE: TypeDecl = later_type("invoice", "money", &[event("is-issued", 3), event("is-due", 3)], &[]);
+const SITE: TypeDecl = later_type("site", "moments", &[event("offers-file", 3), event("notifies", 3)], &[]);
+const CLOCK: TypeDecl = later_type("clock", "moments", &[event("moment-begins", 3), event("day-comes", 3)], &[]);
 
 /// Which way a call went: theirs ("in"), yours ("out").
 pub const WAYS: &[Choice] = &[Choice { id: "in", phase: 1 }, Choice { id: "out", phase: 1 }];
@@ -541,6 +549,7 @@ pub const ANSWERED: &[Choice] = &[Choice { id: "yes", phase: 1 }, Choice { id: "
 const CALL: TypeDecl = TypeDecl {
     id: "call",
     feature: None,
+    group: "sent",
     phase: 1,
     // `rings` is the screening's moment alone (`offered`); `comes-in`: any call of theirs, once
     // it ended; `voicemail`: a voicemail left, as the phone's history says it. `ends` comes later.
@@ -619,6 +628,7 @@ pub fn by_engine(then_kind: &str, action: &str) -> bool {
 const SIOUL: TypeDecl = TypeDecl {
     id: "none",
     feature: None,
+    group: "",
     phase: 1,
     events: &[],
     fields: &[],
@@ -635,6 +645,11 @@ const SIOUL: TypeDecl = TypeDecl {
         later_action("do-not-disturb", Writes::Mode),
     ],
 };
+
+/// The groups the editor lists the types under, in its order: what others
+/// send you, what you keep, money, the moments. A type names its own
+/// (`TypeDecl::group`): a new type appears under its group by declaring itself.
+pub const GROUPS: &[&str] = &["sent", "kept", "money", "moments"];
 
 /// Every type, in the order the editor offers them.
 pub const TYPES: &[TypeDecl] = &[MESSAGE, TASK, EVENT, MOVEMENT, SUPPLY, CALL, PAPER, LETTER, CONTRACT, INVOICE, SITE, CLOCK, SIOUL];
@@ -659,8 +674,16 @@ pub struct Catalogue {
     /// The phase it runs.
     pub phase: u8,
     pub types: Vec<TypeOut>,
+    /// The groups the types are listed under when asking what happens (`GROUPS`), named.
+    pub groups: Vec<GroupOut>,
     /// The levels of `tell`.
     pub levels: Vec<ChoiceOut>,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct GroupOut {
+    pub id: &'static str,
+    pub name: String,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -669,6 +692,8 @@ pub struct TypeOut {
     /// The optional feature it belongs to (`TypeDecl::feature`).
     #[serde(skip_serializing_if = "Option::is_none")]
     pub feature: Option<&'static str>,
+    /// Its group (`TypeDecl::group`).
+    pub group: &'static str,
     pub name: String,
     pub available: bool,
     pub phase: u8,
@@ -763,6 +788,7 @@ pub fn catalogue(tr: &Translator) -> Catalogue {
         .map(|t| TypeOut {
             id: t.id,
             feature: t.feature,
+            group: t.group,
             name: tr.text(&format!("rules-type-{}", t.id), None),
             available: available(t.phase) || t.actions.iter().any(|a| available(a.phase)),
             phase: t.phase,
@@ -811,7 +837,8 @@ pub fn catalogue(tr: &Translator) -> Catalogue {
                 .collect(),
         })
         .collect();
-    Catalogue { format: super::store::FORMAT, phase: PHASE, types, levels: LEVELS.iter().map(|c| ChoiceOut { id: c.id, name: tr.text(&format!("rules-level-{}", c.id), None), available: true, phase: c.phase }).collect() }
+    let groups = GROUPS.iter().map(|g| GroupOut { id: g, name: tr.text(&format!("rules-group-{g}"), None) }).collect();
+    Catalogue { format: super::store::FORMAT, phase: PHASE, types, groups, levels: LEVELS.iter().map(|c| ChoiceOut { id: c.id, name: tr.text(&format!("rules-level-{}", c.id), None), available: true, phase: c.phase }).collect() }
 }
 
 // ---------------------------------------------------------------- presets
@@ -1111,6 +1138,29 @@ mod tests {
     /// follows only what it can act on. The rest is declared as coming;
     /// nothing that sends, deletes, pays, or changes a setting or health is
     /// ever offered.
+    /// The editor asks what happens by groups the types name themselves:
+    /// every type something can happen to is in one of the groups, in their
+    /// order, each group named; Sioul itself, with no event, in none.
+    #[test]
+    fn every_type_that_can_happen_names_its_group() {
+        for t in TYPES {
+            if t.events.is_empty() {
+                assert_eq!(t.group, "", "{}", t.id);
+            } else {
+                assert!(GROUPS.contains(&t.group), "{} names no group of the editor", t.id);
+            }
+        }
+        let by: Vec<(&str, Vec<&str>)> = GROUPS.iter().map(|g| (*g, TYPES.iter().filter(|t| t.group == *g).map(|t| t.id).collect())).collect();
+        assert_eq!(
+            by,
+            [("sent", vec!["message", "call", "letter"]), ("kept", vec!["task", "event", "paper"]), ("money", vec!["movement", "supply", "contract", "invoice"]), ("moments", vec!["site", "clock"])]
+        );
+        let tr = crate::i18n::Translator::new("en");
+        let catalogue = catalogue(&tr);
+        assert!(catalogue.groups.iter().all(|g| !g.name.is_empty() && !g.name.starts_with("rules-group-")), "{:?}", catalogue.groups);
+        assert!(catalogue.types.iter().all(|t| t.group == of(t.id).unwrap().group));
+    }
+
     #[test]
     fn phase_one_offers_what_the_engine_runs() {
         let events: Vec<(&str, &str)> = TYPES.iter().flat_map(|t| t.events.iter().filter(|e| available(e.phase)).map(move |e| (t.id, e.id))).collect();
