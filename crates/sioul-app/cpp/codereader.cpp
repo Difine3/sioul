@@ -8,17 +8,26 @@
 
 #include "codereader.h"
 
+#include <QBuffer>
 #include <QClipboard>
+#include <QFile>
 #include <QGuiApplication>
 #include <QImage>
 #include <QImageReader>
 #include <QMimeData>
 #include <QVideoFrame>
 
+#include <exception>
+
 // By its path in the repository: the compiler finds ZXing's own headers beside it.
 #include "../../../third_party/zxing-cpp/src/ReadBarcode.h"
 
 namespace {
+
+// An image's long side read at most: a phone's photo (4000 × 3000) whole, a larger one scaled down.
+constexpr int LONGEST = 4096;
+// A file larger than this is no photo of a code: not read.
+constexpr qint64 MOST_BYTES = 64 * 1024 * 1024;
 
 QVariantList mapped(const ZXing::Barcodes &codes)
 {
@@ -74,7 +83,12 @@ QVariantList readQImage(const QImage &given, const ZXing::ReaderOptions &options
     const QImage image = format == ZXing::ImageFormat::None ? given.convertToFormat(QImage::Format_Grayscale8) : given;
     if (format == ZXing::ImageFormat::None)
         format = ZXing::ImageFormat::Lum;
-    return mapped(ZXing::ReadBarcodes({image.constBits(), image.width(), image.height(), format, static_cast<int>(image.bytesPerLine())}, options));
+    // ZXing says what it cannot read by an exception (an image it refuses): no code, never the window's end.
+    try {
+        return mapped(ZXing::ReadBarcodes({image.constBits(), image.width(), image.height(), format, static_cast<int>(image.bytesPerLine())}, options));
+    } catch (const std::exception &) {
+        return {};
+    }
 }
 
 QVariantList readFrame(const QVideoFrame &given)
@@ -117,7 +131,13 @@ QVariantList readFrame(const QVideoFrame &given)
     QVideoFrame frame = given;
     if (!frame.isValid() || !frame.map(QVideoFrame::ReadOnly))
         return {};
-    const QVariantList codes = mapped(ZXing::ReadBarcodes({frame.bits(0) + pixOffset, frame.width(), frame.height(), format, frame.bytesPerLine(0), pixStride}, frameOptions()));
+    QVariantList codes;
+    if (frame.bits(0) != nullptr) {
+        try {
+            codes = mapped(ZXing::ReadBarcodes({frame.bits(0) + pixOffset, frame.width(), frame.height(), format, frame.bytesPerLine(0), pixStride}, frameOptions()));
+        } catch (const std::exception &) {
+        }
+    }
     frame.unmap();
     return codes;
 }
@@ -189,26 +209,70 @@ void CodeReader::frame(const QVideoFrame &frame)
     });
 }
 
-QVariantList CodeReader::readImage(const QUrl &file) const
+bool CodeReader::reading() const
 {
-    const QString path = file.isLocalFile() ? file.toLocalFile() : file.toString();
-    QImageReader reader(path);
-    reader.setAutoTransform(true);
-    return readQImage(reader.read(), imageOptions());
+    return m_reading > 0;
 }
 
-QVariantList CodeReader::readClipboard() const
+void CodeReader::readImage(const QUrl &file)
+{
+    // The file's bytes read here (a phone's content:// address is Android's, on the window's thread),
+    // decoded and read on the reader's thread.
+    const QString path = file.isLocalFile() ? file.toLocalFile() : file.toString();
+    QFile opened(path);
+    QByteArray bytes;
+    if (opened.open(QIODevice::ReadOnly) && opened.size() <= MOST_BYTES)
+        bytes = opened.read(MOST_BYTES);
+    readLater(bytes, QImage());
+}
+
+void CodeReader::readClipboard()
 {
     const QClipboard *clipboard = QGuiApplication::clipboard();
-    if (clipboard == nullptr)
-        return {};
-    const QMimeData *data = clipboard->mimeData();
-    if (data != nullptr && data->hasImage())
-        return readQImage(qvariant_cast<QImage>(data->imageData()), imageOptions());
+    const QMimeData *data = clipboard != nullptr ? clipboard->mimeData() : nullptr;
+    if (data != nullptr && data->hasImage()) {
+        readLater(QByteArray(), qvariant_cast<QImage>(data->imageData()));
+        return;
+    }
     // A file copied in a file manager: its address.
-    if (data != nullptr && data->hasUrls() && !data->urls().isEmpty())
-        return readImage(data->urls().first());
-    return {};
+    if (data != nullptr && data->hasUrls() && !data->urls().isEmpty()) {
+        readImage(data->urls().first());
+        return;
+    }
+    readLater(QByteArray(), QImage());
+}
+
+void CodeReader::readLater(const QByteArray &bytes, const QImage &image)
+{
+    ++m_reading;
+    if (m_reading == 1)
+        Q_EMIT readingChanged();
+    QPointer<CodeReader> self(this);
+    m_pool.start([self, bytes, image]() {
+        QImage read = image;
+        if (!bytes.isEmpty()) {
+            QBuffer buffer;
+            buffer.setData(bytes);
+            buffer.open(QIODevice::ReadOnly);
+            QImageReader reader(&buffer);
+            reader.setAutoTransform(true);
+            const QSize size = reader.size();
+            if (size.isValid() && qMax(size.width(), size.height()) > LONGEST)
+                reader.setScaledSize(size.scaled(LONGEST, LONGEST, Qt::KeepAspectRatio));
+            read = reader.read();
+        } else if (!read.isNull() && qMax(read.width(), read.height()) > LONGEST) {
+            read = read.scaled(LONGEST, LONGEST, Qt::KeepAspectRatio, Qt::SmoothTransformation);
+        }
+        const QVariantList codes = readQImage(read, imageOptions());
+        QMetaObject::invokeMethod(self, [self, codes]() {
+            if (!self)
+                return;
+            --self->m_reading;
+            if (self->m_reading == 0)
+                Q_EMIT self->readingChanged();
+            Q_EMIT self->imageRead(codes);
+        }, Qt::QueuedConnection);
+    });
 }
 
 bool CodeReader::clipboardHasImage() const

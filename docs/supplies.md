@@ -80,7 +80,7 @@ order_mail = "mid:…"     # the order's or the invoice's mail
 
 ## Codes
 
-A barcode or a QR code fills what it holds ([research.md](research.md), finding 90). **ZXing-C++** reads it everywhere, one library (`cpp/codereader.cpp`, a QML element `CodeReader`; version 3.2.1 kept in `third_party/zxing-cpp/`, its readers alone, by `tools/vendor-zxing.sh`, compiled by `build.rs` with the compiler of the window's own C++, so no CMake and no system package on any of the four systems or in CI). What the text says is Rust's (`sioul_core::barcodes`), with no network:
+A barcode or a QR code fills what it holds ([research.md](research.md), finding 90). **ZXing-C++** reads it everywhere, one library (`cpp/codereader.cpp`, a QML element `CodeReader`; version 3.2.1 kept in `third_party/zxing-cpp/`, its readers alone, by `tools/vendor-zxing.sh`, compiled by `build.rs` with the compiler of the window's own C++, so no CMake and no system package on any of the four systems or in CI). An image, opened, dropped or pasted, is read on the reader's own thread, never the window's, at 4096 pixels on its long side at most (a 64-megapixel image took 5.6 s on a computer, review of 5 December 2026), its codes coming back by `imageRead`; an exception from ZXing gives no code. What the text says is Rust's (`sioul_core::barcodes`), with no network:
 
 | Code | Fills |
 |---|---|

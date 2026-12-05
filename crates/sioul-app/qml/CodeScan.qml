@@ -7,8 +7,9 @@
 // the zoom; asked of Android only by this press. A refused camera gets one
 // calm line and "Open an image", never a push towards Android's settings.
 // Everywhere, an image: opened, dropped on the card, or pasted (a screenshot
-// of a supplier's page). ZXing-C++ reads it (cpp/codereader.cpp); what the
-// code fills is Rust's (`supplies::code_read`). The first read closes the card.
+// of a supplier's page). ZXing-C++ reads it (cpp/codereader.cpp) on a thread
+// of its own, a busy sign showing meanwhile; what the code fills is Rust's
+// (`supplies::code_read`). The first read closes the card.
 
 pragma ComponentBehavior: Bound
 
@@ -61,7 +62,8 @@ SafeDialog {
     }
 
     function paste() {
-        scan.fromImage(reader.readClipboard())
+        scan.problem = ""
+        reader.readClipboard()
     }
 
     parent: Overlay.overlay
@@ -80,6 +82,9 @@ SafeDialog {
 
     CodeReader {
         id: reader
+
+        // An image's codes, read off the window's thread.
+        onImageRead: codes => scan.fromImage(codes)
     }
 
     contentItem: ColumnLayout {
@@ -136,8 +141,10 @@ SafeDialog {
 
                 anchors.fill: parent
                 onDropped: event => {
-                    if (event.hasUrls && event.urls.length > 0)
-                        scan.fromImage(reader.readImage(event.urls[0]))
+                    if (event.hasUrls && event.urls.length > 0) {
+                        scan.problem = ""
+                        reader.readImage(event.urls[0])
+                    }
                 }
             }
         }
@@ -162,6 +169,13 @@ SafeDialog {
                 onClicked: scan.paste()
             }
         }
+        // An image being read: a large photo takes a moment.
+        BusyIndicator {
+            objectName: "codeReading"
+            visible: reader.reading
+            running: reader.reading
+            Layout.alignment: Qt.AlignHCenter
+        }
         Label {
             visible: scan.problem !== ""
             Layout.fillWidth: true
@@ -185,6 +199,9 @@ SafeDialog {
 
         fileMode: FileDialog.OpenFile
         nameFilters: [scan.sioul.text("supplies-code-images") + " (*.png *.jpg *.jpeg *.webp *.heic *.bmp *.gif)"]
-        onAccepted: scan.fromImage(reader.readImage(picker.selectedFile))
+        onAccepted: {
+            scan.problem = ""
+            reader.readImage(picker.selectedFile)
+        }
     }
 }

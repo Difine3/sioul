@@ -451,9 +451,11 @@ Item {
             scan.begin()
             tryVerify(() => scan.opened)
             verify(!find(scan.contentItem, "codeCamera").visible, "no camera on a computer")
-            scan.fromImage([])
-            compare(scan.problem, "supplies-code-none")
+            // A paste is read off the window's thread; its codes come back by a signal.
+            scan.paste()
+            tryCompare(scan, "problem", "supplies-code-none")
             verify(scan.opened)
+            verify(!find(scan.contentItem, "codeReading").visible, "nothing being read any more")
             scan.found([{ text: "4006381333931", format: "EAN-13", gs1: false }])
             compare(scan.got.length, 1)
             tryVerify(() => !scan.opened)
