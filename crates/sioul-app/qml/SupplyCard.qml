@@ -147,7 +147,7 @@ SafeDialog {
         itemBatch.text = r.batch
     }
 
-    // "Look it up", on her press: asked of Open Food Facts and its sisters.
+    // "Look it up", on a press: asked of Open Food Facts and its sisters.
     function lookUp() {
         if (card.ean === "" || card.lookingUp)
             return
@@ -601,7 +601,7 @@ SafeDialog {
                     // The rest behind "More": the prices, the codes, the order's ways, its own fields.
                     Button {
                         objectName: "supplyMore"
-                        Layout.columnSpan: 2
+                        Layout.columnSpan: card.width < 420 ? 1 : 2
                         flat: true
                         text: card.more ? card.sioul.text("supplies-less") : card.sioul.text("supplies-more")
                         icon.name: card.more ? "go-up" : "go-down"
@@ -762,7 +762,7 @@ SafeDialog {
                             required property var modelData
 
                             Layout.fillWidth: true
-                            Layout.columnSpan: 2
+                            Layout.columnSpan: card.width < 420 ? 1 : 2
                             spacing: 8
 
                             Label {
@@ -820,7 +820,7 @@ SafeDialog {
                     // A field for every supply, asked in place.
                     Button {
                         visible: card.more && !card.addingField
-                        Layout.columnSpan: 2
+                        Layout.columnSpan: card.width < 420 ? 1 : 2
                         flat: true
                         text: card.sioul.text("supplies-field-add")
                         icon.name: "list-add"
@@ -832,7 +832,7 @@ SafeDialog {
                     }
                     RowLayout {
                         visible: card.more && card.addingField
-                        Layout.columnSpan: 2
+                        Layout.columnSpan: card.width < 420 ? 1 : 2
                         Layout.fillWidth: true
                         spacing: 6
 

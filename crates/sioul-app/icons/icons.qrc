@@ -37,11 +37,14 @@
     <file>sioul/16/drive-harddisk.svg</file>
     <file>sioul/16/edit-clear.svg</file>
     <file>sioul/16/edit-copy.svg</file>
+    <file>sioul/16/edit-delete-remove.svg</file>
     <file>sioul/16/edit-delete.svg</file>
     <file>sioul/16/edit-find.svg</file>
+    <file>sioul/16/edit-paste.svg</file>
     <file>sioul/16/edit-select-all.svg</file>
     <file>sioul/16/edit-undo.svg</file>
     <file>sioul/16/emblem-favorite.svg</file>
+    <file>sioul/16/flashlight-on.svg</file>
     <file>sioul/16/folder-cloud.svg</file>
     <file>sioul/16/folder-documents.svg</file>
     <file>sioul/16/folder-mail.svg</file>
@@ -107,6 +110,7 @@
     <file>sioul/16/user-properties.svg</file>
     <file>sioul/16/user-trash.svg</file>
     <file>sioul/16/view-bank.svg</file>
+    <file>sioul/16/view-barcode-qr.svg</file>
     <file>sioul/16/view-calendar-day.svg</file>
     <file>sioul/16/view-calendar-tasks.svg</file>
     <file>sioul/16/view-calendar-timeline.svg</file>
@@ -170,11 +174,14 @@
     <file>sioul/22/drive-harddisk.svg</file>
     <file>sioul/22/edit-clear.svg</file>
     <file>sioul/22/edit-copy.svg</file>
+    <file>sioul/22/edit-delete-remove.svg</file>
     <file>sioul/22/edit-delete.svg</file>
     <file>sioul/22/edit-find.svg</file>
+    <file>sioul/22/edit-paste.svg</file>
     <file>sioul/22/edit-select-all.svg</file>
     <file>sioul/22/edit-undo.svg</file>
     <file>sioul/22/emblem-favorite.svg</file>
+    <file>sioul/22/flashlight-on.svg</file>
     <file>sioul/22/flower-shape.svg</file>
     <file>sioul/22/folder-cloud.svg</file>
     <file>sioul/22/folder-documents.svg</file>
@@ -245,6 +252,7 @@
     <file>sioul/22/user-properties.svg</file>
     <file>sioul/22/user-trash.svg</file>
     <file>sioul/22/view-bank.svg</file>
+    <file>sioul/22/view-barcode-qr.svg</file>
     <file>sioul/22/view-calendar-day.svg</file>
     <file>sioul/22/view-calendar-tasks.svg</file>
     <file>sioul/22/view-calendar-timeline.svg</file>
@@ -290,6 +298,7 @@
     <file>sioul/32/document-save.svg</file>
     <file>sioul/32/edit-delete.svg</file>
     <file>sioul/32/edit-undo.svg</file>
+    <file>sioul/32/flashlight-on.svg</file>
     <file>sioul/32/folder-cloud.svg</file>
     <file>sioul/32/folder-documents.svg</file>
     <file>sioul/32/folder-mail.svg</file>
@@ -333,6 +342,7 @@
     <file>sioul/32/taxes-finances.svg</file>
     <file>sioul/32/text-x-generic.svg</file>
     <file>sioul/32/user-trash.svg</file>
+    <file>sioul/32/view-barcode-qr.svg</file>
     <file>sioul/32/view-filter.svg</file>
     <file>sioul/32/view-list-details.svg</file>
     <file>sioul/32/view-list-text.svg</file>
@@ -405,11 +415,14 @@
     <file>sioul-dark/16/drive-harddisk.svg</file>
     <file>sioul-dark/16/edit-clear.svg</file>
     <file>sioul-dark/16/edit-copy.svg</file>
+    <file>sioul-dark/16/edit-delete-remove.svg</file>
     <file>sioul-dark/16/edit-delete.svg</file>
     <file>sioul-dark/16/edit-find.svg</file>
+    <file>sioul-dark/16/edit-paste.svg</file>
     <file>sioul-dark/16/edit-select-all.svg</file>
     <file>sioul-dark/16/edit-undo.svg</file>
     <file>sioul-dark/16/emblem-favorite.svg</file>
+    <file>sioul-dark/16/flashlight-on.svg</file>
     <file>sioul-dark/16/folder-cloud.svg</file>
     <file>sioul-dark/16/folder-documents.svg</file>
     <file>sioul-dark/16/folder-mail.svg</file>
@@ -475,6 +488,7 @@
     <file>sioul-dark/16/user-properties.svg</file>
     <file>sioul-dark/16/user-trash.svg</file>
     <file>sioul-dark/16/view-bank.svg</file>
+    <file>sioul-dark/16/view-barcode-qr.svg</file>
     <file>sioul-dark/16/view-calendar-day.svg</file>
     <file>sioul-dark/16/view-calendar-tasks.svg</file>
     <file>sioul-dark/16/view-calendar-timeline.svg</file>
@@ -538,11 +552,14 @@
     <file>sioul-dark/22/drive-harddisk.svg</file>
     <file>sioul-dark/22/edit-clear.svg</file>
     <file>sioul-dark/22/edit-copy.svg</file>
+    <file>sioul-dark/22/edit-delete-remove.svg</file>
     <file>sioul-dark/22/edit-delete.svg</file>
     <file>sioul-dark/22/edit-find.svg</file>
+    <file>sioul-dark/22/edit-paste.svg</file>
     <file>sioul-dark/22/edit-select-all.svg</file>
     <file>sioul-dark/22/edit-undo.svg</file>
     <file>sioul-dark/22/emblem-favorite.svg</file>
+    <file>sioul-dark/22/flashlight-on.svg</file>
     <file>sioul-dark/22/flower-shape.svg</file>
     <file>sioul-dark/22/folder-cloud.svg</file>
     <file>sioul-dark/22/folder-documents.svg</file>
@@ -613,6 +630,7 @@
     <file>sioul-dark/22/user-properties.svg</file>
     <file>sioul-dark/22/user-trash.svg</file>
     <file>sioul-dark/22/view-bank.svg</file>
+    <file>sioul-dark/22/view-barcode-qr.svg</file>
     <file>sioul-dark/22/view-calendar-day.svg</file>
     <file>sioul-dark/22/view-calendar-tasks.svg</file>
     <file>sioul-dark/22/view-calendar-timeline.svg</file>
@@ -658,6 +676,7 @@
     <file>sioul-dark/32/document-save.svg</file>
     <file>sioul-dark/32/edit-delete.svg</file>
     <file>sioul-dark/32/edit-undo.svg</file>
+    <file>sioul-dark/32/flashlight-on.svg</file>
     <file>sioul-dark/32/folder-cloud.svg</file>
     <file>sioul-dark/32/folder-documents.svg</file>
     <file>sioul-dark/32/folder-mail.svg</file>
@@ -701,6 +720,7 @@
     <file>sioul-dark/32/taxes-finances.svg</file>
     <file>sioul-dark/32/text-x-generic.svg</file>
     <file>sioul-dark/32/user-trash.svg</file>
+    <file>sioul-dark/32/view-barcode-qr.svg</file>
     <file>sioul-dark/32/view-filter.svg</file>
     <file>sioul-dark/32/view-list-details.svg</file>
     <file>sioul-dark/32/view-list-text.svg</file>
