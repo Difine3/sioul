@@ -157,6 +157,8 @@ Sioul only uses the key: it never asks for its Admin PIN, never changes or unblo
 
 Remembering passwords and copying codes are "a very high or impossible burden" for some people with cognitive disabilities, and a password manager is a named remedy (WCAG 2.2, SC 3.3.8; W3C 2021). So each device asks a password once and your system's keyring keeps it, or Bitwarden gives it. Your own key is what lets offices write to you encrypted, in your mailbox rather than behind their portals ([why](privacy-security.md#why-sioul-encrypts-mail)).
 
+Your devices often share one account, and its servers protect themselves: Nextcloud slows, then refuses, every device behind one address after ten failed logins in half an hour, and mail servers accept a few connections per person and address. So Sioul asks little and waits when told. Mail stays on one open connection that the server wakes when something arrives, rather than asking every minute. Calendars and contacts are looked at about every quarter of an hour, each device at a slightly different moment, and only what changed is fetched. When a server asks Sioul to wait (an answer 429 or 503), every part of that device waits until the time it gave, else a minute, then longer each time, up to an hour; the account's line says when it tries again. A password the server refused is never sent again by itself: the account asks you for it once, and nothing is tried until you give it again or refresh everything (F5). Measures and details: [servers.md](../dev/servers.md).
+
 More in [what the research says](../dev/research.md), finding 37.
 
 ## Compared with other apps {#compared-with-other-apps}

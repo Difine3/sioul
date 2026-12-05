@@ -141,6 +141,7 @@ Sioul has its own names for its parts. The design notes use them without explain
 | **the status line** | One sentence about what happened last, with "Undo"; the title bar on a computer, the bottom of the screen on a phone. | [design.md](design.md) |
 | **the places** | The column of icons on the left of the window, one per page. | [design.md](design.md) |
 | **sites** (older: **portals**) | Web-only mailboxes, chats and other sites, kept logged in on a computer, each in its own browser profile; on a phone, opened in the browser. | [sites.md](sites.md) |
+| **the host's clock** | One clock per server for every sync of a device: a server asking to wait (429, 503, `Retry-After`) is waited for, a refused password never sent again by itself (`sioul_sync::hostclock`). | [servers.md](servers.md) |
 | **the sharing** | Your devices exchanging what only Sioul keeps, through a folder your sync app carries, sealed with your passphrase (`sioul_sync::share`). | [database.md](database.md) |
 | **parts** | What the sharing carries, switched on part by part: settings, senders, health, time… | [database.md](database.md) |
 | **the sealed store** | The one door through which Sioul's files on a device are to be read and written, sealed with a key in the system's keyring: opaque names, a sealed list per folder, earlier versions, a check (`sioul_core::sealed`). No store has moved onto it yet. | [store.md](store.md) |

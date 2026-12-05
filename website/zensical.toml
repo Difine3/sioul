@@ -164,6 +164,7 @@ nav = [
       { "Your own spam filter" = "dev/spam-filter.md" },
       { "Mail topics" = "dev/topics.md" },
       { "Mail, contacts, calendars" = "dev/client.md" },
+      { "What Sioul asks of a server" = "dev/servers.md" },
       { "Persons" = "dev/persons.md" },
       { "Clients and their files" = "dev/clients.md" },
       { "The notes folder" = "dev/notes-folder.md" },
