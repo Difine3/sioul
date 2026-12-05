@@ -10970,6 +10970,39 @@ rules-remove = Remove this rule
 rules-removed = Rule removed: { $sentence }
 rules-switched-on = Rule on: { $sentence }
 rules-switched-off = Rule off: { $sentence } It stays in the list.
+rules-removed-many = { $count ->
+    [one] One rule removed.
+   *[other] { $count } rules removed.
+}
+rules-duplicated-many = { $count ->
+    [one] One rule copied, turned off until you change it.
+   *[other] { $count } rules copied, turned off until you change them.
+}
+rules-selected = { $count ->
+    [one] One rule chosen
+   *[other] { $count } rules chosen
+}
+rules-select-on = Turn on
+rules-select-off = Turn off
+rules-select-duplicate = Duplicate
+rules-select-remove = Remove
+rules-select-clear = Choose none
+rules-select-row = Choose this rule
+rules-select-presets-stay = A preset's row can be turned off, never removed: it stays.
+rules-remove-many-title = Remove these rules?
+rules-remove-many = { $count ->
+    [one] One rule will be removed. Undo puts it back.
+   *[other] { $count } rules will be removed. One Undo puts them all back.
+}
+rules-select-help = Shift with the arrows or a click chooses several rules; Ctrl with Space or a click chooses one more; Escape chooses none.
+rules-switched-many-on = { $count ->
+    [one] One rule turned on.
+   *[other] { $count } rules turned on.
+}
+rules-switched-many-off = { $count ->
+    [one] One rule turned off. It stays in the list.
+   *[other] { $count } rules turned off. They stay in the list.
+}
 rules-changed = Rule changed: { $sentence }
 rules-saved = Rule saved: { $sentence }
 rules-saved-past = Rule saved: { $sentence } { $done }

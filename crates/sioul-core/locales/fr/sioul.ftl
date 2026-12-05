@@ -11414,6 +11414,39 @@ rules-remove = Retirer cette règle
 rules-removed = Règle retirée : { $sentence }
 rules-switched-on = Règle activée : { $sentence }
 rules-switched-off = Règle éteinte : { $sentence } Elle reste dans la liste.
+rules-removed-many = { $count ->
+    [one] Une règle retirée.
+   *[other] { $count } règles retirées.
+}
+rules-duplicated-many = { $count ->
+    [one] Une règle copiée, éteinte tant que vous ne la changez pas.
+   *[other] { $count } règles copiées, éteintes tant que vous ne les changez pas.
+}
+rules-selected = { $count ->
+    [one] Une règle choisie
+   *[other] { $count } règles choisies
+}
+rules-select-on = Activer
+rules-select-off = Éteindre
+rules-select-duplicate = Dupliquer
+rules-select-remove = Retirer
+rules-select-clear = N’en choisir aucune
+rules-select-row = Choisir cette règle
+rules-select-presets-stay = La ligne d’un préréglage s’éteint, elle ne se retire jamais : elle reste.
+rules-remove-many-title = Retirer ces règles ?
+rules-remove-many = { $count ->
+    [one] Une règle va être retirée. Annuler la remet.
+   *[other] { $count } règles vont être retirées. Un seul Annuler les remet toutes.
+}
+rules-select-help = Maj avec les flèches ou un clic choisit plusieurs règles ; Ctrl avec Espace ou un clic en choisit une de plus ; Échap n’en choisit aucune.
+rules-switched-many-on = { $count ->
+    [one] Une règle activée.
+   *[other] { $count } règles activées.
+}
+rules-switched-many-off = { $count ->
+    [one] Une règle éteinte. Elle reste dans la liste.
+   *[other] { $count } règles éteintes. Elles restent dans la liste.
+}
 rules-changed = Règle modifiée : { $sentence }
 rules-saved = Règle enregistrée : { $sentence }
 rules-saved-past = Règle enregistrée : { $sentence } { $done }

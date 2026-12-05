@@ -518,21 +518,63 @@ fn preset_choices(config: &Config, id: &str) -> Vec<PresetChoice> {
 /// (`config::set_preset`: for "missed-call-task", the switches an older
 /// device reads beside it); said in the status line.
 pub(crate) fn set_preset_on(qt: &QtThread, shared: &Shared, id: &str, on: bool) {
+    let line = match preset_switched(id, on) {
+        Err(e) => e,
+        Ok(()) => {
+            let sentence = tr().own(&format!("rule-preset-{id}")).unwrap_or_default();
+            say(if on { "rules-switched-on" } else { "rules-switched-off" }, &[("sentence", sentence)])
+        }
+    };
+    crate::backend::tell(qt, shared, line);
+}
+
+/// Several rows turned on or off at once (a selection's bar): your rules
+/// in the list, the presets the engine runs in their own settings, each
+/// only where it changes; said once, and one Undo puts each back as it was.
+/// Written off the window's thread, after the switches pressed before it.
+pub(crate) fn switch_many(qt: &QtThread, shared: &Arc<Shared>, rules: Vec<String>, presets: Vec<String>, on: bool) {
+    let (qt, shared) = (qt.clone(), Arc::clone(shared));
+    in_turn(move || {
+        let changed = match Rules::change(&store::path(), |list| rules.iter().filter(|id| list.set_on(id, on, now())).cloned().collect::<Vec<String>>()) {
+            Ok(changed) => changed,
+            Err(e) => return crate::backend::tell(&qt, &shared, worded(&e)),
+        };
+        let mut flipped = Vec::new();
+        for id in &presets {
+            match preset_switched(id, on) {
+                Ok(()) => flipped.push(id.clone()),
+                Err(e) => return crate::backend::tell(&qt, &shared, e),
+            }
+        }
+        let count = changed.len() + flipped.len();
+        if count == 0 {
+            return;
+        }
+        let said = say(if on { "rules-switched-many-on" } else { "rules-switched-many-off" }, &[("count", count.to_string())]);
+        crate::mail::offer_back(&qt, &shared, said, move |_, _| {
+            if let Err(e) = Rules::change(&store::path(), |list| {
+                for id in &changed {
+                    list.set_on(id, !on, now());
+                }
+            }) {
+                return worded(&e);
+            }
+            flipped.iter().find_map(|id| preset_switched(id, !on).err()).unwrap_or_default()
+        });
+    });
+}
+
+/// A preset the engine runs, on or off in its one place (`config::set_preset`), every view of rules told.
+fn preset_switched(id: &str, on: bool) -> Result<(), String> {
     let config = load_config();
     let mut set = sioul_core::wiring::call::preset_settings(&config, id);
     set.on = Some(on);
     if set.ways.as_ref().is_some_and(Vec::is_empty) {
         set.ways = None;
     }
-    let line = match sioul_core::config::set_preset(&crate::backend::config_path(), id, &set) {
-        Err(e) => e,
-        Ok(()) => {
-            sioul_core::changes::said(sioul_core::changes::Kind::Rules);
-            let sentence = tr().own(&format!("rule-preset-{id}")).unwrap_or_default();
-            say(if on { "rules-switched-on" } else { "rules-switched-off" }, &[("sentence", sentence)])
-        }
-    };
-    crate::backend::tell(qt, shared, line);
+    sioul_core::config::set_preset(&crate::backend::config_path(), id, &set)?;
+    sioul_core::changes::said(sioul_core::changes::Kind::Rules);
+    Ok(())
 }
 
 /// One of a preset's choices ticked or not ("missed-call-task": a way of
@@ -992,6 +1034,86 @@ pub(crate) fn remove(qt: &QtThread, shared: &Arc<Shared>, id: &str) {
     }
 }
 
+/// Several rules removed at once (Settings ▸ Rules, a selection): asked once
+/// by the table, said once, and one Undo puts them all back as they were,
+/// each route a removal retired put back too. A rule a newer Sioul wrote is
+/// left (its own row removes it, asked first); a preset's row is no rule and
+/// is never removed.
+pub(crate) fn remove_many(qt: &QtThread, shared: &Arc<Shared>, ids: &[String]) {
+    let gone = match Rules::change(&store::path(), |list| take_out(list, ids)) {
+        Err(e) => return crate::backend::tell(qt, shared, worded(&e)),
+        Ok(gone) if gone.is_empty() => return,
+        Ok(gone) => gone,
+    };
+    let config = load_config();
+    let list = rules().unwrap_or_default();
+    let mut retired = Vec::new();
+    for rule in &gone {
+        if let Some(route) = retire_route(&config, rule, &list) {
+            retired.push(route);
+        }
+    }
+    let said = say("rules-removed-many", &[("count", gone.len().to_string())]);
+    crate::mail::offer_back(qt, shared, said, move |_, _| {
+        // Last taken out, first put back: two rules of one project each kept its routes as they were before it.
+        for (file, project, routes) in retired.iter().rev() {
+            if let Err(e) = sioul_core::projects::set_routes(file, project, routes) {
+                return e;
+            }
+        }
+        Rules::change(&store::path(), |list| gone.iter().try_for_each(|rule| list.put(rule.clone(), now()).map(|_| ()))).and_then(|r| r).err().map(|e| worded(&e)).unwrap_or_default()
+    });
+}
+
+/// Several rules copied at once (a selection's Duplicate): each copy a new
+/// rule of yours, turned off so that it never acts twice beside its
+/// original until you change it, said once with one Undo that takes the
+/// copies away. Presets' rows and rules a newer Sioul wrote are not copied.
+pub(crate) fn duplicate_many(qt: &QtThread, shared: &Arc<Shared>, ids: &[String]) {
+    let made = match Rules::change(&store::path(), |list| copies_off(list, ids, now())).and_then(|r| r) {
+        Err(e) => return crate::backend::tell(qt, shared, worded(&e)),
+        Ok(made) if made.is_empty() => return,
+        Ok(made) => made,
+    };
+    let said = say("rules-duplicated-many", &[("count", made.len().to_string())]);
+    crate::mail::offer_back(qt, shared, said, move |_, _| {
+        Rules::change(&store::path(), |list| {
+            for id in &made {
+                list.remove(id);
+            }
+        })
+        .err()
+        .map(|e| worded(&e))
+        .unwrap_or_default()
+    });
+}
+
+/// The rules of `ids` taken out of the list, as they were: none a newer
+/// Sioul wrote (its own row removes it, asked first), and no preset's row,
+/// which is no rule of the list.
+fn take_out(list: &mut Rules, ids: &[String]) -> Vec<Rule> {
+    let mut gone = Vec::new();
+    for id in ids {
+        if let Some(rule) = list.get(id).filter(|r| r.unknown.is_empty()).cloned() {
+            list.remove(id);
+            gone.push(rule);
+        }
+    }
+    gone
+}
+
+/// A copy of each rule of `ids`, new and off, with no trace of where its
+/// original was converted from; their ids. A newer Sioul's rule and a
+/// preset's row are not copied.
+fn copies_off(list: &mut Rules, ids: &[String], now: i64) -> Result<Vec<String>, String> {
+    let mut made = Vec::new();
+    for id in ids {
+        let Some(rule) = list.get(id).filter(|r| r.unknown.is_empty()).cloned() else { continue };
+        made.push(list.put(Rule { id: String::new(), origin: String::new(), on: false, ..rule }, now)?);
+    }
+    Ok(made)
+}
+
 /// The route a removed rule was converted from, taken out of its project when
 /// no other rule of the list names it (`list`, read after the removal): its
 /// project's file, its id and its routes as they were, for the Undo; none
@@ -1158,6 +1280,34 @@ pub(crate) fn from_preset(id: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A selection's acts: several rules taken out at once, as they were,
+    /// a preset's row and an unknown id left; copies made new and off, with
+    /// no origin, the originals untouched.
+    #[test]
+    fn a_selection_takes_out_and_copies_several_rules() {
+        let rule = |id: &str, origin: &str| Rule {
+            id: id.into(),
+            on: true,
+            origin: origin.into(),
+            when: store::When { kind: "message".into(), event: "arrives".into(), ..store::When::default() },
+            then: store::Then { kind: "none".into(), action: "tell".into(), with: Default::default() },
+            ..Rule::default()
+        };
+        let mut list = Rules::default();
+        list.rules = vec![rule("a", "project/p/route/1"), rule("b", ""), rule("c", "")];
+        let made = copies_off(&mut list, &["a".into(), "preset:missed-call-task".into(), "b".into()], 100).unwrap();
+        assert_eq!(made.len(), 2);
+        for id in &made {
+            let copy = list.get(id).unwrap();
+            assert!(!copy.on && copy.origin.is_empty() && copy.since == 100, "{copy:?}");
+        }
+        assert!(list.get("a").unwrap().on && list.get("a").unwrap().origin == "project/p/route/1", "the original as it was");
+        let gone = take_out(&mut list, &["a".into(), "preset:missed-call-task".into(), "nothing".into(), "c".into()]);
+        assert_eq!(gone.iter().map(|r| r.id.as_str()).collect::<Vec<_>>(), ["a", "c"]);
+        assert_eq!(gone[0].origin, "project/p/route/1", "taken out whole, for the Undo");
+        assert_eq!(list.rules.len(), 3, "b and the two copies stay");
+    }
 
     fn act(at: i64, rule: &str, object: &str, result: &str) -> Act {
         Act { at, rule: rule.into(), object: object.into(), act: "paper".into(), result: result.into(), wrote: true, depth: 1, ..Act::default() }

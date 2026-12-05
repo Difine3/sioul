@@ -2657,6 +2657,19 @@ pub mod qobject {
         #[qinvokable]
         fn remove_rule(self: Pin<&mut Sioul>, id: &QString);
 
+        /// Several rules removed at once (a JSON list of ids), one Undo for all.
+        #[qinvokable]
+        fn remove_rules(self: Pin<&mut Sioul>, ids: &QString);
+
+        /// Several rules copied at once (a JSON list of ids), the copies off, one Undo for all.
+        #[qinvokable]
+        fn duplicate_rules(self: Pin<&mut Sioul>, ids: &QString);
+
+        /// Several rows turned on or off at once: your rules and the presets the engine runs
+        /// (two JSON lists of ids), said once, one Undo for all.
+        #[qinvokable]
+        fn set_rules_on(self: Pin<&mut Sioul>, rules: &QString, presets: &QString, on: bool);
+
         /// What converting the older settings into rules would do: {becomes, stays}, each [{kind, sentence, why}] (JSON).
         #[qinvokable]
         fn rules_migrate_plan(self: &Sioul) -> QString;
@@ -10544,6 +10557,22 @@ impl qobject::Sioul {
 
     fn remove_rule(self: Pin<&mut Self>, id: &QString) {
         crate::wiring::remove(&self.qt_thread(), &self.shared(), &id.to_string());
+    }
+
+    fn remove_rules(self: Pin<&mut Self>, ids: &QString) {
+        let ids: Vec<String> = serde_json::from_str(&ids.to_string()).unwrap_or_default();
+        crate::wiring::remove_many(&self.qt_thread(), &self.shared(), &ids);
+    }
+
+    fn duplicate_rules(self: Pin<&mut Self>, ids: &QString) {
+        let ids: Vec<String> = serde_json::from_str(&ids.to_string()).unwrap_or_default();
+        crate::wiring::duplicate_many(&self.qt_thread(), &self.shared(), &ids);
+    }
+
+    fn set_rules_on(self: Pin<&mut Self>, rules: &QString, presets: &QString, on: bool) {
+        let rules: Vec<String> = serde_json::from_str(&rules.to_string()).unwrap_or_default();
+        let presets: Vec<String> = serde_json::from_str(&presets.to_string()).unwrap_or_default();
+        crate::wiring::switch_many(&self.qt_thread(), &self.shared(), rules, presets, on);
     }
 
     fn rules_migrate_plan(&self) -> QString {

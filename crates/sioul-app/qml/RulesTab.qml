@@ -30,6 +30,13 @@
 // and changed since (its card offers "Put back as the preset has it"). A
 // card also offers Duplicate: the copy opens new, to change before saving.
 // A rule is turned off by its switch and stays in the table.
+// Several rows at once: Shift with the arrows, Space or a click chooses
+// from the row last chosen, Ctrl with Space or a click one more, Ctrl with
+// the arrows moves without choosing, Escape chooses none; on a phone a check
+// column, then a tap. A bar says how many and turns them on or off in one
+// pass (one Undo), duplicates them (the copies off) or removes them, asked
+// once, one Undo putting them all back; a preset's row is turned off, never
+// removed, and a row kept elsewhere is never chosen.
 // Every
 // sentence comes from the core (`rulesView`, one function: the card and the
 // status line say the same words). "Add a rule…" offers its starts
@@ -67,6 +74,11 @@ ColumnLayout {
     // The column sorted by, and which way.
     property string sortKey: "when"
     property bool sortUp: true
+    // The rows chosen for the bar's acts (several at once), by id; the row a Shift range starts from.
+    property var selected: ({})
+    property string anchorId: ""
+    // The chosen rows still shown (the search or a filter may hide some: they are let go).
+    readonly property var chosen: tab.shown.filter(r => tab.selected[r.id] === true)
     // On a phone: two lines a row, the sort chosen in a list.
     readonly property bool narrow: tab.width < 520
     // The table's columns, in order.
@@ -214,6 +226,63 @@ ColumnLayout {
             flick.contentY = Math.max(0, top - 8)
         else if (top + item.height > flick.contentY + flick.height)
             flick.contentY = Math.min(flick.contentHeight - flick.height, top + item.height - flick.height + 8)
+    }
+
+    // Whether a row can be chosen for the bar: yours and presets' rows, never one kept elsewhere.
+    function selectable(row) {
+        return !!row && row.kind !== "kept" && !tab.view.readOnly
+    }
+    // One row chosen or let go (Ctrl with Space or a click; a phone's check box).
+    function choose(row, on) {
+        if (!tab.selectable(row))
+            return
+        const next = Object.assign({}, tab.selected)
+        if (on)
+            next[row.id] = true
+        else
+            delete next[row.id]
+        tab.selected = next
+        tab.anchorId = row.id
+    }
+    // Every row from the anchor to `index` chosen (Shift with the arrows, Space or a click).
+    function chooseTo(index) {
+        let from = tab.shown.findIndex(r => r.id === tab.anchorId)
+        if (from < 0)
+            from = index
+        const next = Object.assign({}, tab.selected)
+        for (let i = Math.min(from, index); i <= Math.max(from, index); i++)
+            if (tab.selectable(tab.shown[i]))
+                next[tab.shown[i].id] = true
+        tab.selected = next
+        if (tab.anchorId === "" && tab.shown[index])
+            tab.anchorId = tab.shown[index].id
+    }
+    function chooseNone() {
+        tab.selected = ({})
+        tab.anchorId = ""
+    }
+    // The bar's acts on the chosen rows: on or off where a switch can, copies, removal asked once.
+    // Turned on or off in one pass, said once with one Undo: only the rows that change.
+    function switchChosen(on) {
+        const rows = tab.chosen.filter(r => tab.canSwitch(r) && (r.on !== false) !== on)
+        if (rows.length === 0)
+            return
+        tab.sioul.setRulesOn(JSON.stringify(rows.filter(r => r.kind !== "preset").map(r => r.id)), JSON.stringify(rows.filter(r => r.kind === "preset").map(r => r.preset)), on)
+        tab.reload()
+    }
+    function removable() {
+        return tab.chosen.filter(r => r.kind === "own" && !r.unknown)
+    }
+    function duplicateChosen() {
+        tab.sioul.duplicateRules(JSON.stringify(tab.removable().map(r => r.id)))
+        tab.chooseNone()
+    }
+    function removeChosen() {
+        const ids = tab.removable().map(r => r.id)
+        if (ids.length === 0)
+            return
+        tab.removing = JSON.stringify(ids)
+        confirmLater.now().ask(tab.sioul.text("rules-remove-many-title"), tab.sioul.textWith("rules-remove-many", "count", String(ids.length)), tab.sioul.text("rules-select-remove"))
     }
 
     // A row's switch: the rule on or off (a preset's in its own setting), said by Sioul; the table read again.
@@ -552,6 +621,66 @@ ColumnLayout {
         color: tab.theme.muted
     }
 
+    // The chosen rows' bar: how many, and what can be done to them all at once.
+    Flow {
+        objectName: "rulesChosenBar"
+        visible: tab.chosen.length > 0
+        Layout.fillWidth: true
+        spacing: tab.theme.labelGap
+
+        Label {
+            objectName: "rulesChosenCount"
+            height: onButton.height
+            verticalAlignment: Text.AlignVCenter
+            text: tab.sioul.textWith("rules-selected", "count", String(tab.chosen.length))
+            textFormat: Text.PlainText
+            font.bold: true
+        }
+        Button {
+            id: onButton
+
+            objectName: "rulesChosenOn"
+            enabled: tab.chosen.some(r => tab.canSwitch(r) && r.on === false)
+            text: tab.sioul.text("rules-select-on")
+            onClicked: tab.switchChosen(true)
+        }
+        Button {
+            objectName: "rulesChosenOff"
+            enabled: tab.chosen.some(r => tab.canSwitch(r) && r.on !== false)
+            text: tab.sioul.text("rules-select-off")
+            onClicked: tab.switchChosen(false)
+        }
+        Button {
+            objectName: "rulesChosenDuplicate"
+            enabled: tab.removable().length > 0
+            text: tab.sioul.text("rules-select-duplicate")
+            onClicked: tab.duplicateChosen()
+        }
+        Button {
+            objectName: "rulesChosenRemove"
+            enabled: tab.removable().length > 0
+            text: tab.sioul.text("rules-select-remove")
+            onClicked: tab.removeChosen()
+        }
+        Button {
+            objectName: "rulesChosenNone"
+            flat: true
+            text: tab.sioul.text("rules-select-clear")
+            onClicked: tab.chooseNone()
+        }
+    }
+    // A preset's row among the chosen: it can be turned off, never removed; said once, under the bar.
+    Label {
+        objectName: "rulesChosenPresets"
+        visible: tab.chosen.some(r => r.kind === "preset")
+        Layout.fillWidth: true
+        text: tab.sioul.text("rules-select-presets-stay")
+        textFormat: Text.PlainText
+        wrapMode: Text.Wrap
+        font.pixelSize: 13
+        color: tab.theme.muted
+    }
+
     // The rows. The keyboard: Tab reaches the table on its current row; Up and Down move,
     // Home and End go to the ends, Page Up and Page Down by ten; Enter opens the row's card;
     // Space turns the rule on or off. No letter does anything (BÉPO).
@@ -565,6 +694,7 @@ ColumnLayout {
         activeFocusOnTab: true
         Accessible.role: Accessible.Table
         Accessible.name: tab.sioul.text("settings-tab-rules")
+        Accessible.description: tab.sioul.text("rules-select-help")
 
         // The row the keyboard is on, by its place among the rows shown, and its rule.
         property int current: 0
@@ -591,15 +721,37 @@ ColumnLayout {
             Qt.callLater(() => tab.reveal(rowsRepeater.itemAt(table.current)))
         }
 
+        // Shift with an arrow: the rows passed are chosen; Ctrl with an arrow: moves, the choice kept.
+        function step(by, modifiers) {
+            if (modifiers & Qt.ShiftModifier) {
+                if (tab.anchorId === "" && tab.shown[table.current])
+                    tab.anchorId = tab.shown[table.current].id
+                table.move(by)
+                tab.chooseTo(table.current)
+            } else {
+                table.move(by)
+            }
+        }
         Keys.onUpPressed: event => {
-            if (table.current === 0)
+            if (table.current === 0 && !(event.modifiers & (Qt.ShiftModifier | Qt.ControlModifier)))
                 searchField.forceActiveFocus()
             else
-                table.move(-1)
+                table.step(-1, event.modifiers)
         }
-        Keys.onDownPressed: table.move(1)
+        Keys.onDownPressed: event => table.step(1, event.modifiers)
+        Keys.onEscapePressed: event => {
+            event.accepted = tab.chosen.length > 0
+            tab.chooseNone()
+        }
         Keys.onPressed: event => {
-            if (event.key === Qt.Key_Home) {
+            if (event.key === Qt.Key_Space && (event.modifiers & Qt.ControlModifier)) {
+                const row = tab.shown[table.current]
+                tab.choose(row, !(row && tab.selected[row.id]))
+                event.accepted = true
+            } else if (event.key === Qt.Key_Space && (event.modifiers & Qt.ShiftModifier)) {
+                tab.chooseTo(table.current)
+                event.accepted = true
+            } else if (event.key === Qt.Key_Home) {
                 table.move(-tab.shown.length)
                 event.accepted = true
             } else if (event.key === Qt.Key_End) {
@@ -646,15 +798,18 @@ ColumnLayout {
                     readonly property var row: line.modelData
                     readonly property bool isCurrent: table.current === line.index
                     readonly property bool on: line.row.on !== false
+                    readonly property bool chosen: tab.selected[line.row.id] === true
 
                     objectName: "rule:" + line.row.id
                     Layout.fillWidth: true
                     implicitHeight: lineColumn.implicitHeight + 2 * tab.theme.labelGap
                     radius: tab.theme.radius
-                    color: line.isCurrent && table.activeFocus ? tab.theme.chosenTint : hover.hovered ? tab.theme.hover : "transparent"
+                    color: line.chosen || (line.isCurrent && table.activeFocus) ? tab.theme.chosenTint : hover.hovered ? tab.theme.hover : "transparent"
                     border.width: line.isCurrent && table.activeFocus ? 1 : 0
                     border.color: tab.theme.focusEdge
                     Accessible.role: Accessible.Row
+                    Accessible.selectable: tab.selectable(line.row)
+                    Accessible.selected: line.chosen
                     Accessible.name: line.row.sentence + (line.row.markText ? ". " + line.row.markText : "") + (line.on ? "" : ". " + tab.sioul.text("rules-off"))
 
                     HoverHandler {
@@ -663,9 +818,28 @@ ColumnLayout {
                         cursorShape: Qt.PointingHandCursor
                     }
                     TapHandler {
+                        acceptedModifiers: Qt.NoModifier
                         onTapped: {
                             table.current = line.index
-                            tab.openRow(line.row)
+                            if (tab.chosen.length > 0 && tab.narrow)
+                                tab.choose(line.row, !line.chosen)
+                            else
+                                tab.openRow(line.row)
+                        }
+                    }
+                    // A click with Ctrl chooses this row or lets it go; with Shift, every row from the last chosen.
+                    TapHandler {
+                        acceptedModifiers: Qt.ControlModifier
+                        onTapped: {
+                            table.current = line.index
+                            tab.choose(line.row, !line.chosen)
+                        }
+                    }
+                    TapHandler {
+                        acceptedModifiers: Qt.ShiftModifier
+                        onTapped: {
+                            table.current = line.index
+                            tab.chooseTo(line.index)
                         }
                     }
                     // A line between rows.
@@ -771,6 +945,19 @@ ColumnLayout {
                             Layout.fillWidth: true
                             spacing: tab.theme.labelGap
 
+                            // The check column: a row chosen for the bar's acts.
+                            CheckBox {
+                                objectName: "ruleChoose"
+                                visible: tab.selectable(line.row)
+                                Layout.alignment: Qt.AlignTop
+                                focusPolicy: Qt.NoFocus
+                                checked: line.chosen
+                                Accessible.name: tab.sioul.text("rules-select-row")
+                                onClicked: {
+                                    table.current = line.index
+                                    tab.choose(line.row, !line.chosen)
+                                }
+                            }
                             Switch {
                                 objectName: "ruleSwitchNarrow"
                                 // Greyed where it is not pressed here (a rule kept elsewhere).
@@ -880,7 +1067,12 @@ ColumnLayout {
                 sioul: tab.sioul
                 theme: tab.theme
                 onConfirmed: {
-                    tab.sioul.removeRule(tab.removing)
+                    if (tab.removing.startsWith("[")) {
+                        tab.sioul.removeRules(tab.removing)
+                        tab.chooseNone()
+                    } else {
+                        tab.sioul.removeRule(tab.removing)
+                    }
                     tab.removing = ""
                 }
             }

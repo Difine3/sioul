@@ -146,6 +146,15 @@ Item {
         function removeRule(id) {
             mock.calls.push({ what: "removeRule", id: id })
         }
+        function removeRules(ids) {
+            mock.calls.push({ what: "removeRules", ids: JSON.parse(ids) })
+        }
+        function duplicateRules(ids) {
+            mock.calls.push({ what: "duplicateRules", ids: JSON.parse(ids) })
+        }
+        function setRulesOn(rules, presets, on) {
+            mock.calls.push({ what: "setRulesOn", rules: JSON.parse(rules), presets: JSON.parse(presets), on: on })
+        }
         function undoRuleAct(act) {
             mock.calls.push({ what: "undoRuleAct", act: JSON.parse(act) })
         }
@@ -246,6 +255,7 @@ Item {
             tab.thenFilter = ""
             tab.sortKey = "when"
             tab.sortUp = true
+            tab.chooseNone()
             tab.reload()
             // Every card of the tab closed (the editor, the starts, a question).
             for (const kid of tab.children) {
@@ -709,6 +719,99 @@ Item {
             tryVerify(() => editor() !== null && editor().opened)
             compare(editor().draft.when.if[1].value[0], "bill")
             editor().close()
+        }
+            // The question asked before removing (ConfirmDialog), once made.
+        function question() {
+            const kid = tab.children.find(c => c.item && typeof c.item.ask === "function" && c.item.confirmed !== undefined)
+            return kid ? kid.item : null
+        }
+
+        // Several rows at once, by keyboard on a computer: Shift with the arrows chooses the rows
+        // passed (never one kept elsewhere), Ctrl moves without choosing and Ctrl with Space adds
+        // one; the bar turns on or off only the rows that change, in one call; removing several
+        // asks once and sends only your rules; a preset's row stays, said under the bar; Escape
+        // chooses none.
+        function test_several_rows_chosen_by_keyboard() {
+            tab.width = 1000
+            waitForRendering(tab)
+            find(tab, "rulesSearch").forceActiveFocus()
+            keyClick(Qt.Key_Down)
+            const table = find(tab, "rulesTable")
+            verify(table.activeFocus)
+            verify(!find(tab, "rulesChosenBar").visible, "nothing chosen: no bar")
+            keyClick(Qt.Key_Down, Qt.ShiftModifier)
+            keyClick(Qt.Key_Down, Qt.ShiftModifier)
+            compare(tab.chosen.map(r => r.id).join(","), "r2,r1,r4")
+            keyClick(Qt.Key_Down, Qt.ShiftModifier)
+            keyClick(Qt.Key_Down, Qt.ShiftModifier)
+            compare(tab.chosen.map(r => r.id).join(","), "r2,r1,r4,preset:payment-refused-task", "a row kept elsewhere is passed, never chosen")
+            verify(find(tab, "rulesChosenBar").visible)
+            compare(find(tab, "rulesChosenCount").text, "rules-selected: 4")
+            verify(find(tab, "rulesChosenPresets").visible, "a preset's row stays: said")
+            keyClick(Qt.Key_Down, Qt.ControlModifier)
+            keyClick(Qt.Key_Down, Qt.ControlModifier)
+            compare(tab.shown[table.current].id, "r3", "Ctrl moves, the choice kept")
+            compare(tab.chosen.length, 4)
+            keyClick(Qt.Key_Space, Qt.ControlModifier)
+            compare(tab.chosen.length, 5, "Ctrl with Space adds the current row")
+            keyClick(Qt.Key_Space, Qt.ControlModifier)
+            compare(tab.chosen.length, 4, "and again lets it go")
+            compare(calls("setRuleOn").length, 0, "Ctrl with Space never switches")
+            find(tab, "rulesChosenOff").clicked()
+            compare(calls("setRulesOn").length, 1, "one call for all")
+            const off = calls("setRulesOn")[0]
+            compare([off.rules.join(","), off.presets.join(","), off.on].join("|"), "r1,r4|payment-refused-task|false", "only the rows that change")
+            find(tab, "rulesChosenOn").clicked()
+            compare([calls("setRulesOn")[1].rules.join(","), calls("setRulesOn")[1].presets.join(",")].join("|"), "r2|")
+            find(tab, "rulesChosenRemove").clicked()
+            compare(calls("removeRules").length, 0, "asked first")
+            const ask = question()
+            verify(ask !== null && ask.opened)
+            ask.confirmed()
+            compare(calls("removeRules").length, 1, "once, for all")
+            compare(calls("removeRules")[0].ids.join(","), "r2,r1,r4", "your rules alone: the preset's row stays")
+            compare(tab.chosen.length, 0, "chosen none once removed")
+            ask.close()
+            // Duplicate: your rules copied in one call.
+            table.forceActiveFocus()
+            keyClick(Qt.Key_Home)
+            keyClick(Qt.Key_Down, Qt.ShiftModifier)
+            find(tab, "rulesChosenDuplicate").clicked()
+            compare(calls("duplicateRules")[0].ids.join(","), "r2,r1")
+            compare(tab.chosen.length, 0)
+            table.forceActiveFocus()
+            keyClick(Qt.Key_Down, Qt.ShiftModifier)
+            verify(tab.chosen.length > 0)
+            keyClick(Qt.Key_Escape)
+            compare(tab.chosen.length, 0, "Escape chooses none")
+            tab.width = Qt.binding(() => root.width)
+            waitForRendering(tab)
+        }
+
+        // A click with Shift chooses from the last row chosen, with Ctrl one more; on a phone the
+        // check column chooses, and once something is chosen a tap on a row chooses it too,
+        // instead of opening its card.
+        function test_several_rows_chosen_by_hand() {
+            const box = find(tab.line("r1"), "ruleChoose")
+            verify(box.visible)
+            verify(!find(tab.line("read:route:1"), "ruleChoose").visible, "kept elsewhere: no box")
+            mouseClick(box)
+            compare(tab.chosen.map(r => r.id).join(","), "r1")
+            mouseClick(find(tab.line("r4"), "ruleWords"))
+            compare(tab.chosen.map(r => r.id).join(","), "r1,r4", "a tap chooses while choosing")
+            verify(!editor() || !editor().opened, "no card opened")
+            mouseClick(find(tab.line("r4"), "ruleWords"))
+            compare(tab.chosen.map(r => r.id).join(","), "r1")
+            tab.chooseNone()
+            tab.width = 1000
+            waitForRendering(tab)
+            mouseClick(find(tab.line("r2"), "ruleWhen"), 5, 5, Qt.LeftButton, Qt.ControlModifier)
+            mouseClick(find(tab.line("r5"), "ruleWhen"), 5, 5, Qt.LeftButton, Qt.ShiftModifier)
+            compare(tab.chosen.map(r => r.id).join(","), "r2,r1,r4,preset:payment-refused-task,r5", "from r2 to r5, the row kept elsewhere passed")
+            verify(!editor() || !editor().opened)
+            tab.width = Qt.binding(() => root.width)
+            waitForRendering(tab)
+            compare(past(tab, []).join("; "), "", "the bar fits on a phone")
         }
     }
 }
