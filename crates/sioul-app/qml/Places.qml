@@ -42,6 +42,29 @@ Item {
         telephony: column.sioul.telephony === true
     }
 
+    // The place shown, brought into view in the list: as the list is made, as the drawer opens on a
+    // phone, or as the page changes, so that a place far down the list (Rules, the last) is seen chosen.
+    function revealCurrent() {
+        for (let i = 0; i < placesRepeater.count; i++) {
+            const button = placesRepeater.itemAt(i) as RailButton
+            if (button && button.current)
+                placesList.reveal(button)
+        }
+    }
+    // Made as a phone's drawer first opens, after the page was chosen: the place shown in view then too.
+    Component.onCompleted: Qt.callLater(column.revealCurrent)
+    Connections {
+        target: column.window
+
+        function onPlacesOpenChanged() {
+            if (column.window.placesOpen)
+                Qt.callLater(column.revealCurrent)
+        }
+        function onPageChanged() {
+            Qt.callLater(column.revealCurrent)
+        }
+    }
+
     // Something new, of any kind: always here, whatever the page.
     RailButton {
         id: newButton
