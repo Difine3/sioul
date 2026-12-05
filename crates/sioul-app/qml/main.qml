@@ -6296,10 +6296,11 @@ SioulWindow {
                         window.height = 891
                 },
                 () => grabber.rulesEditor().close(),
-                // "Add a rule…": the new rule's card, its starts found off the window's thread.
+                // "Add a rule…": the new rule's card, its starts found off the window's thread; a message
+                // chosen as what happens, so that its own start (a message of the last 30 days) shows.
                 () => grabber.rulesTab().add(),
                 () => {},
-                () => {},
+                () => grabber.rulesEditor().pickType("message"),
                 () => {},
                 () => grabber.saveWindow("rules-start"),
                 // From a message: the first one a rule can see, its draft in the same card.

@@ -14,9 +14,9 @@
 // only what happens, the objects listed under the groups they declare
 // (what others send you, what you keep, money, the moments; a type not built
 // yet greyed with "later"), then what can happen to the one chosen; nothing
-// about mail shows until mail is chosen. A folded line offers to start from a
-// message of the last 30 days instead (the same draft as its menu's "Make a
-// rule from this…"). Once what happens is chosen, the card is the rule's:
+// about mail shows until mail is chosen. Once a message is the thing chosen,
+// a folded line offers to start from a message of the last 30 days instead
+// (the same draft as its menu's "Make a rule from this…"). Once what happens is chosen, the card is the rule's:
 // one condition offered at once on that object's first field, then what it
 // does. A rule opened from a row, a message or a preset skips that step.
 // Then: one action of one type, its parameters each fixed or taken from what
@@ -668,9 +668,11 @@ SafeDialog {
             }
 
             // Or from a message of the last 30 days a rule can see: its draft, as its menu's "Make a rule from this…".
+            // Mail's own start: offered once a message is the thing chosen, never before (the owner's word of
+            // 4 December 2026: mail's special cases only once mail is chosen in the generic card).
             Fold {
                 objectName: "ruleFromMessage"
-                visible: form.step === "start"
+                visible: form.step === "start" && form.pickedType === "message"
                 Layout.fillWidth: true
                 theme: form.theme
                 title: form.sioul.text("rules-start-message")

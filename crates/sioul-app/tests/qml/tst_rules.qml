@@ -758,8 +758,10 @@ Item {
             verify(task.mapToItem(message, 0, 0).y >= message.height, "below the message, under its own group")
             mouseClick(task)
             compare(form.pickedType, "", "never chosen")
+            verify(!find(form.contentItem, "ruleFromMessage").visible, "no start from a message before mail is chosen")
             mouseClick(message)
             compare(form.pickedType, "message")
+            verify(find(form.contentItem, "ruleFromMessage").visible, "a message chosen: its own start offered")
             waitForRendering(form.contentItem)
             verify(!find(form.contentItem, "ruleObjects").visible, "a phone: the events in their place")
             verify(find(form.contentItem, "ruleObjectsBack").visible)
@@ -818,14 +820,16 @@ Item {
             waitForRendering(tab)
         }
 
-        // Or from a message of the last 30 days, in the same card's first step: found by its words,
-        // its draft fills the card.
+        // Or from a message of the last 30 days, in the same card's first step once a message is the
+        // thing chosen: found by its words, its draft fills the card.
         function test_a_new_rule_from_a_message() {
             tab.add()
             const form = editor()
             tryVerify(() => form !== null && form.opened)
             verify(!form.startsLooking, "found")
             const fold = find(form.contentItem, "ruleFromMessage")
+            verify(!fold.visible, "nothing about mail before mail is chosen")
+            form.pickType("message")
             verify(fold.visible)
             form.find = "tax"
             compare(form.found.length, 1)

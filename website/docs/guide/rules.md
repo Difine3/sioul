@@ -69,7 +69,7 @@ When some of your settings do what a rule does (a project's routes and the tasks
 
 1. **Start from a preset** (see [Presets](#presets)): on a computer, a table of the presets, its name, **When** (what happens), **Then** (what it does) and **★** when it is done already (its own row in the table is on, or one of your rules does exactly that); press a column's head to sort by it. On a phone, a list to choose one from. Picking one fills the whole card, which you change before saving.
 2. **What happens?** The things a rule can watch, under four headings: **What others send you** (a message, a call…), **What you keep** (a task, an event…), **Money**, and **The moments**. What comes in a later version is greyed, with "(later)". Choose one, then what happens to it (a message arrives; a task is made, is done…). On a phone, the things give way to what can happen to the one chosen, with **Other things** to go back. With the keyboard: ↑ and ↓ move through them, → goes to what can happen, ← back, Enter chooses.
-3. **Or start from a message of the last 30 days**, folded at the foot: one found by a few words of its subject or sender (mail the Porch set aside is not among them) fills the card as **Make a rule from this…** does.
+3. **Or start from a message of the last 30 days**, folded at the foot once you have chosen a message: one found by a few words of its subject or sender (mail the Porch set aside is not among them) fills the card as **Make a rule from this…** does.
 
 Once what happens is chosen, the card is the rule's, with one condition on that thing's first field to fill in (a rule needs at least one), and its two parts:
 
