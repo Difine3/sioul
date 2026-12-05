@@ -211,6 +211,12 @@ pub struct State {
     pub last: i64,
     #[serde(default)]
     pub tried: i64,
+    /// When a pull last brought the others' news (Unix seconds): records,
+    /// entries, texts; never claims alone, which only say a device still
+    /// runs (`Pulled::claims`). A computer's pulls slow down while none
+    /// come (`due`). This device's own; an older Sioul leaves it out.
+    #[serde(default, skip_serializing_if = "is_zero_i64")]
+    pub changed: i64,
     /// Why nothing is fetched, or the last pull failed, in a code
     /// ("not-found:murena.io", "network:murena.io"); "" when all is well.
     #[serde(default, skip_serializing_if = "String::is_empty")]
@@ -425,6 +431,16 @@ impl State {
     /// before: the sync app asked, and given twenty seconds.
     pub fn pulls_well(&self, folder: &Path) -> bool {
         self.mode != MIRROR && self.fetching() && self.confirmed_for(folder) && self.last > 0 && self.said.is_empty() && self.left.is_empty()
+    }
+
+    /// Whether this device knows the others' news lately enough to give a
+    /// number that must never be given twice (an invoice's): Sioul keeping
+    /// the folder itself, its last look through the server within
+    /// `NEWS_FOR_NUMBERS`; beside a sync app, the app brings them within
+    /// seconds, as always. A computer at rest looks only every ten minutes
+    /// (`CALM`): you back at it, a number waits for the minute's look.
+    pub fn news_fresh(&self, now: i64) -> bool {
+        self.mode != MIRROR || (0..=NEWS_FOR_NUMBERS).contains(&(now - self.last))
     }
 
     /// A pull begun at or after `since` and not after `now` (Unix seconds)
@@ -1394,7 +1410,8 @@ fn confirm(state: &mut State, memory: &Path, login: &Login, url: &str, seal: &[u
 /// How a device stands, for the pace of its pulls (`due`).
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Pace {
-    /// A phone; else a computer, which pulls once a minute.
+    /// A phone; else a computer, which pulls once a minute while things
+    /// change, then slower (`CALM`).
     pub phone: bool,
     /// Sioul on its screen: you are there.
     pub shown: bool,
@@ -1404,17 +1421,47 @@ pub struct Pace {
     pub urgent: bool,
     /// The phone's background step's pace now (seconds): five minutes, fifteen while you sleep.
     pub step: i64,
+    /// A computer: when something last changed here, or you showed the
+    /// window or asked to sync now (Unix seconds).
+    pub stirred: i64,
+    /// A computer with someone at it now (input lately, or a press in Sioul).
+    pub here: bool,
+    /// A computer that keeps a part that follows you (the medicines, the
+    /// notices) while another computer claims it too: it hears at once when
+    /// you move to that one, so that the two never keep it together longer
+    /// than the claims' settling (`lease::SETTLING`).
+    pub keeps: bool,
+}
+
+/// A computer at rest: how long it waits between pulls (seconds), by how
+/// long nothing changed, here or there (seconds): each minute for three
+/// minutes, then every two minutes for ten, five for half an hour, ten
+/// after. Your other devices' news then come within ten minutes at most
+/// when nobody is at this computer, and as before when you are.
+pub const CALM: [(i64, i64); 4] = [(3 * 60, 60), (10 * 60, 2 * 60), (30 * 60, 5 * 60), (i64::MAX, 10 * 60)];
+
+/// How lately Sioul keeping the folder itself must have looked through the
+/// server for an invoice to be numbered (`State::news_fresh`, seconds).
+pub const NEWS_FOR_NUMBERS: i64 = 2 * 60;
+
+/// How long a computer at rest waits between pulls after `quiet` seconds without a change (`CALM`).
+pub fn calm_pace(quiet: i64) -> i64 {
+    CALM.iter().find(|(within, _)| quiet < *within).map_or(10 * 60, |(_, every)| *every)
 }
 
 /// Whether a pull is due now. The first after the folder is found, at once,
 /// whatever the hour: until it comes, this device knows the others only from
 /// the folder the sync app left stale, so whether another one is in use
 /// cannot be told (once: found on the phone at night, never
-/// pulled, the desk in use taken for closed hours before). Then a computer, a
-/// phone with Sioul on its screen or another device in use, once a minute; a
+/// pulled, the desk in use taken for closed hours before). Then a phone
+/// with Sioul on its screen or another device in use, once a minute; a
 /// phone in the background otherwise at its step's pace, the night's
 /// included: a device opened at night is noticed within its fifteen minutes.
-/// Asked for news, twenty seconds after the last.
+/// A computer once a minute while someone is at it, while it keeps a part
+/// another computer claims too, or while things change, here or there; at
+/// rest, slower and slower (`CALM`), up to ten minutes (5 December 2026: four
+/// devices on one account pulling each minute were Sioul's largest load on a
+/// host). Asked for news, twenty seconds after the last.
 pub fn due(state: &State, now: i64, pace: Pace) -> bool {
     let since = now - state.tried;
     // Tried "later" than now: the clock was set back since; never a reason to wait.
@@ -1424,10 +1471,17 @@ pub fn due(state: &State, now: i64, pace: Pace) -> bool {
     if pace.urgent {
         return since >= 20;
     }
-    if !pace.phone || pace.shown || pace.in_use {
+    if pace.phone {
+        return since >= if pace.shown || pace.in_use { 60 } else { pace.step - 30 };
+    }
+    if pace.here || pace.keeps {
         return since >= 60;
     }
-    since >= pace.step - 30
+    // A change dated ahead (a clock set back since) counts as now.
+    let quiet = (now - state.changed.max(pace.stirred).max(state.confirmed)).max(0);
+    let every = calm_pace(quiet);
+    // The minute's tick comes a moment early or late: a slower pace is due half a minute sooner.
+    since >= if every > 60 { every - 30 } else { every }
 }
 
 /// The longest of another device's records a pull brings (`LARGEST`); a test's own, in its thread.
@@ -1648,6 +1702,9 @@ pub struct Pulled {
     pub left: usize,
     /// Bytes the listings read (`Server::listed_bytes`), for the log.
     pub listed_bytes: u64,
+    /// Of the files that came down, the other devices' claims
+    /// (`leases/`): no news of what they did, only that they run.
+    pub claims: usize,
     /// Sioul keeping the folder itself: the others' sealed files its copy let
     /// go, the server no longer having them, and their bytes.
     pub let_go: usize,
@@ -1715,6 +1772,10 @@ pub(crate) fn pull_with(memory: &Path, folder: &Path, own: &str, login: &Login, 
         pulled.listed_bytes += server.listed_bytes();
         ran
     });
+    // The others' news came (not their claims alone): the pace of a computer's pulls starts again from a minute (`due`).
+    if pulled.fetched > pulled.claims {
+        state.changed = now;
+    }
     match outcome {
         Ok(()) => {
             state.last = now;
@@ -2160,6 +2221,7 @@ impl Puller<'_> {
                 _ => {}
             }
         }
+        let before_claims = self.pulled.fetched;
         if let Some(leases) = root.items.get("leases").filter(|item| item.dir)
             && !self.unchanged("leases/", &leases.etag)
         {
@@ -2187,6 +2249,7 @@ impl Puller<'_> {
             }
             self.looked("leases/", &parts.etag);
         }
+        self.pulled.claims += self.pulled.fetched - before_claims;
         // Each device's texts and replies to send, a small file of its own: a
         // phone has them within their quarter of an hour, whatever the records' size.
         for (top, sub) in URGENT {
@@ -2909,6 +2972,10 @@ pub(crate) fn step_with(memory: &Path, folder: &Path, own: &str, login: &Login, 
             puller.pulled.listed_bytes += server.listed_bytes();
             ran
         });
+        // The others' news came (not their claims alone): the pace of a computer's pulls starts again from a minute (`due`).
+        if whole && pulled.fetched > pulled.claims {
+            state.changed = now;
+        }
         match outcome {
             Ok(()) => {
                 if whole {
@@ -5984,7 +6051,7 @@ mod tests {
         assert!(!sioul_core::health::doubts_unread(DUE, DUE + 70, None, std::slice::from_ref(&peer), DUE + 60, &BTreeSet::new()).is_empty(), "nothing read since the alarm: the doubt said, never known");
         let state = State::load(&w.phone.memory);
         assert!(!state.pulls_well(&w.phone_folder), "the refused pull is the later one, whatever the clock said: {state:?}");
-        let pace = Pace { phone: true, shown: false, in_use: false, urgent: false, step: 5 * 60 };
+        let pace = Pace { phone: true, shown: false, in_use: false, urgent: false, step: 5 * 60, ..Pace::default() };
         assert!(due(&State { tried: DUE + 600, ..state }, DUE + 120, pace), "tried \"later\" than now: due at once");
         w.fake.clear_faults();
     }
@@ -6238,7 +6305,7 @@ mod tests {
         w.desk.exchange(&w.server, DUE + 60);
         w.up();
         let in_use = |now: i64| crate::devices::all(&w.phone_folder, &KEY).0.iter().any(|e| e.id == w.desk.id && e.working && !e.left && now - e.exported <= sioul_core::health::FRESH + sioul_core::health::SKEW);
-        let night = |now: i64| Pace { phone: true, shown: false, in_use: in_use(now), urgent: false, step: 15 * 60 };
+        let night = |now: i64| Pace { phone: true, shown: false, in_use: in_use(now), urgent: false, step: 15 * 60, ..Pace::default() };
         assert!(!in_use(DUE + 70), "the stale folder tells the desk not in use");
         let state = w.find(DUE + 70);
         assert!(state.confirmed_for(&w.phone_folder));
@@ -6264,7 +6331,7 @@ mod tests {
     #[test]
     fn the_pace_of_pulls() {
         let state = State { confirmed: 1_000, tried: 1_000, ..State::default() };
-        let pace = |phone, shown, in_use, urgent| Pace { phone, shown, in_use, urgent, step: 5 * 60 };
+        let pace = |phone, shown, in_use, urgent| Pace { phone, shown, in_use, urgent, step: 5 * 60, here: !phone, ..Pace::default() };
         // A computer, a phone on its screen or another device in use: once a minute.
         assert!(due(&state, 1_060, pace(false, false, false, false)) && !due(&state, 1_059, pace(false, false, false, false)));
         assert!(due(&state, 1_060, pace(true, true, false, false)));
@@ -6274,7 +6341,140 @@ mod tests {
         // Asked for news: twenty seconds after the last.
         assert!(due(&state, 1_020, pace(true, false, false, true)) && !due(&state, 1_010, pace(true, false, false, true)));
         // Found again since the last pull: at once.
-        assert!(due(&State { confirmed: 1_005, ..state }, 1_006, pace(true, false, false, false)));
+        assert!(due(&State { confirmed: 1_005, ..state.clone() }, 1_006, pace(true, false, false, false)));
+    }
+
+    /// 5 December 2026: a computer nobody is at pulls once a minute while
+    /// things change, here or there, then every two, five and ten minutes
+    /// while nothing does; a change here, the window shown or "Sync now"
+    /// (`Pace::stirred`), news that came (`State::changed`), someone at it,
+    /// or a part it keeps that another computer claims too, and it is back
+    /// to a minute. A phone keeps its own pace.
+    #[test]
+    fn a_computer_at_rest_pulls_slower_and_slower() {
+        let rest = Pace::default();
+        let changed = 100_000;
+        // Each pull tried at the moment it came due: when each comes, after the last change.
+        let mut state = State { confirmed: 1_000, tried: changed, changed, ..State::default() };
+        let mut pulls = Vec::new();
+        for now in (changed..changed + 2 * 3_600).step_by(60) {
+            if due(&state, now, rest) {
+                pulls.push((now - changed) / 60);
+                state.tried = now;
+            }
+        }
+        assert_eq!(&pulls[..10], &[1, 2, 4, 6, 8, 13, 18, 23, 28, 38], "minutes after the change: {pulls:?}");
+        let later: Vec<i64> = pulls.windows(2).filter(|w| w[0] >= 28).map(|w| w[1] - w[0]).collect();
+        assert!(later.iter().all(|gap| *gap == 10), "ten minutes apart after half an hour: {pulls:?}");
+        assert_eq!(pulls.len(), 18, "two quiet hours: {pulls:?} (120 before)");
+        // Each comes back to a minute.
+        let at = changed + 3_600;
+        let state = State { confirmed: 1_000, tried: at - 60, changed, ..State::default() };
+        assert!(!due(&state, at, rest), "quiet for an hour, tried a minute ago");
+        assert!(due(&state, at, Pace { stirred: at - 5, ..rest }), "a change here, the window shown, Sync now");
+        assert!(due(&State { changed: at - 70, ..state.clone() }, at, rest), "news came");
+        assert!(due(&state, at, Pace { here: true, ..rest }), "someone at it");
+        assert!(due(&state, at, Pace { keeps: true, ..rest }), "it keeps a part another computer claims");
+        // A phone in the background keeps its step's pace, whatever came.
+        let phone = Pace { phone: true, step: 5 * 60, ..rest };
+        assert!(!due(&state, at, Pace { stirred: at, ..phone }));
+        // A change dated ahead of now (a clock set back): a minute.
+        assert!(due(&State { changed: at + 3_600, ..state.clone() }, at, rest));
+    }
+
+    /// A measure, not a check of speed (5 December 2026, a user with four
+    /// devices on one account): three computers, each with the Nextcloud
+    /// client carrying its folder (the server's here, at once) and Sioul's
+    /// pull beside it, and a phone in the background, for an hour on the
+    /// stand-in server; every request counted. Before: each computer renewed
+    /// its three claims each minute and pulled each minute. After: claims
+    /// every ten minutes, or when they say something new; a computer pulls
+    /// each minute while someone is at it, while it keeps the medicines with
+    /// another computer claiming them, or after a change; slower at rest. At
+    /// rest nobody is at a computer; in use, someone is at the desk and
+    /// marks something every three minutes. Printed as `measure:` lines.
+    #[test]
+    fn four_devices_an_hour_before_and_after() {
+        use crate::lease::{self, Rule};
+        let mut said = Vec::new();
+        for (before, in_use) in [(true, false), (false, false), (true, true), (false, true)] {
+            let w = World::new(&format!("four-{before}-{in_use}"));
+            let laptop = Device::new(&w.base, "laptop", COMPUTER);
+            let den = Device::new(&w.base, "den", COMPUTER);
+            for (n, c) in [&w.desk, &laptop, &den].into_iter().enumerate() {
+                c.session(&w.server, |e| e.start(DUE - 3_600 + n as i64));
+                c.exchange(&w.server, DUE - 3_500);
+                assert!(find_with(&c.memory, &w.server, &[w.fake.login()], &places(&w.server, &[]), DUE - 3_400, TEST).confirmed_for(&w.server));
+            }
+            w.up();
+            assert!(w.find(DUE - 3_400).confirmed_for(&w.phone_folder));
+            attach(&w.phone_folder, &w.phone.memory);
+            let computers = [&w.desk, &laptop, &den];
+            // An hour before the measured one, so that the paces start as they stand at rest or in use.
+            let mut stirred = [0_i64; 3];
+            let mut counted = (0, 0, 0, 0);
+            for m in -60..60_i64 {
+                let now = DUE + m * 60;
+                if m == 0 {
+                    w.fake.forget_seen();
+                }
+                if in_use && m % 3 == 0 {
+                    w.desk.press(m % 6 == 0, now);
+                    if w.desk.exchange(&w.server, now).sent > 0 {
+                        stirred[0] = now;
+                    }
+                }
+                let mut keeps = [false; 3];
+                for (i, c) in computers.iter().enumerate() {
+                    // At the desk in use; else each last used an hour or more ago, the desk last.
+                    let active = if in_use && i == 0 { now } else { DUE - 7_200 - i as i64 * 60 };
+                    // Before: written each minute (the records' word changing each minute renews it at once, as each minute did).
+                    let wrote = before.then_some((1, (m + 60) as u64));
+                    for (part, rule) in [("health", Rule::FollowsYou), ("notices", Rule::FollowsYou), ("invoices", Rule::StaysPut)] {
+                        let keeper = lease::renew(&w.server, &KEY, part, &c.id, now, active, false, rule, wrote).unwrap();
+                        if part == "health" {
+                            keeps[i] = keeper.mine && keeper.others > 0;
+                        }
+                    }
+                }
+                for (i, c) in computers.iter().enumerate() {
+                    let pace = if before { Pace { here: true, ..Pace::default() } } else { Pace { here: in_use && i == 0, keeps: keeps[i], stirred: stirred[i], ..Pace::default() } };
+                    if due(&State::load(&c.memory), now, pace) {
+                        let pulled = pull_with(&c.memory, &w.server, &c.id, &w.fake.login(), now, TEST);
+                        assert!(pulled.problem.is_none(), "{pulled:?}");
+                        if m >= 0 {
+                            counted.0 += 1;
+                        }
+                    }
+                }
+                // The phone in the background: once a minute while someone is at the desk, else its step's five minutes, as before.
+                let phone = Pace { phone: true, step: 5 * 60, in_use, ..Pace::default() };
+                if due(&State::load(&w.phone.memory), now, phone) {
+                    assert!(w.pull(now).problem.is_none());
+                    if m >= 0 {
+                        counted.1 += 1;
+                    }
+                }
+            }
+            let seen = w.fake.seen();
+            counted.2 = seen.len();
+            counted.3 = seen.iter().filter(|l| l.starts_with("PROPFIND ")).count();
+            let gets = seen.iter().filter(|l| l.starts_with("GET ")).count();
+            let line = format!(
+                "measure: {} {}: {} requests an hour ({} PROPFIND, {gets} GET), {} pulls by the three computers, {} by the phone; claims written as the computers' sync apps carry them",
+                if in_use { "in use" } else { "at rest" },
+                if before { "before" } else { "after" },
+                counted.2,
+                counted.3,
+                counted.0,
+                counted.1
+            );
+            eprintln!("{line}");
+            said.push((before, in_use, counted.2));
+        }
+        let of = |before: bool, in_use: bool| said.iter().find(|s| s.0 == before && s.1 == in_use).unwrap().2;
+        assert!(of(false, false) * 4 < of(true, false), "at rest, a quarter of before at most: {said:?}");
+        assert!(of(false, true) < of(true, true), "in use, fewer than before: {said:?}");
     }
 
     /// A phone's background step leaves the sync app alone only while its own

@@ -5855,6 +5855,8 @@ impl qobject::Sioul {
     /// the weather) read at once; mail, agenda, tasks, contacts and GitHub fetched.
     fn sync_now(mut self: Pin<&mut Self>) {
         let (qt, shared) = (self.qt_thread(), self.shared());
+        // The others' news pulled within the minute, not at a computer's pace at rest.
+        crate::share::stir();
         crate::share::exchange(&qt, &shared);
         show(&qt, &shared);
         pim::show_pim(&qt, &shared);
@@ -8659,6 +8661,10 @@ impl qobject::Sioul {
             return;
         }
         HIDDEN.store(hidden, Ordering::SeqCst);
+        // Shown again: the others' news each minute again, then slower (`remote::CALM`).
+        if !hidden {
+            crate::share::stir();
+        }
         let shared = self.shared();
         if !hidden && shared.views_job.deferred.swap(false, Ordering::SeqCst) {
             show(&self.qt_thread(), &shared);

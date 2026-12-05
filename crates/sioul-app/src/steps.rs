@@ -1117,7 +1117,7 @@ mod tests {
             let close = keeps_close_of(&known, PHONE_ID, at, asleep, || dose);
             let fetch_first = close || !asleep;
             let in_use = sioul_sync::devices::others_in_use(&known, PHONE_ID, at, asleep);
-            let pace = Pace { phone: true, shown: false, in_use, urgent: fetch_first, step: if asleep { STEP_ASLEEP } else { STEP_AWAKE } };
+            let pace = Pace { phone: true, shown: false, in_use, urgent: fetch_first, step: if asleep { STEP_ASLEEP } else { STEP_AWAKE }, ..Pace::default() };
             let pulled = due(&state, at, pace);
             // What the desk says, its exchanges' times aside: changed, news (an exchange that reads it).
             let steady = |entries: &[Entry]| entries.iter().map(|e| (e.id.clone(), e.started, e.closed, e.working, e.active)).collect::<Vec<_>>();
@@ -1284,7 +1284,7 @@ mod tests {
             let (mut known, mut quiet, mut at): (Vec<Entry>, u32, i64) = (Vec::new(), 0, 0);
             loop {
                 let close = keeps_close_of(&known, PHONE_ID, at, false, || false);
-                let pace = Pace { phone: true, shown: false, in_use: close, urgent: true, step: STEP_AWAKE };
+                let pace = Pace { phone: true, shown: false, in_use: close, urgent: true, step: STEP_AWAKE, ..Pace::default() };
                 let mut news = false;
                 if due(&state, at, pace) {
                     (state.tried, state.last) = (at, at);
@@ -1347,7 +1347,7 @@ mod tests {
                 let close = keeps_close_of(&known, PHONE_ID, t, asleep, || open);
                 let fetch_first = close || !asleep;
                 let in_use = sioul_sync::devices::others_in_use(&known, PHONE_ID, t, asleep);
-                let pace = Pace { phone: true, shown: false, in_use, urgent: fetch_first, step: if asleep { STEP_ASLEEP } else { STEP_AWAKE } };
+                let pace = Pace { phone: true, shown: false, in_use, urgent: fetch_first, step: if asleep { STEP_ASLEEP } else { STEP_AWAKE }, ..Pace::default() };
                 let mut brought = false;
                 if due(&state, t, pace) {
                     (state.tried, state.last) = (t, t);

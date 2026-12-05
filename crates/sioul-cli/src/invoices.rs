@@ -338,7 +338,7 @@ fn draft(s: &Session, id: &str) -> Result<(), String> {
 /// What issuing needs of this computer's sharing, and whether it may number
 /// now: sharing off, always; on, only as the window itself would, its claim
 /// on invoices read as the window reads it (`lease::may_number`): alive,
-/// renewed within two minutes (a window runs), never closed, kept long
+/// renewed within two renewals (a window runs), never closed, kept long
 /// enough for the others to know it, no other computer having closed with
 /// records not read here, the others heard from lately. The command line
 /// never claims by itself: a claim it took would lapse unseen as soon as it
@@ -354,7 +354,13 @@ fn numbering(s: &Session) -> Result<(life::Numbering, Option<(std::path::PathBuf
     let claims = lease::claims(&folder, &key, "invoices");
     let now = jiff::Timestamp::now().as_second();
     let heard = share::heard(&state.join("share").join("memory.json"), &here.id);
+    // Sioul keeping the folder itself, its last look through the server not
+    // lately (a computer at rest looks every ten minutes): the window looks
+    // within a minute with you at it; not before.
+    let others = claims.iter().any(|c| c.computer != here.id);
+    let fresh = !others || sioul_sync::remote::State::load(&state.join("share").join("memory.json")).news_fresh(now);
     match lease::may_number(&claims, &here.id, now, |computer, wrote| heard.complete(computer, wrote)) {
+        lease::Numbering::Yes if !fresh => Err(s.tr.text("invoice-news", None)),
         lease::Numbering::Yes => Ok((life::Numbering { device: here.id, sharing: true, drafts_shared, claimed: lease::claimed_series(&claims) }, Some((folder, key)))),
         lease::Numbering::NotRunning => Err(s.tr.text("invoice-cli-open-sioul", None)),
         lease::Numbering::Elsewhere(name) => Err(s.say("invoice-elsewhere", &[("computer", name)])),
@@ -363,8 +369,8 @@ fn numbering(s: &Session) -> Result<(life::Numbering, Option<(std::path::PathBuf
     }
 }
 
-/// This computer's claim says the new number at once (the window's next
-/// renewal would say it within a minute): renewed with the journal's last
+/// This computer's claim says the new number at once (a raised number is
+/// always written, `lease::renew_with`): renewed with the journal's last
 /// numbers, everything else as the window wrote it; a claim the window
 /// closed meanwhile stays closed, its numbers raised (`lease::close_with`).
 fn claim_numbers(sharing: Option<(std::path::PathBuf, [u8; 32])>, device: &str) {

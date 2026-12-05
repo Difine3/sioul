@@ -1943,10 +1943,49 @@ pub(crate) fn last_exchange() -> Option<(i64, bool)> {
 }
 
 /// Who keeps a part of the work among your computers (`sioul_sync::lease`),
-/// this computer's claim renewed; `active` is when you were last at it,
-/// `take` takes the part here on purpose. Sharing off: this computer alone.
+/// this computer's claim renewed when it says something new
+/// (`lease::renew_with`: every ten minutes, or at once when it changes
+/// who keeps the part); `active` is when you were last at it, `take` takes
+/// the part here on purpose. Sharing off: this computer alone.
 /// The second value: the folder could not be written, so the others may not know.
 pub(crate) fn keeper(part: &str, rule: sioul_sync::lease::Rule, active: i64, take: bool) -> (sioul_sync::lease::Keeper, bool) {
+    let (keeper, unwritten) = keeper_renewed(part, rule, active, take);
+    // A part that follows you, kept here while another computer claims it:
+    // this computer pulls each minute, to hear at once that you moved (`remote::Pace::keeps`).
+    if rule == sioul_sync::lease::Rule::FollowsYou
+        && let Ok(mut keeps) = KEEPS.lock()
+    {
+        keeps.insert(part.to_string(), keeper.mine && keeper.others > 0);
+    }
+    (keeper, unwritten)
+}
+
+/// The parts that follow you this computer keeps while another computer claims them too (`keeper`).
+static KEEPS: Mutex<std::collections::BTreeMap<String, bool>> = Mutex::new(std::collections::BTreeMap::new());
+
+/// When something last changed here, or you showed the window or asked to
+/// sync now (Unix seconds): a computer's pulls back to a minute (`remote::Pace::stirred`).
+static STIRRED: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::new(0);
+
+/// Something changed here, or you came back to the window or asked to sync now:
+/// a computer at rest pulls each minute again, then slower (`remote::CALM`).
+pub(crate) fn stir() {
+    STIRRED.store(jiff::Timestamp::now().as_second(), std::sync::atomic::Ordering::Relaxed);
+}
+
+/// How this computer stands for the pace of its pulls (`remote::due`): a
+/// phone's pace is the step's, set where it pulls.
+fn computer_pace(urgent: bool) -> sioul_sync::remote::Pace {
+    sioul_sync::remote::Pace {
+        urgent,
+        stirred: STIRRED.load(std::sync::atomic::Ordering::Relaxed),
+        here: crate::devices::someone_surely_here(),
+        keeps: KEEPS.lock().is_ok_and(|keeps| keeps.values().any(|k| *k)),
+        ..sioul_sync::remote::Pace::default()
+    }
+}
+
+fn keeper_renewed(part: &str, rule: sioul_sync::lease::Rule, active: i64, take: bool) -> (sioul_sync::lease::Keeper, bool) {
     // Put away on a phone, its claims said closed (`closing`): renewed only
     // once it is back (`back_here`), never by the minute's tick that runs
     // meanwhile, which would say it open in a pocket (review of 5 October
@@ -1989,6 +2028,25 @@ pub(crate) fn may_number(part: &str) -> sioul_sync::lease::Numbering {
     sioul_sync::lease::may_number(&claims, &here.id, jiff::Timestamp::now().as_second(), |computer, wrote| heard.complete(computer, wrote))
 }
 
+/// Whether this device knows the others' news lately enough to number an
+/// invoice (`remote::State::news_fresh`): another device claims the
+/// invoices, and Sioul keeping the folder itself last looked through the
+/// server more than two minutes ago (a computer at rest looks every ten):
+/// not yet, a look asked now. Sharing off, or nobody else: yes.
+pub(crate) fn news_fresh_for(part: &str) -> bool {
+    let here = share::Here::load(&state_dir());
+    let Some((folder, key)) = sealed(attached(&here)) else { return true };
+    if sioul_sync::lease::claims(&folder, &key, part).iter().all(|c| c.computer == here.id) {
+        return true;
+    }
+    let Some(state) = mirrored() else { return true };
+    if state.news_fresh(jiff::Timestamp::now().as_second()) {
+        return true;
+    }
+    std::thread::spawn(move || mirror_step(&here, true, true));
+    false
+}
+
 /// Whether this device's claims are renewed now: always, but on a phone with Sioul put away.
 fn renews(phone: bool, away: bool) -> bool {
     !(phone && away)
@@ -2029,6 +2087,10 @@ const PARTS: [&str; 3] = ["health", "notices", crate::projects::INVOICES];
 /// of e3505f7: the close's exchange handed nothing); the wakings with them,
 /// or alone when only a day's change came (`wake::written`).
 fn exchanged(outcome: &share::Outcome, began_ms: i64) {
+    // Something changed, here or brought by the sync app: a computer's pulls back to a minute (`remote::due`).
+    if outcome.sent > 0 || outcome.received > 0 {
+        stir();
+    }
     // Gone through whole (nothing wrong, nothing of the others' left waiting): what this
     // device's own calendars, which the sharing carries, read as their pull (`local_pull`).
     if outcome.problems.is_empty() && outcome.pending == 0 && outcome.looked > 0 {
@@ -3428,7 +3490,10 @@ fn mirror_step(here: &share::Here, whole: bool, urgent: bool) {
 fn mirror_step_for(folder: &Path, own: &str, whole: bool, urgent: bool) {
     let Some(state) = mirrored().filter(|s| s.confirmed_for(folder)) else { return };
     let now = jiff::Timestamp::now().as_second();
-    let whole = whole && (urgent || now - state.tried >= 20);
+    // A computer looks through the server at its pace (`remote::due`: each
+    // minute while things change, slower at rest); a phone at its steps'.
+    let paced = cfg!(target_os = "android") || sioul_sync::remote::due(&state, now, computer_pace(false));
+    let whole = whole && (urgent || (now - state.tried >= 20 && paced));
     let Ok(Some(login)) = server_login(&state, &load_config()) else { return };
     let stepped = sioul_sync::remote::step(&memory_path(), folder, own, &login, now, whole);
     // On a phone, its log (adb logcat): counts and a code, never a name nor
@@ -3790,19 +3855,29 @@ fn fetch_from_server(here: &share::Here, urgent: bool) {
     }
     let phone = cfg!(target_os = "android");
     let asleep = phone && crate::everywhere::rest_now() == (true, false);
-    let pace = sioul_sync::remote::Pace {
-        phone,
-        // On the phone's screen: the window's process only, the background service's never.
-        shown: !crate::steps::in_service() && SHOWN.load(std::sync::atomic::Ordering::Relaxed),
-        in_use: phone && crate::devices::others_in_use(asleep),
-        urgent,
-        step: if asleep { crate::steps::STEP_ASLEEP } else { crate::steps::STEP_AWAKE },
+    let pace = if phone {
+        sioul_sync::remote::Pace {
+            phone,
+            // On the phone's screen: the window's process only, the background service's never.
+            shown: !crate::steps::in_service() && SHOWN.load(std::sync::atomic::Ordering::Relaxed),
+            in_use: crate::devices::others_in_use(asleep),
+            urgent,
+            step: if asleep { crate::steps::STEP_ASLEEP } else { crate::steps::STEP_AWAKE },
+            ..sioul_sync::remote::Pace::default()
+        }
+    } else {
+        computer_pace(urgent)
     };
     if !sioul_sync::remote::due(&state, now, pace) {
-        let pace_said = match (pace.shown, pace.in_use, asleep) {
-            (true, _, _) => "Sioul on the screen: once a minute",
-            (_, true, _) => "another device in use: once a minute",
-            (_, false, true) => "in the background, nobody at another device, at night: every fifteen minutes",
+        let quiet = now - state.changed.max(pace.stirred).max(state.confirmed);
+        let calm = format!("a computer at rest, nothing new for {} minutes: every {} minutes", quiet.max(0) / 60, sioul_sync::remote::calm_pace(quiet) / 60);
+        let pace_said = match (phone, pace.shown, pace.in_use, asleep) {
+            (false, ..) if pace.here => "someone at this computer: once a minute",
+            (false, ..) if pace.keeps => "keeping a part another computer claims: once a minute",
+            (false, ..) => calm.as_str(),
+            (true, true, _, _) => "Sioul on the screen: once a minute",
+            (true, _, true, _) => "another device in use: once a minute",
+            (true, _, false, true) => "in the background, nobody at another device, at night: every fifteen minutes",
             _ => "in the background, nobody at another device: every five minutes",
         };
         log_backup(format!("next pull at its pace ({pace_said})"));

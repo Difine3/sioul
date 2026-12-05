@@ -486,6 +486,8 @@ pub(crate) fn invoices_held_elsewhere(shared: &Shared) -> Option<String> {
     }
     use sioul_sync::lease::Numbering;
     match crate::share::may_number(INVOICES) {
+        // The others' news not looked for lately (Sioul keeping the folder itself, a computer at rest): asked now, a moment.
+        Numbering::Yes if !crate::share::news_fresh_for(INVOICES) => refused(tr().text("invoice-news", None), false),
         Numbering::Yes => None,
         Numbering::Elsewhere(name) => refused(say("invoice-elsewhere", &[("computer", name)]), true),
         // Kept here not long enough yet, or another computer closed with
@@ -513,7 +515,7 @@ pub(crate) fn take_invoices(shared: &Shared) -> String {
     }
 }
 
-/// This computer's claim on invoices, renewed each minute while you make some (a sender set).
+/// This computer's claim on invoices, renewed while you make some (a sender set): every ten minutes, or at once when it says something new (`lease::renew_with`).
 pub(crate) fn keep_invoices(shared: &Shared) {
     if !load_config().invoice.name.trim().is_empty() && crate::share::on() {
         let active = shared.active.load(std::sync::atomic::Ordering::Relaxed);

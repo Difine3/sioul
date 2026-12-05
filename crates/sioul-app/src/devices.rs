@@ -400,6 +400,13 @@ pub(crate) fn someone_here() -> bool {
     active_here().unwrap_or(true)
 }
 
+/// Whether someone is surely at this computer now (`active_here`: input
+/// lately with its session unlocked, or a press in Sioul): its pulls of the
+/// others' news stay at a minute (`remote::Pace::here`). Unknown, or a phone: no.
+pub(crate) fn someone_surely_here() -> bool {
+    active_here() == Some(true)
+}
+
 /// The system's reading thread started and asked for readings
 /// (`sioul_sync::power::watch`): this computer's session, its power supply,
 /// its connection's cost, read on connections of its own and kept; the one
