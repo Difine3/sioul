@@ -6169,8 +6169,8 @@ SioulWindow {
             // Settings ▸ Words (docs/words.md): the lines, a line's page, a word
             // added and one taken away, a brand of your own, back to the defaults,
             // German read too, and the way there from the Filed lane's ⚙.
-            // Settings ▸ Rules (docs/rules.md): the table with your rules and those kept elsewhere
-            // (the demo's routes, a route that makes tasks, its budgets' mail rules, its filters, its
+            // Settings ▸ Rules (docs/rules.md): the table with your rules and those kept elsewhere, several
+            // rows chosen with their bar (the demo's routes, a route that makes tasks, its budgets' mail rules, its filters, its
             // topics' senders), a rule's card with what it did lately, the editor at each step (what happens
             // first, on any object) and its preview, a rule from a message, "Add a rule…" with its presets as
             // templates, a preset's card, the table narrowed and sorted.
@@ -6207,6 +6207,19 @@ SioulWindow {
                 () => {},
                 () => {},
                 () => grabber.save("rules-list"),
+                // Several rows chosen at once, their bar above the table.
+                () => {
+                    const tab = grabber.rulesTab()
+                    tab.chooseNone()
+                    const rows = tab.shown.filter(r => r.kind !== "kept").slice(0, 3)
+                    for (const row of rows)
+                        tab.choose(row, true)
+                    if (rows.length > 0)
+                        Qt.callLater(() => tab.reveal(tab.line(rows[rows.length - 1].id)))
+                },
+                () => {},
+                () => grabber.save("rules-selection"),
+                () => grabber.rulesTab().chooseNone(),
                 // The first rule's card: the rule, and what it did lately.
                 () => {
                     const tab = grabber.rulesTab()
