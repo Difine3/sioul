@@ -13,6 +13,8 @@ L’interopérabilité est le socle de Sioul. Quatre choses en découlent :
 
 Si Sioul s’arrêtait demain, vos courriels, votre agenda, vos contacts, vos notes et vos papiers seraient toujours là où ils sont, et les programmes de votre choix les ouvriraient. Là où ce n’est pas encore vrai est dit simplement à la fin de cette page ([plus bas](#where-it-does-not-hold-yet)).
 
+Quelles applications lisent et écrivent chaque chose que Sioul garde, sur Windows, Linux, macOS, iOS et Android, et ce qu’il faut savoir avant de modifier les mêmes éléments ailleurs : [Toutes les applications qui lisent ce que vous gardez](every-app.md).
+
 ## Ce qui ouvre vos données sans Sioul {#what-opens-your-data}
 
 | Quoi | Gardé sous la forme de | Ouvert sans Sioul par |

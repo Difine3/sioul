@@ -81,6 +81,7 @@ nav = [
       { "Comment Sioul est testé" = "guide/testing.md" },
       { "Fonctionne avec" = "guide/compatibility.md" },
       { "Votre administratif reste utilisable sans Sioul" = "guide/without-sioul.md" },
+      { "Toutes les applications qui lisent ce que vous gardez" = "guide/every-app.md" },
       { "Vie privée et sécurité" = "guide/privacy-security.md" },
       { "Un plan de sécurité qu’on peut tenir" = "guide/security-plan.md" },
       { "Données de santé et hébergeur certifié" = "guide/health-data.md" },
