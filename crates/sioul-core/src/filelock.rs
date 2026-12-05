@@ -60,7 +60,7 @@ pub fn identity_plain(path: &Path, meta: &std::fs::Metadata) -> (u64, i128) {
 fn windows_identity(path: &Path) -> Option<(u64, i128)> {
     use std::os::windows::fs::OpenOptionsExt;
     use std::os::windows::io::AsRawHandle;
-    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_READ_ATTRIBUTES, FileBasicInfo, GetFileInformationByHandle, GetFileInformationByHandleEx};
+    use windows_sys::Win32::Storage::FileSystem::{BY_HANDLE_FILE_INFORMATION, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FILE_READ_ATTRIBUTES, FileBasicInfo, FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx};
     // Its attributes alone, shared for reading, writing and deleting: never in a writer's way.
     let file = std::fs::OpenOptions::new().access_mode(FILE_READ_ATTRIBUTES).share_mode(7).custom_flags(FILE_FLAG_BACKUP_SEMANTICS).open(path).ok()?;
     let handle = file.as_raw_handle() as windows_sys::Win32::Foundation::HANDLE;
@@ -77,7 +77,20 @@ fn windows_identity(path: &Path) -> Option<(u64, i128)> {
     if unsafe { GetFileInformationByHandleEx(handle, FileBasicInfo, (&raw mut basic).cast(), size) } == 0 {
         return None;
     }
-    let index = (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow);
+    // The file's 128-bit identifier where the system gives one, folded to 64
+    // bits: on ReFS (a Windows Dev Drive) the 64-bit index above is not
+    // unique (Microsoft's BY_HANDLE_FILE_INFORMATION); on NTFS the upper half
+    // is zero, and the fold is that index.
+    // SAFETY: a plain C structure, zeroed, filled by the system through the handle held open here.
+    let mut id: FILE_ID_INFO = unsafe { std::mem::zeroed() };
+    let id_size = u32::try_from(std::mem::size_of::<FILE_ID_INFO>()).ok()?;
+    // SAFETY: the buffer is a FILE_ID_INFO of the size said.
+    let index = if unsafe { GetFileInformationByHandleEx(handle, FileIdInfo, (&raw mut id).cast(), id_size) } != 0 {
+        let (low, high) = id.FileId.Identifier.split_at(8);
+        u64::from_le_bytes(low.try_into().ok()?) ^ u64::from_le_bytes(high.try_into().ok()?)
+    } else {
+        (u64::from(info.nFileIndexHigh) << 32) | u64::from(info.nFileIndexLow)
+    };
     // 100-nanosecond ticks since 1601, made nanoseconds since 1970.
     let changed = (i128::from(basic.ChangeTime) - 116_444_736_000_000_000) * 100;
     Some((index, changed))

@@ -73,23 +73,22 @@ pub fn load(path: &Path) -> OwnTime {
 static WRITES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// What says the file changed: this process's writes, and the file's time (to
-/// the nanosecond), size and inode (each write replaces it, a new inode: two
-/// writes by another program within one tick of the clock still differ;
-/// review of part 4, later 15).
+/// the nanosecond), size and identity (`filelock::identity`: its inode and
+/// change time; on Windows its file number and change time, where it had
+/// none until 6 December 2026). Each write replaces the file, a new one: two
+/// writes by another program within one tick of the clock still differ
+/// (review of part 4, later 15).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Stamp {
     writes: u64,
     modified: Option<std::time::SystemTime>,
     len: u64,
-    inode: u64,
+    identity: (u64, i128),
 }
 
-fn stamp_of(meta: Option<&crate::files::Metadata>) -> Stamp {
-    #[cfg(unix)]
-    let inode = meta.map_or(0, crate::files::Metadata::ino);
-    #[cfg(not(unix))]
-    let inode = 0;
-    Stamp { writes: WRITES.load(std::sync::atomic::Ordering::SeqCst), modified: meta.and_then(|m| m.modified().ok()), len: meta.map_or(0, crate::files::Metadata::len), inode }
+fn stamp_of(path: &Path, meta: Option<&crate::files::Metadata>) -> Stamp {
+    let identity = meta.map_or((0, 0), |meta| crate::filelock::identity(path, meta));
+    Stamp { writes: WRITES.load(std::sync::atomic::Ordering::SeqCst), modified: meta.and_then(|m| m.modified().ok()), len: meta.map_or(0, crate::files::Metadata::len), identity }
 }
 
 /// The file as it is now, read again only when it changed (`Stamp`): the
@@ -102,7 +101,7 @@ fn current_at(path: &Path) -> Arc<OwnTime> {
     type Seen = Option<(PathBuf, Stamp, Arc<OwnTime>)>;
     static SEEN: Mutex<Seen> = Mutex::new(None);
     let meta = crate::files::metadata(path).ok();
-    let stamp = stamp_of(meta.as_ref());
+    let stamp = stamp_of(path, meta.as_ref());
     let mut seen = SEEN.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
     if let Some((was, at, own)) = seen.as_ref()
         && was == path
