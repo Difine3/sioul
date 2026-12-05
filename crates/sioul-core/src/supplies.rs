@@ -961,10 +961,11 @@ impl Lot {
 /// used is taken from the item that expires first, then the oldest (first
 /// expired, first out), and a count puts the product's total right, what it
 /// takes off taken the same way, what it adds given to the newest item. A
-/// count about an item gives that item the difference, so that the
-/// product's total stays what every Sioul, older ones included, works out
-/// (`stock_of`). In the order they are taken, the empty ones left out
-/// unless `empty`.
+/// count about an item gives that item the difference. The items' total
+/// is always what every Sioul, older ones included, works out
+/// (`stock_of`): what follows the latest count in the same second is
+/// passed over, as there. In the order they are taken, the empty ones left
+/// out unless `empty`.
 pub fn lots(supply: &Supply, lines: &[&Move], empty: bool) -> Vec<Lot> {
     let mut lots: Vec<Lot> = Vec::new();
     let opening = opening_id(&supply.id);
@@ -1000,10 +1001,15 @@ pub fn lots(supply: &Supply, lines: &[&Move], empty: bool) -> Vec<Lot> {
             newest.quantity = newest.quantity - wanted;
         }
     }
+    // The latest count, as `stock_of` finds it: the last in this order.
+    let latest = lines.iter().rposition(|m| m.kind == Kind::Count).map(|i| (i, lines[i].when()));
     // The opening item's day in: its latest count's, else its first line's.
     let mut opening_came: Option<i64> = None;
-    for line in lines {
+    for (at, line) in lines.iter().enumerate() {
         let when = line.when();
+        if latest.is_some_and(|(count, same)| at > count && when == same) {
+            continue;
+        }
         let before_opening = supply.opening.is_some_and(|upto| when <= upto);
         if before_opening && line.item.is_empty() && (opening_came.is_none() || line.kind == Kind::Count) {
             opening_came = Some(when);

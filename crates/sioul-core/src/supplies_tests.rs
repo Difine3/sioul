@@ -437,3 +437,41 @@ fn the_list_moves_to_items_once_and_an_older_sioul_reads_it_as_before() {
     assert_eq!(after.get("stamps").unwrap().opening, Some(1000));
     assert!(std::fs::read_to_string(file_in(&root)).unwrap().contains("version = 2"));
 }
+
+/// The items' total is the product's total as every Sioul works it out
+/// (`stock_of`), whatever the lines say and in whatever order: lines in the
+/// same second as the latest count, uses before anything came in, counts
+/// about an item, lines before and after the move.
+#[test]
+fn the_items_always_add_up_to_the_product_s_total() {
+    let kinds = [Kind::Count, Kind::Received, Kind::Used];
+    // A small generator of its own, so that each run tries the same thousands of histories.
+    let mut seed: u64 = 0x5eed;
+    let mut next = |below: u64| {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed % below
+    };
+    for history in 0..3000 {
+        let opening = (next(3) == 0).then_some(150);
+        let supply = Supply { id: "s".into(), opening, ..Supply::default() };
+        let count = 1 + next(9) as usize;
+        let moves: Vec<Move> = (0..count)
+            .map(|i| {
+                let at = 100 + 25 * next(8) as i64;
+                let item = match next(4) {
+                    0 => "a",
+                    1 => "b",
+                    _ => "",
+                };
+                Move { item: item.into(), ..line(&format!("m{history}-{i}"), at, "s", kinds[next(3) as usize], &next(12).to_string()) }
+            })
+            .collect();
+        let said = latest(&moves);
+        let lines = lines_of(&said, "s");
+        let all = lots(&supply, &lines, true);
+        let total: Qty = all.iter().map(|l| l.quantity).sum();
+        assert_eq!(total, stock_of(&lines), "history {history}: {lines:?} gave {all:?}");
+    }
+}
