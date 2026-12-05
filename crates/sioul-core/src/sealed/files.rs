@@ -740,7 +740,7 @@ pub fn remove_file<P: AsRef<Path>>(path: P) -> io::Result<()> {
 pub fn rename<P: AsRef<Path>, Q: AsRef<Path>>(from: P, to: Q) -> io::Result<()> {
     let (from, to) = (from.as_ref(), to.as_ref());
     again2(from, to, |a, b| match (a, b) {
-        (Route::Plain(a), Route::Plain(b)) => plain_write(&[&a, &b], || std::fs::rename(&a, &b)),
+        (Route::Plain(a), Route::Plain(b)) => plain_write(&[&a, &b], || super::disk::rename_over(&a, &b)),
         (Route::Closed, _) | (_, Route::Closed) => Err(closed()),
         (Route::Sealed(store, a), Route::Sealed(other, b)) if Arc::ptr_eq(&store, &other) => {
             settle_under(&store, Some(&a));
@@ -885,7 +885,7 @@ pub fn write_whole<C: AsRef<[u8]>>(path: &Path, temporary: &Path, contents: C) -
             file.write_all(contents.as_ref())?;
             file.sync_all()?;
             drop(file);
-            std::fs::rename(&beside, &target)?;
+            super::disk::rename_over(&beside, &target)?;
             #[cfg(unix)]
             if let Some(folder) = target.parent() {
                 // The rename's entry on the disk too; a folder that cannot be opened so is left to the system.

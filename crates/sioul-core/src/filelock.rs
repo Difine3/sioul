@@ -358,7 +358,10 @@ fn sync_folder(folder: &Path) {
 /// `from` renamed over `to`. On Windows a file another thread or program has
 /// open for a moment (a reader of the same state) refuses to be replaced:
 /// tried again a few times, for a tenth of a second at most (CI's Windows job
-/// of 22 October 2026: a calendar's kinds lost so).
+/// of 22 October 2026: a calendar's kinds lost so). NTFS replaces a file held
+/// open with a reader's leave (Rust falls back to a rename with POSIX
+/// semantics); ReFS (a Dev Drive), FAT and network shares never do, so there
+/// every reader's moment is waited for (CI's Dev Drive, 5 December 2026).
 fn rename_over(from: &Path, to: &Path) -> std::io::Result<()> {
     let mut tries = 0;
     loop {
@@ -465,7 +468,7 @@ impl Prepared {
     /// open across the rename, to overwrite it once it has no name
     /// ([`Placed::finish`]); elsewhere it is not held, and never overwritten:
     /// Windows renames a file held open only at times, and nothing there can
-    /// read zeros.
+    /// read zeros. A reader holding it a moment is waited for (`rename_over`).
     pub fn place(mut self, was: Option<FileStamp>) -> std::io::Result<Option<Placed>> {
         if let Some(was) = was
             && FileStamp::now(&self.path) != Some(was)
@@ -491,7 +494,7 @@ impl Prepared {
             });
             #[cfg(not(unix))]
             let old: Option<std::fs::File> = None;
-            std::fs::rename(&temporary, path)?;
+            rename_over(&temporary, path)?;
             Ok(old)
         })?;
         match placed {
@@ -1420,6 +1423,44 @@ mod tests {
         let copied = base.join("copy");
         assert_eq!(copy_whole(&path, &copied).unwrap(), 6);
         assert_eq!(std::fs::read(&copied).unwrap(), b"sealed");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    /// A file a reader holds open a moment is still replaced, by a copy
+    /// taking its place and by the sharing's writes (`files::rename`,
+    /// `files::write_whole`): ReFS (a Windows Dev Drive), FAT and network
+    /// shares refuse to rename over a file held open, where NTFS and Unix let
+    /// it go (CI's Dev Drive, 5 December 2026: a draft's copy failed to take
+    /// its place while the writing window read it).
+    #[test]
+    fn a_file_held_open_a_moment_is_still_replaced() {
+        let base = std::env::temp_dir().join(format!("sioul-held-open-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&base);
+        std::fs::create_dir_all(&base).unwrap();
+        let path = base.join("a1.eml");
+        let held = |path: &Path| {
+            std::fs::write(path, "Fine by me.").unwrap();
+            let reader = std::fs::File::open(path).unwrap();
+            std::thread::spawn(move || {
+                std::thread::sleep(std::time::Duration::from_millis(30));
+                drop(reader);
+            })
+        };
+        let reading = held(&path);
+        let placed = Prepared::new(&path, b"sealed").unwrap().place(FileStamp::now(&path)).unwrap().expect("placed");
+        placed.finish();
+        reading.join().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"sealed");
+        let reading = held(&path);
+        let beside = base.join(".a1.eml.new");
+        std::fs::write(&beside, "Agreed.").unwrap();
+        files::rename(&beside, &path).unwrap();
+        reading.join().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"Agreed.");
+        let reading = held(&path);
+        files::write_whole(&path, &base.join(".a1.eml.whole"), "Signed.").unwrap();
+        reading.join().unwrap();
+        assert_eq!(std::fs::read(&path).unwrap(), b"Signed.");
         let _ = std::fs::remove_dir_all(&base);
     }
 
