@@ -238,7 +238,7 @@ pub struct Config {
     /// The camera, microphone and speaker calls in sites use (docs/sites.md).
     #[serde(default)]
     pub calls: CallSettings,
-    /// The presets the rules' engine runs (Settings ▸ Rules ▸ Presets;
+    /// The presets the rules' engine runs (the Rules page;
     /// `wiring::call`), each as you set it, by its id: `[presets.missed-call-task]`.
     /// Format 3; an older Sioul passes over it.
     #[serde(default)]
@@ -261,8 +261,8 @@ pub struct Config {
 /// was taken out (`migrate_attention`).
 pub const FORMAT: u32 = 4;
 
-/// A preset the rules' engine runs, as you set it in Settings ▸ Rules ▸
-/// Presets (`[presets.<id>]`): on or off, and the choices it takes.
+/// A preset the rules' engine runs, as you set it on the Rules page
+/// (`[presets.<id>]`): on or off, and the choices it takes.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, serde::Serialize)]
 pub struct PresetSettings {
     /// On unless said.

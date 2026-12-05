@@ -3,8 +3,9 @@
 
 // What belongs to Sioul as a whole rather than to one page: language and
 // colours, working hours, the usual meals and sleep and days off, what
-// reaches you and when (ReachesTab.qml), the rules, "when this happens, do
-// that" (RulesTab.qml), the words Sioul looks for
+// reaches you and when (ReachesTab.qml), one flat link to the Rules page
+// where the rules' tab stood (the rules have their own place since 5
+// December 2026, RulesPage.qml), the words Sioul looks for
 // (WordsTab.qml), reminders, the pauses, your folder and sharing, your
 // devices (DevicesTab.qml: each phone's card, with what sets it up),
 // invoices, extensions (ExtensionsTab.qml). What one page alone reads is behind that page's ⚙ (SettingDoor.qml
@@ -37,8 +38,8 @@ Item {
     readonly property var share: shareLoader.item
     // The devices' tab, while it is shown.
     readonly property var devices: devicesLoader.item
-    // The rules' tab, while it is shown (the window's pictures).
-    readonly property var rules: rulesLoader.item
+    // The Rules page asked for, from the link where the rules' tab stood (main.qml shows it).
+    signal rulesAsked
     property bool shareMade: page.section === "files"
     onSectionChanged: {
         if (page.section === "files")
@@ -107,8 +108,8 @@ Item {
     // The pause's screen tried from its setup (main.qml shows it, nothing held).
     signal tryPause
     property string section: "look"
-    // What reaches you, the rules and the words draw their own rows (ReachesTab.qml,
-    // RulesTab.qml, WordsTab.qml): none listed here.
+    // What reaches you and the words draw their own rows (ReachesTab.qml, WordsTab.qml); the
+    // rules' tab holds one link to their page: none listed here.
     // On a phone's list, none: the section's rows are made when it is opened.
     readonly property var shown: page.listed || page.section === "attention" || page.section === "rules" || page.section === "words" ? [] : page.rows.filter(r => r.section === page.section)
     // A view of What reaches you asked for before its tab was made: shown once it is.
@@ -446,13 +447,13 @@ Item {
             clip: true
 
             // The section's rows in a legible column, centred; Devices, What reaches you's What
-            // comes when and Rules (a table since 4 December 2026), the whole width.
+            // comes when, the whole width.
             PageColumn {
                 id: column
 
                 theme: page.theme
                 room: scroll.availableWidth
-                wide: page.section === "devices" || page.section === "rules" || (page.section === "attention" && (reaches.item as ReachesTab) !== null && (reaches.item as ReachesTab).view === "table")
+                wide: page.section === "devices" || (page.section === "attention" && (reaches.item as ReachesTab) !== null && (reaches.item as ReachesTab).view === "table")
                 spacing: 6
 
                 Label {
@@ -559,20 +560,17 @@ Item {
                     }
                 }
 
-                // The rules, "when this happens, do that" (docs/rules.md): one list, made when first shown.
-                Loader {
-                    id: rulesLoader
-
-                    active: page.section === "rules"
-                    visible: active
+                // The rules have their own page, the last of the menu (RulesPage.qml): where their
+                // tab stood, one flat link to it, and nothing else.
+                Link {
+                    objectName: "settingsRulesLink"
+                    visible: page.section === "rules"
                     Layout.fillWidth: true
-
-                    sourceComponent: Component {
-                        RulesTab {
-                            sioul: page.sioul
-                            theme: page.theme
-                        }
-                    }
+                    Layout.topMargin: 6
+                    theme: page.theme
+                    text: page.sioul.text("settings-rules-link")
+                    wrapMode: Text.Wrap
+                    onActivated: page.rulesAsked()
                 }
 
                 // The words Sioul looks for (docs/words.md): the languages, then a line per thing recognised.

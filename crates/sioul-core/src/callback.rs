@@ -3,7 +3,7 @@
 
 //! The tasks a call makes (docs/porch.md, "Calls"; docs/rules.md, "Calls"),
 //! as the rules ask for them (`wiring::call`): the presets "missed-call-task"
-//! and "call-closes-task" (Settings ▸ Rules ▸ Presets, each on unless said),
+//! and "call-closes-task" (the Rules page, each on unless said),
 //! and your own rules copied from them. A missed call from someone in your
 //! address books makes a task, `Call back <name>`; a call of yours to them
 //! that did not reach them (not answered, or shorter than the voicemail

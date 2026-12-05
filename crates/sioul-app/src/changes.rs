@@ -57,7 +57,7 @@ pub(crate) fn heard(kind: Kind) -> Heard {
         Kind::Issued => (true, false, false),
         // The Supplies page and an open card read them again.
         Kind::Supplies => (true, false, false),
-        // Settings ▸ Rules reads them again; what a rule made says its own kind as it is written.
+        // The Rules page reads them again; what a rule made says its own kind as it is written.
         Kind::Rules => (true, false, false),
         // Clients and their files: their view (its signal, `emit`) and the tie index, which reads their ties.
         Kind::Clients => (true, false, false),
@@ -270,7 +270,7 @@ mod tests {
         // The supplies and another device's movements of them: the page reads them again, the plan is made again.
         assert_eq!((kinds_of(sioul_sync::share::SUPPLIES), kinds_of(sioul_sync::share::SUPPLY_MOVES)), (vec![Kind::Supplies], vec![Kind::Supplies]));
         assert!(remade(&[Kind::Supplies].into_iter().collect()).work, "a supply low now may want its task to resupply");
-        // Your rules and what they did on another device: Settings ▸ Rules reads them again.
+        // Your rules and what they did on another device: the Rules page reads them again.
         assert_eq!((kinds_of(sioul_sync::share::RULES), kinds_of(sioul_sync::share::RULES_ACTS)), (vec![Kind::Rules], vec![Kind::Rules]));
     }
 

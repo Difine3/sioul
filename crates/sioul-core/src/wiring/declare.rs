@@ -871,7 +871,7 @@ pub struct Preset {
     /// Its parameters that are settings today.
     pub params: Vec<PresetParam>,
     /// "engine": the rules' engine runs it, its switch and its choices in
-    /// Settings ▸ Rules ▸ Presets (`[presets.<id>]`); "as-today": its own
+    /// on the Rules page (`[presets.<id>]`); "as-today": its own
     /// module runs it, the engine never does.
     pub runs: &'static str,
     /// The phase in which it moves into the engine.

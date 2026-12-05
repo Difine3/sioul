@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-// Settings ▸ Rules (docs/rules.md, "The view"), at a phone's width, 412
+// The Rules page's table (docs/rules.md, "The view"), at a phone's width, 412
 // points, on a stand-in for Sioul. The table (RulesTab.qml): one row per
 // rule in its order, a column's head pressed twice, the marks (★ ☆ = ↗)
 // and a twin's line, two lines a row on a phone; the search, accents and
@@ -21,8 +21,9 @@
 // alone (Delete, a row's menu, the card's switch); New ▾ ▸ A rule; a new
 // rule generic first (what happens, on any object, then its fields), made
 // by keyboard alone, or from a message; the presets when adding, a sortable
-// table on a computer and a drop-down on a phone. Nothing past the screen's
-// edge. Run by tools/qml-test.sh.
+// table on a computer and a drop-down on a phone; the Rules page, its name,
+// one sentence, then the table. Nothing past the screen's edge. Run by
+// tools/qml-test.sh.
 
 import QtQuick
 import QtQuick.Controls.Basic
@@ -213,6 +214,19 @@ Item {
 
         NewMenu {
             sioul: mock
+            window: fakeWindow
+        }
+    }
+
+    // The Rules page (RulesPage.qml): the place of its own the table has since 5 December 2026.
+    Component {
+        id: rulesPageComponent
+
+        RulesPage {
+            width: root.width
+            height: root.height
+            sioul: mock
+            theme: testTheme
             window: fakeWindow
         }
     }
@@ -1014,6 +1028,26 @@ Item {
             tab.width = Qt.binding(() => root.width)
             waitForRendering(tab)
         }
+        // The Rules page opens calm: its name, then one sentence saying what rules do, then the
+        // table with its "Add a rule…" (everything the table does goes with it); within a phone's width.
+        function test_the_rules_page() {
+            const page = createTemporaryObject(rulesPageComponent, root)
+            verify(page !== null)
+            const title = find(page, "rulesPageTitle")
+            compare(title.text, "ui-rules")
+            const table = find(page, "rulesTab")
+            verify(table === page.table, "the table, in the page")
+            let about = null
+            for (let i = 0; i < table.children.length && about === null; i++)
+                if (table.children[i].visible && table.children[i].text !== undefined && table.children[i].text !== "")
+                    about = table.children[i]
+            compare(about.text, "rules-about", "one sentence first")
+            verify(about.mapToItem(page, 0, 0).y > title.mapToItem(page, 0, 0).y, "under the name")
+            const add = find(page, "rulesAdd")
+            verify(add.mapToItem(page, 0, 0).y > about.mapToItem(page, 0, 0).y, "then the table's Add a rule…")
+            compare(past(page, []), [], "nothing past the screen's edge")
+        }
+
             // New ▾ offers a rule beside the other kinds; chosen, the window opens a new rule's card.
         function test_new_offers_a_rule() {
             const menu = createTemporaryObject(newMenuComponent, root)

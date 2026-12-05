@@ -5,7 +5,7 @@
 //! "Older settings into rules"; `sioul_core::wiring::migrate`). `migrate
 //! --dry-run` says what each older setting becomes, in the editor's words,
 //! and what stays where it is and why, writing nothing; `migrate` does it,
-//! one change of the list (the window's Settings ▸ Rules offers its Undo).
+//! one change of the list (the window's Rules page offers its Undo).
 //! `twins --dry-run` lists the rules that do exactly what another rule does
 //! (`Rules::twins`, never run), and `twins` removes them, the one that acts
 //! kept: Sioul never removes a rule of yours by itself.

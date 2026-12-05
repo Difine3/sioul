@@ -3603,7 +3603,7 @@ pub mod qobject {
         /// "notices-view" (the Porch's notices), "calls-view" (its calls),
         /// "phone-messages-view" (its phone's messages), "holder-questions"
         /// (the agenda's questions of who takes a child's event), "rules-view"
-        /// (Settings ▸ Rules' table, `wiring::view`).
+        /// (the Rules page's table, `wiring::view`).
         #[qinvokable]
         fn ask(self: &Sioul, kind: &QString, json: &QString) -> QString;
     }
@@ -3682,7 +3682,7 @@ pub mod qobject {
         #[qsignal]
         fn supply_found(self: Pin<&mut Sioul>, ean: QString, found: QString);
 
-        /// Your rules or what they did changed (`changes`): Settings ▸ Rules reads them again.
+        /// Your rules or what they did changed (`changes`): the Rules page reads them again.
         #[qsignal]
         fn rules_changed(self: Pin<&mut Sioul>);
 
@@ -10167,7 +10167,7 @@ impl qobject::Sioul {
         // the setup of the demo's software security key and a message signed at Send with it (docs/client.md),
         // "calls" the calls a phone declined on a computer's Porch and a person's calls of the month (docs/porch.md),
         // "words" Settings ▸ Words, a line's lists changed and taken back (docs/words.md),
-        // "rules" Settings ▸ Rules, its editor at each step, a rule from a message, its presets (docs/rules.md),
+        // "rules" the Rules page, its editor at each step, a rule from a message, its presets (docs/rules.md),
         // "health-gpg" a prescription's medicines and their takes as rows, and the security key's
         // GnuPG steps as buttons with their commands to copy (docs/health.md, docs/client.md),
         // "movetask" one of the demo's tasks moved to its other list (docs/tasks.md), "steps" a

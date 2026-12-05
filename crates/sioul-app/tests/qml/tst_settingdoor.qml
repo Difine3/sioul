@@ -6,7 +6,7 @@
 // window that records what it is asked, and a stand-in for Sioul that
 // says where each key lives as the core's `settings::page_of` does (its
 // own test, `a_link_by_key_opens_the_page_that_holds_it`, checks the core's
-// side). Run by tools/qml-test.sh.
+// side); the rules open their own page. Run by tools/qml-test.sh.
 
 import QtQuick
 import QtTest
@@ -71,6 +71,13 @@ TestCase {
         property var budgetsPage: FakePage {}
         property var textsPage: FakePage {}
         property var notesPage: FakePage {}
+        // The Rules page asked for (main.qml's `showRules`, page 19).
+        property int rulesShown: 0
+
+        function showRules() {
+            rulesShown += 1
+            page = 19
+        }
     }
 
     SettingDoor {
@@ -85,6 +92,19 @@ TestCase {
         fakeWindow.parametersPage.asked = []
         fakeWindow.sitesPage = Qt.createQmlObject("import QtQuick; QtObject { property var asked: []; function openSettings(open, key) { asked = asked.concat([[open, key]]) } }", root)
         fakeWindow.accountsPage = Qt.createQmlObject("import QtQuick; QtObject { property var asked: []; function openSettings(open, key) { asked = asked.concat([[open, key]]) } }", root)
+    }
+
+    // The rules: their own page since 5 December 2026, wherever a link to Settings ▸ Rules was
+    // written (`settings:rules`, a notice's `sioul:settings/rules`, a retired route's link).
+    function test_the_rules_open_their_own_page() {
+        fakeWindow.rulesShown = 0
+        door.open("rules")
+        compare(fakeWindow.page, 19)
+        door.open("rules.presets")
+        compare(fakeWindow.rulesShown, 2)
+        compare(fakeWindow.parametersPage.asked, [], "never Settings")
+        door.open("rulesy")
+        compare(fakeWindow.parametersPage.asked, ["rulesy"], "another key stays Settings'")
     }
 
     // Bitwarden: Accounts, its password manager's card; the vault's own key opens it.

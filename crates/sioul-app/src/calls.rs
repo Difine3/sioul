@@ -631,7 +631,7 @@ fn contact_of(senders: &Senders, key: &str, hidden: bool) -> Option<sioul_core::
 
 /// This phone's new calls (`fresh`, oldest first) given to the rules about
 /// calls (`sioul_core::wiring::call`: the presets "missed-call-task" and
-/// "call-closes-task" of Settings ▸ Rules ▸ Presets, and your own rules
+/// "call-closes-task" of the Rules page, and your own rules
 /// about calls): the tasks made so before found in every list you can write
 /// by their own lines, a new one written in the usual list (Tasks ⚙), each
 /// change as the rules say it; then each act, once written, in this device's

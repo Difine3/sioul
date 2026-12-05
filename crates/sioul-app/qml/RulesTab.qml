@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-// Settings ▸ Rules (« Règles »; docs/rules.md, "The view"): one table, a
+// The Rules page's table (RulesPage.qml, « Règles »; docs/rules.md, "The view"): one table, a
 // row per rule and five columns: on or off, When (what happens), its
 // conditions, Then (what it does), and a mark. A click on a column's head
 // sorts by it, a second click the other way round; a search field and two
@@ -783,7 +783,7 @@ ColumnLayout {
         implicitHeight: rowsColumn.implicitHeight
         activeFocusOnTab: true
         Accessible.role: Accessible.Table
-        Accessible.name: tab.sioul.text("settings-tab-rules")
+        Accessible.name: tab.sioul.text("ui-rules")
         Accessible.description: tab.sioul.text("rules-select-help")
 
         // The row the keyboard is on, by its place among the rows shown, and its rule.

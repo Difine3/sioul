@@ -5,7 +5,9 @@
 // draws and the keys Ctrl+1 to Ctrl+0 follow (main.qml): Porch, Health,
 // Projects (the umbrella of what follows), Mail, Texts, Agenda, Tasks,
 // Contacts, Notes, Papers, Sites, Bookmarks, Letters, Time, Budgets,
-// Supplies, then Clients once they have a page of their own. Only the order
+// Supplies, then Rules, last (the owner's word of 5 December 2026: a
+// central feature, found at once). Clients come before Rules once they have
+// a page of their own. Only the order
 // the menu draws: each place keeps its page's number (`page`), which the code
 // and the tour use everywhere. A place that is not here on this device is
 // left out and the others keep their order: Texts where the device has
@@ -38,9 +40,10 @@ QtObject {
         { page: 15, name: "ui-letters", iconName: "mail-read" },
         { page: 8, name: "ui-time", iconName: "clock" },
         { page: 9, name: "ui-budgets", iconName: "wallet-open" },
-        { page: 17, name: "ui-supplies", iconName: "package-x-generic" }
-        // Clients, last, once they have a page of their own (today a client's
-        // profile is on their contact's page or their project's).
+        { page: 17, name: "ui-supplies", iconName: "package-x-generic" },
+        // Clients here, before Rules, once they have a page of their own (today a
+        // client's profile is on their contact's page or their project's).
+        { page: 19, name: "ui-rules", iconName: "run-build" }
     ]
     // The places this device shows, in that order.
     readonly property var shown: order.all.filter(place => (place.page !== 14 || order.telephony !== true) && (place.page !== 18 || order.android !== true))

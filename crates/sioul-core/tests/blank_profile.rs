@@ -138,7 +138,7 @@ fn first_steps(phone: Option<&config::Phone>, base: &Path) {
     let kept = wallet.file_path(wallet.get(&paper).unwrap()).unwrap();
     assert_eq!(files::read(&kept).unwrap(), b"%PDF-1.7 a stand-in", "{}", kept.display());
 
-    // A rule (Settings ▸ Rules ▸ New rule).
+    // A rule (the Rules page ▸ Add a rule).
     let rules = sioul_core::wiring::store::path();
     let rule = sioul_core::wiring::store::Rules::parse(&rules, "version = 1\n\n[[rule]]\nwhen.type = \"message\"\nwhen.event = \"arrives\"\nwhen.if = [{ field = \"subject\", test = \"has-words\", value = [\"avis\"] }]\nthen.type = \"none\"\nthen.action = \"tell\"\n").unwrap().rules.remove(0);
     let made = sioul_core::wiring::store::Rules::change(&rules, |list| list.put(rule, 1_800_000_000)).unwrap().unwrap();

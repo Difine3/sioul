@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-//! Settings ▸ Rules in the window (docs/rules.md, "The view"; the rules
+//! The Rules page in the window (docs/rules.md, "The view"; the rules
 //! themselves are `sioul_core::wiring`).
 //!
 //! - `view`: the one list, grouped by what happens, the rules that share a
@@ -150,7 +150,7 @@ pub(crate) fn switch_preset(qt: &QtThread, shared: &Arc<Shared>, id: String, on:
 
 // ---------------------------------------------------------------- the list
 
-/// Settings ▸ Rules as a table (`RulesTab.qml`): one row per rule, its
+/// The Rules page as a table (`RulesTab.qml`): one row per rule, its
 /// columns already in words, and what the card opened on a row needs.
 #[derive(Serialize, Default)]
 struct View {
@@ -390,7 +390,7 @@ fn place_of(source: &readers::Source, names: &words::Names) -> (String, String, 
     }
 }
 
-/// The table as Settings ▸ Rules shows it (`View`, as JSON). It reads the
+/// The table as the Rules page shows it (`View`, as JSON). It reads the
 /// rules, their acts, the projects, the ledger and the topics through the
 /// store: made off the window's thread (`ask("rules-view")`, docs/store.md,
 /// "Threads").
@@ -1029,7 +1029,7 @@ pub(crate) fn remove(qt: &QtThread, shared: &Arc<Shared>, id: &str) {
     }
 }
 
-/// Several rules removed at once (Settings ▸ Rules, a selection): asked once
+/// Several rules removed at once (the Rules page, a selection): asked once
 /// by the table, said once, and one Undo puts them all back as they were,
 /// each route a removal retired put back too. A rule a newer Sioul wrote is
 /// left (its own row removes it, asked first); a preset's row is no rule and

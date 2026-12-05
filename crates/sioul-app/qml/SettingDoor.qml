@@ -8,8 +8,10 @@
 // the page is shown, its ⚙ opened at the setting; Bitwarden's are the
 // Accounts page's card. Every other one is in Settings, at its tab
 // (ParametersPage.qml's `showSetting`, which also knows the older keys).
-// The window's pages are made the first time they are shown: each is asked
-// for once its page number is set.
+// The rules are a page of their own since 5 December 2026 (RulesPage.qml):
+// "rules", and any key under it, opens that page, wherever the link was
+// written before (Settings ▸ Rules). The window's pages are made the first
+// time they are shown: each is asked for once its page number is set.
 
 import QtQuick
 
@@ -41,6 +43,10 @@ QtObject {
     }
 
     function open(key) {
+        if (key === "rules" || key.startsWith("rules.")) {
+            door.window.showRules()
+            return
+        }
         const view = door.sioul.settingPage(key) || ""
         const place = door.here(view) ? door.pages[view] : undefined
         if (place === undefined) {

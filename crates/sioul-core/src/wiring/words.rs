@@ -2,7 +2,7 @@
 // Copyright © 2026 Aurélien Pierre
 
 //! A rule in words (docs/rules.md, "One sentence"): the one place that makes
-//! every sentence a rule shows. The list of Settings ▸ Rules, the editor's
+//! every sentence a rule shows. The list of the Rules page, the editor's
 //! summary, the status line, a rule's history and the readers of what exists
 //! (projects' routes, budgets' mail rules, mail filters, topics' senders)
 //! all say a rule through `sentence`, or through its two halves,

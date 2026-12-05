@@ -104,7 +104,7 @@ Item {
         // as drawn, the others have no key.
         function test_the_places_in_the_menus_order() {
             const places = createTemporaryObject(placesComponent, root)
-            compare(names(places).join(" "), "ui-porch ui-health ui-projects ui-mail texts-page-title ui-agenda ui-tasks ui-contacts ui-notes ui-papers ui-sites ui-bookmarks ui-letters ui-time ui-budgets ui-supplies")
+            compare(names(places).join(" "), "ui-porch ui-health ui-projects ui-mail texts-page-title ui-agenda ui-tasks ui-contacts ui-notes ui-papers ui-sites ui-bookmarks ui-letters ui-time ui-budgets ui-supplies ui-rules")
             compare(places.repeater.itemAt(0).keys, "Ctrl+1")
             compare(places.repeater.itemAt(2).keys, "Ctrl+3", "Projects")
             compare(places.repeater.itemAt(9).keys, "Ctrl+0", "Papers, the tenth")

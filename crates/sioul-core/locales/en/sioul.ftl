@@ -4006,8 +4006,8 @@ set-words-add = Add a word
 set-routes = This project's routes
 set-routes-help = Mail goes to this project when one route matches: every line filled in a route must match. Several words or domains on a line: any one of them. A reply in the conversation of a message of the project goes with it.
 set-route = Route
-set-route-retired = A rule does this route's work now: change it in Settings ▸ Rules. Its words stay here for your devices on an older Sioul.
-set-route-open-rule = Open Settings ▸ Rules
+set-route-retired = A rule does this route's work now: change it in Rules, the last place of the menu. Its words stay here for your devices on an older Sioul.
+set-route-open-rule = Open Rules
 set-route-domains = From the domains
 set-route-addresses = From the addresses
 set-route-subject = Words in the subject
@@ -8611,7 +8611,7 @@ words-line-folders-help = A folder with one of these names, when its server does
 words-line-brands = Borrowed names
 words-line-brands-help = A sender who shows one of these names from outside its domains is set aside as borrowing it. A name that is also an everyday word or a place counts only alone or beside the words of a service (“Apple Support”), so that “Orange County Library” is someone's own. Take a name away, and its lookalikes reach you.
 words-line-kinds = What a message is
-words-line-kinds-help = Mail with these words in its subject or its first lines is recognised as a refused payment, a sign-in notice, something waiting on a site, a parcel, a delivery report or a renewal: your rules can follow each kind (Settings ▸ Rules). Take a word away, and such mail is not recognised so.
+words-line-kinds-help = Mail with these words in its subject or its first lines is recognised as a refused payment, a sign-in notice, something waiting on a site, a parcel, a delivery report or a renewal: your rules can follow each kind (Rules, the last place of the menu). Take a word away, and such mail is not recognised so.
 words-list-kinds-payment-refused = A payment refused
 words-list-kinds-sign-in-notice = Someone signed in
 words-list-kinds-site-waits = Something waits on a site
@@ -10570,6 +10570,7 @@ hours-task-follow = Follow them
 
 ## Supplies (docs/supplies.md): what is used up or sold, and what is left of it.
 ui-supplies = Supplies
+ui-rules = Rules
 supplies-help = What you use up or sell (stamps, envelopes, cards, cat food), and how many are left. Each is counted from what came in and what your tasks used; a task can say what it will use, and finishing it takes that out. When one runs low, a task to resupply is made, once.
 supplies-new = New supply
 supplies-tab-now = For now
@@ -11026,10 +11027,11 @@ rules-runs-filter = Runs on the server at each fetch, on whichever device fetche
 rules-runs-topic = Read each time mail's topics are given.
 rules-file-type-any = Every attachment
 rules-for-me = You
-# Settings ▸ Rules: "when this happens, do that" (docs/rules.md, RulesTab.qml, RuleEditor.qml).
+# Rules, the last place of the menu: "when this happens, do that" (docs/rules.md, RulesTab.qml, RuleEditor.qml).
 settings-tab-rules = Rules
-settings-about-rules = When something happens, what Sioul does: your rules, and those kept with your projects, budgets, filters and topics.
-rules-about = Each rule says what Sioul does when something happens: one row each. Press a column's head to sort by it; a row opens its card, where it is changed and says what it did lately. A rule acts on what comes after it is saved; each thing it does is said once, with Undo.
+settings-about-rules = The rules have their own place now, the last of the menu: one link to it.
+settings-rules-link = The rules have their own place, Rules, the last of the menu: open it
+rules-about = Rules say what Sioul does by itself when something happens, and how the things it keeps tie to one another: one rule a row, each thing it does said once, with Undo.
 rules-none = No rule yet. Add one here, or from a message: “Make a rule from this…” in its menu.
 rules-add = Add a rule…
 rules-switch = This rule on

@@ -4037,8 +4037,8 @@ set-words-add = Ajouter un mot
 set-routes = Les règles de ce projet
 set-routes-help = Les courriels vont dans ce projet quand une règle correspond : chaque ligne remplie d’une règle doit correspondre. Plusieurs mots ou domaines sur une ligne : l’un d’eux suffit. Une réponse dans la conversation d’un courriel du projet le suit.
 set-route = Règle
-set-route-retired = Une règle fait maintenant le travail de cette route : changez-la dans Paramètres ▸ Règles. Ses mots restent ici pour vos appareils sur un Sioul plus ancien.
-set-route-open-rule = Ouvrir Paramètres ▸ Règles
+set-route-retired = Une règle fait maintenant le travail de cette route : changez-la dans Règles, la dernière place du menu. Ses mots restent ici pour vos appareils sur un Sioul plus ancien.
+set-route-open-rule = Ouvrir les règles
 set-route-domains = Des domaines
 set-route-addresses = Des adresses
 set-route-subject = Mots dans le sujet
@@ -8666,7 +8666,7 @@ words-line-folders-help = Un dossier qui porte l’un de ces noms, quand son ser
 words-line-brands = Noms empruntés
 words-line-brands-help = Un expéditeur qui affiche l’un de ces noms hors de ses domaines est mis de côté comme l’empruntant. Un nom qui est aussi un mot courant ou un lieu ne compte que seul ou à côté des mots d’un service (« Service client Orange »), si bien que « Café de la Poste » est le nom de quelqu’un. Retirez un nom, et ses imitations vous parviennent.
 words-line-kinds = Ce qu’est un courriel
-words-line-kinds-help = Un courriel qui porte ces mots dans son objet ou ses premières lignes est reconnu comme un paiement refusé, une alerte de connexion, quelque chose qui attend sur un site, un colis, un avis de non-remise ou un renouvellement : vos règles peuvent suivre chacun de ces types (Paramètres ▸ Règles). Retirez un mot, et un tel courriel n’est plus reconnu ainsi.
+words-line-kinds-help = Un courriel qui porte ces mots dans son objet ou ses premières lignes est reconnu comme un paiement refusé, une alerte de connexion, quelque chose qui attend sur un site, un colis, un avis de non-remise ou un renouvellement : vos règles peuvent suivre chacun de ces types (Règles, la dernière place du menu). Retirez un mot, et un tel courriel n’est plus reconnu ainsi.
 words-list-kinds-payment-refused = Un paiement refusé
 words-list-kinds-sign-in-notice = Une connexion à votre compte
 words-list-kinds-site-waits = Quelque chose attend sur un site
@@ -11014,6 +11014,7 @@ hours-task-follow = Les suivre
 
 ## Stocks (docs/supplies.md) : ce qui s’use ou se vend, et ce qu’il en reste.
 ui-supplies = Stocks
+ui-rules = Règles
 supplies-help = Ce que vous utilisez ou vendez (timbres, enveloppes, cartes, nourriture du chat), et combien il en reste. Chaque article est compté à partir de ce qui est arrivé et de ce que vos tâches ont utilisé ; une tâche peut dire ce qu’elle utilisera, et la terminer le retire. Quand l’un baisse, une tâche pour réapprovisionner est créée, une fois.
 supplies-new = Nouvel article
 supplies-tab-now = Pour maintenant
@@ -11470,10 +11471,11 @@ rules-runs-filter = Agit sur le serveur à chaque relève, sur l’appareil qui 
 rules-runs-topic = Lue chaque fois que les thèmes du courrier sont donnés.
 rules-file-type-any = Toutes les pièces jointes
 rules-for-me = Vous
-# Paramètres ▸ Règles : « quand ceci arrive, faire cela » (docs/rules.md, RulesTab.qml, RuleEditor.qml).
+# Règles, la dernière place du menu : « quand ceci arrive, faire cela » (docs/rules.md, RulesTab.qml, RuleEditor.qml).
 settings-tab-rules = Règles
-settings-about-rules = Quand quelque chose arrive, ce que fait Sioul : vos règles, et celles gardées avec vos projets, vos budgets, vos filtres et vos thèmes.
-rules-about = Chaque règle dit ce que fait Sioul quand quelque chose arrive : une ligne chacune. Appuyez sur le titre d’une colonne pour trier par elle ; une ligne ouvre sa fiche, où elle se change et dit ce qu’elle a fait dernièrement. Une règle agit sur ce qui vient après son enregistrement ; chaque chose qu’elle fait est dite une fois, avec Annuler.
+settings-about-rules = Les règles ont maintenant leur propre place, la dernière du menu : un lien y mène.
+settings-rules-link = Les règles ont leur propre place, Règles, la dernière du menu : l’ouvrir
+rules-about = Les règles disent ce que Sioul fait de lui-même quand quelque chose arrive, et comment les choses qu’il garde se rattachent les unes aux autres : une règle par ligne, chaque chose qu’elle fait dite une fois, avec Annuler.
 rules-none = Pas encore de règle. Ajoutez-en une ici, ou depuis un courriel : « Faire une règle de ceci… » dans son menu.
 rules-add = Ajouter une règle…
 rules-switch = Cette règle active

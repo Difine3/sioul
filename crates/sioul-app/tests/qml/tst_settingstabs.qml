@@ -53,6 +53,7 @@ Item {
                 "settings-tab-hours": "Hours",
                 "settings-tab-attention": "What reaches you",
                 "settings-tab-rules": "Rules",
+                "settings-rules-link": "The rules have their own place, Rules, the last of the menu: open it",
                 "settings-tab-words": "Words",
                 "settings-tab-reminders": "Reminders",
                 "settings-tab-pauses": "Pauses",
@@ -65,7 +66,7 @@ Item {
                 "settings-about-look": "Language, colours, the places' names, passwords as you type, how long text reads.",
                 "settings-about-hours": "Time zone, working hours, hours for your admin, meals and the night, time off.",
                 "settings-about-attention": "Who reaches you, and when; Sioul's own notices; do not disturb on every device.",
-                "settings-about-rules": "When something happens, what Sioul does: your rules, and those kept with your projects, budgets, filters and topics.",
+                "settings-about-rules": "The rules have their own place now, the last of the menu: one link to it.",
                 "settings-about-words": "The words Sioul looks for in mail, papers, calls and tasks, in your languages.",
                 "settings-about-reminders": "Reminders of dates asked, with Sioul's window closed too.",
                 "settings-about-pauses": "Free time and the pause: when work ends, what helps you, the pause's screen.",
@@ -188,6 +189,14 @@ Item {
             sioul: mock
             theme: phoneTheme
             android: true
+        }
+    }
+
+    Component {
+        id: rulesSpy
+
+        SignalSpy {
+            signalName: "rulesAsked"
         }
     }
 
@@ -363,6 +372,26 @@ Item {
                     tryVerify(() => named(page, "reachesTab").length === 1, 3000, key + ": What reaches you")
                     tryCompare(named(page, "reachesTab")[0], "view", view, 3000, key)
                 }
+            }
+        }
+
+        // The rules have their own page since 5 December 2026 (RulesPage.qml): where their tab stood,
+        // one flat link to it and nothing else, which asks the window for that page. On a computer and
+        // on a phone.
+        function test_the_rules_tab_is_one_link_to_their_page() {
+            mock.language = "en"
+            for (const page of [wide, narrow]) {
+                const spy = createTemporaryObject(rulesSpy, root, { target: page })
+                page.open("rules")
+                compare(page.shown.length, 0, "no setting of its own")
+                compare(named(page, "rulesTab").length, 0, "no table in Settings")
+                const link = one(page, "settingsRulesLink")
+                verify(link.visible, "the link shows")
+                compare(link.text, "The rules have their own place, Rules, the last of the menu: open it")
+                link.activated()
+                compare(spy.count, 1, "the window asked for the Rules page")
+                page.open("look")
+                verify(!link.visible, "only in its own tab")
             }
         }
 

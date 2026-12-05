@@ -7,7 +7,7 @@
 //! what its setting did, and the rules an older Sioul saved are brought to
 //! this one's shape. Nothing converts by itself: `plan` says what each
 //! setting becomes and what stays where it is and why (`sioul rules migrate
-//! --dry-run`, Settings ▸ Rules ▸ "See what changes"); `apply` does it as one
+//! --dry-run`, the Rules page ▸ "See what changes"); `apply` does it as one
 //! change of the list, which `undo` takes back whole.
 //!
 //! One converter per older format:

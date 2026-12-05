@@ -366,7 +366,7 @@ pub fn for_view(view: &str, config: &Config, tr: &Translator, lists: &[(String, 
             b.group = tr.text("set-calls-group", None);
             b.push("porch.calls", "porch-calls", Kind::Bool, SettingValue::Bool(config.porch.calls));
             // The voicemail threshold: which calls of yours reached them, for the Porch's list and the
-            // rules about calls (the tasks a call makes are the presets', Settings ▸ Rules ▸ Presets).
+            // rules about calls (the tasks a call makes are the presets', the Rules page).
             let seconds = crate::calls::threshold(config);
             let mut offered = crate::calls::VOICEMAIL_SECONDS.to_vec();
             if !offered.contains(&seconds) {

@@ -205,11 +205,11 @@ SioulWindow {
     }
 
     // Each page's name, by its place in the pages' stack.
-    readonly property var pageNames: ["ui-porch", "ui-tasks", "ui-mail", "ui-sites", "ui-agenda", "ui-contacts", "ui-notes", "ui-projects", "ui-time", "ui-budgets", "ui-health", "ui-accounts", "ui-parameters", "ui-papers", "texts-page-title", "ui-letters", "ui-ties", "ui-supplies", "ui-bookmarks"]
+    readonly property var pageNames: ["ui-porch", "ui-tasks", "ui-mail", "ui-sites", "ui-agenda", "ui-contacts", "ui-notes", "ui-projects", "ui-time", "ui-budgets", "ui-health", "ui-accounts", "ui-parameters", "ui-papers", "texts-page-title", "ui-letters", "ui-ties", "ui-supplies", "ui-bookmarks", "ui-rules"]
     // Each page is made when it is first shown, then kept: the window opens
     // with the Porch alone, and a page asked for (a link, "New") is made
     // before it is used, as the page is set first.
-    property var made: sioul.grabFolder() !== "" && !["memory", "rest", "rest-shared", "speed", "window-reads"].includes(sioul.grabSteps()) ? ({ 0: true, 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true, 8: true, 9: true, 10: true, 11: true, 12: true, 13: true, 14: true, 15: true, 16: true, 17: true, 18: true }) : ({ 0: true })
+    property var made: sioul.grabFolder() !== "" && !["memory", "rest", "rest-shared", "speed", "window-reads"].includes(sioul.grabSteps()) ? ({ 0: true, 1: true, 2: true, 3: true, 4: true, 5: true, 6: true, 7: true, 8: true, 9: true, 10: true, 11: true, 12: true, 13: true, 14: true, 15: true, 16: true, 17: true, 18: true, 19: true }) : ({ 0: true })
     onPageChanged: {
         window.placesOpen = false
         // On a phone the card covers the page: the page asked for shows (review of 590eb18, M3).
@@ -223,10 +223,10 @@ SioulWindow {
     // Each page's file, read the first time it is made (setSource, for their
     // required properties): what it imports (maps, PDFs, sites, sounds) is
     // loaded then, not as the window opens. Android has its own Sites page.
-    readonly property var pageFiles: ["PorchPage.qml", "TasksPage.qml", "MailPage.qml", Qt.platform.os === "android" ? "android/SitesPage.qml" : "SitesPage.qml", "AgendaPage.qml", "ContactsPage.qml", "NotesPage.qml", "ProjectsPage.qml", "TimePage.qml", "BudgetsPage.qml", "HealthPage.qml", "AccountsPage.qml", "ParametersPage.qml", "PapersPage.qml", "TextsPage.qml", "LettersPage.qml", "ChainPage.qml", "SuppliesPage.qml", Qt.platform.os === "android" ? "" : "BookmarksPage.qml"]
+    readonly property var pageFiles: ["PorchPage.qml", "TasksPage.qml", "MailPage.qml", Qt.platform.os === "android" ? "android/SitesPage.qml" : "SitesPage.qml", "AgendaPage.qml", "ContactsPage.qml", "NotesPage.qml", "ProjectsPage.qml", "TimePage.qml", "BudgetsPage.qml", "HealthPage.qml", "AccountsPage.qml", "ParametersPage.qml", "PapersPage.qml", "TextsPage.qml", "LettersPage.qml", "ChainPage.qml", "SuppliesPage.qml", Qt.platform.os === "android" ? "" : "BookmarksPage.qml", "RulesPage.qml"]
     onMadeChanged: window.makePages()
     function makePages() {
-        const loaders = [porchPageLoader, tasksPageLoader, mailPageLoader, sitesPageLoader, agendaPageLoader, contactsPageLoader, notesPageLoader, projectsPageLoader, timePageLoader, budgetsPageLoader, healthPageLoader, accountsPageLoader, parametersPageLoader, papersPageLoader, textsPageLoader, lettersPageLoader, chainPageLoader, suppliesPageLoader, bookmarksPageLoader]
+        const loaders = [porchPageLoader, tasksPageLoader, mailPageLoader, sitesPageLoader, agendaPageLoader, contactsPageLoader, notesPageLoader, projectsPageLoader, timePageLoader, budgetsPageLoader, healthPageLoader, accountsPageLoader, parametersPageLoader, papersPageLoader, textsPageLoader, lettersPageLoader, chainPageLoader, suppliesPageLoader, bookmarksPageLoader, rulesPageLoader]
         for (let i = 0; i < loaders.length; i++) {
             // A computer's page alone (Bookmarks) has no file on a phone.
             if (window.made[i] !== true || loaders[i].status !== Loader.Null || window.pageFiles[i] === "")
@@ -263,6 +263,8 @@ SioulWindow {
     readonly property var suppliesPage: suppliesPageLoader.item
     // Bookmarks: knowledge about the world, captured web pages and files (BookmarksPage.qml), on computers.
     readonly property var bookmarksPage: bookmarksPageLoader.item
+    // Rules: what Sioul does by itself when something happens, the last place (RulesPage.qml).
+    readonly property var rulesPage: rulesPageLoader.item
     // The page it was opened from, which Back gives again.
     property int chainFrom: 0
     // The thing last shown with its card's buttons (ThingActions.qml), whose ties Ctrl+G opens.
@@ -914,6 +916,12 @@ SioulWindow {
 
     // A paper letter on its page (LettersPage.qml), its card in view: from
     // the Porch's row, a link, a reminder. Made the first time if need be.
+    // The Rules page (RulesPage.qml): where Settings ▸ Rules led before, and every door to it.
+    function showRules() {
+        cardHost.leave()
+        window.page = 19
+    }
+
     function openLetter(id) {
         cardHost.leave()
         window.page = 15
@@ -1039,7 +1047,7 @@ SioulWindow {
         // Who may reach you on one channel: Settings ▸ What reaches you ▸ By person, at that channel.
         else if (item.kind === "reach-mail" || item.kind === "reach-calls" || item.kind === "reach-messages")
             window.showParameters("attention." + item.kind.slice("reach-".length))
-        // A rule kept in Mail ⚙ (Settings ▸ Rules): "mail-settings:mail.filter", "mail-settings:topics.list".
+        // A rule kept in Mail ⚙ (a row of the Rules page): "mail-settings:mail.filter", "mail-settings:topics.list".
         else if (item.kind.startsWith("mail-settings:"))
             window.openMailSetting(item.kind.slice("mail-settings:".length))
         // A setting, from another tab's link: "settings:attention.pause", What reaches you at the pause's card.
@@ -1656,6 +1664,10 @@ SioulWindow {
 
         function onTryPause() {
             pauseCover.trial = true
+        }
+        // The link where the rules' tab stood: the Rules page.
+        function onRulesAsked() {
+            window.showRules()
         }
     }
 
@@ -6169,13 +6181,13 @@ SioulWindow {
             // Settings ▸ Words (docs/words.md): the lines, a line's page, a word
             // added and one taken away, a brand of your own, back to the defaults,
             // German read too, and the way there from the Filed lane's ⚙.
-            // Settings ▸ Rules (docs/rules.md): the table with your rules and those kept elsewhere, several
+            // The Rules page (docs/rules.md): the table with your rules and those kept elsewhere, several
             // rows chosen with their bar (the demo's routes, a route that makes tasks, its budgets' mail rules, its filters, its
             // topics' senders), a rule's card with what it did lately, the editor at each step (what happens
             // first, on any object) and its preview, a rule from a message, "Add a rule…" with its presets as
             // templates, a preset's card, the table narrowed and sorted.
             function rulesTab() {
-                return parametersPage ? parametersPage.rules : null
+                return window.rulesPage ? window.rulesPage.table : null
             }
             function rulesEditor() {
                 const tab = grabber.rulesTab()
@@ -6203,10 +6215,23 @@ SioulWindow {
                         sioul.status = sioul.setMailFilters(JSON.stringify(grabber.demoFilters()), "")
                 },
                 () => grabber.demoRules(),
-                () => window.showParameters("rules"),
+                () => window.showRules(),
                 () => {},
                 () => {},
                 () => grabber.save("rules-list"),
+                // The whole window: the places with Rules last and chosen, the page open on its sentence and
+                // table; on a phone, then its menu pulled out, Rules at its foot.
+                () => grabber.saveWindow("rules-page"),
+                () => {
+                    if (window.compact)
+                        window.placesOpen = true
+                },
+                () => {},
+                () => {
+                    if (window.compact)
+                        grabber.saveWindow("rules-menu")
+                },
+                () => window.placesOpen = false,
                 // Several rows chosen at once, their bar above the table.
                 () => {
                     const tab = grabber.rulesTab()
@@ -6234,10 +6259,10 @@ SioulWindow {
                     if (grabber.rulesEditor())
                         grabber.rulesEditor().close()
                 },
-                () => parametersPage.scrollBy(0.5),
+                () => window.rulesPage.scrollBy(0.5),
                 () => {},
                 () => grabber.save("rules-list-more"),
-                () => parametersPage.scrollBy(1),
+                () => window.rulesPage.scrollBy(1),
                 () => {},
                 () => grabber.save("rules-list-end"),
                 // The editor, new: what happens first (the objects, then a message's events), then at each step.
@@ -6331,7 +6356,7 @@ SioulWindow {
                 },
                 // The table searched and narrowed: the rules kept in a project, sorted by what they do.
                 () => {
-                    parametersPage.scrollBy(-2)
+                    window.rulesPage.scrollBy(-2)
                     const tab = grabber.rulesTab()
                     tab.thenFilter = "message/tie-to-project"
                     tab.sortBy("then")
@@ -7024,7 +7049,7 @@ SioulWindow {
             property var tourOpened: []
             readonly property var tourTicks: Array(2400).fill(() => grabber.tourTick())
             // The places in the menu's order (PlaceOrder.qml), by page; Health, Accounts and Settings have parts of their own.
-            readonly property var tourPlaces: [[0, "porch"], [7, "projects"], [2, "mail"], [14, "texts"], [4, "agenda"], [1, "tasks"], [5, "contacts"], [6, "notes"], [13, "papers"], [3, "sites"], [15, "letters"], [8, "time"], [9, "money"], [17, "supplies"]]
+            readonly property var tourPlaces: [[0, "porch"], [7, "projects"], [2, "mail"], [14, "texts"], [4, "agenda"], [1, "tasks"], [5, "contacts"], [6, "notes"], [13, "papers"], [3, "sites"], [15, "letters"], [8, "time"], [9, "money"], [17, "supplies"], [19, "rules"]]
 
             function tourTick() {
                 if (!grabber.tourStarted) {
@@ -8328,6 +8353,9 @@ SioulWindow {
                     }
                     Loader {
                         id: bookmarksPageLoader
+                    }
+                    Loader {
+                        id: rulesPageLoader
                     }
                 }
 
