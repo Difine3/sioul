@@ -1,5 +1,5 @@
 ---
-description: Les règles dans Sioul – l’automatisation à travers les choses que garde Sioul, chacune dans son propre standard ouvert – sur un événement, une règle fait ce que vous avez dit une fois – un appel manqué devient une tâche qui se clôt une fois que vous vous êtes parlé, un courriel rejoint son projet ou fait une tâche ; sur vos propres appareils, sans serveur, scellé entre eux ; un seul tableau dans la page Règles, la dernière place du menu ; chaque action dite une fois avec Annuler ; ce qu’une règle ne fait jamais.
+description: Les règles dans Sioul – l’automatisation à travers les choses que garde Sioul, chacune dans son propre standard ouvert – sur un événement, une règle fait ce que vous avez dit une fois – un appel manqué devient une tâche qui se clôt une fois que vous vous êtes parlé, un courriel rejoint son projet ou fait une tâche ; sur vos propres appareils, sans serveur, scellé entre eux ; un seul tableau dans la page Règles, dans la barre avec Comptes et Paramètres ; chaque action dite une fois avec Annuler ; ce qu’une règle ne fait jamais.
 ---
 
 # Les règles {#rules}
@@ -28,13 +28,13 @@ Certains liens ne demandent aucune règle : la fiche d’un contact liste chaq
 
 ## En bref {#in-short}
 
-Une règle dit ce que fait Sioul quand quelque chose arrive, en une phrase : « Quand un courriel arrive du domaine impots.example avec « avis » dans son objet : le rattacher au projet Impôts 2025. ». La page **Règles**, la dernière place du menu, les tient toutes en un seul tableau, sous une phrase qui dit ce que font les règles : une ligne par règle, ses colonnes **Active**, **Quand** (ce qui arrive), **Si** (ses conditions), **Alors** (ce qu’elle fait) et une marque. Une ligne ouvre sa fiche, où la règle s’active ou s’éteint, se change, se duplique ou se retire, et dit ce qu’elle a fait dernièrement. Plusieurs lignes choisies à la fois s’activent, s’éteignent, se dupliquent ou se retirent ensemble. **Ajouter une règle…**, ou **Nouveau ▾ ▸ Une règle** depuis n’importe quelle page, ouvre la fiche d’une nouvelle règle : elle demande d’abord ce qui arrive, sur n’importe quelle chose, et propose les préréglages qui la remplissent.
+Une règle dit ce que fait Sioul quand quelque chose arrive, en une phrase : « Quand un courriel arrive du domaine impots.example avec « avis » dans son objet : le rattacher au projet Impôts 2025. ». La page **Règles**, dans la barre avec Comptes et Paramètres au pied des places, les tient toutes en un seul tableau, sous une phrase qui dit ce que font les règles : une ligne par règle, ses colonnes **Active**, **Quand** (ce qui arrive), **Si** (ses conditions), **Alors** (ce qu’elle fait) et une marque. Une ligne ouvre sa fiche, où la règle s’active ou s’éteint, se change, se duplique ou se retire, et dit ce qu’elle a fait dernièrement. Plusieurs lignes choisies à la fois s’activent, s’éteignent, se dupliquent ou se retirent ensemble. **Ajouter une règle…**, ou **Nouveau ▾ ▸ Une règle** depuis n’importe quelle page, ouvre la fiche d’une nouvelle règle : elle demande d’abord ce qui arrive, sur n’importe quelle chose, et propose les préréglages qui la remplissent.
 
 Une règle agit sur ce qui vient après son enregistrement, jamais sur ce qui était là avant. Chaque chose qu’elle fait est dite une fois dans la ligne d’état, avec **Annuler**.
 
 <figure markdown="span">
-  [![La page Règles sur un ordinateur : les places à gauche, Règles la dernière et choisie ; le nom de la page, une phrase qui dit ce que font les règles, la ligne « neuf anciens réglages peuvent devenir des règles. » avec Voir ce qui change et Convertir, Ajouter une règle…, la recherche et les deux listes, puis le tableau : Active, Quand, Si, Alors et Marque, une ligne par règle, celles gardées à leur propre place marquées ↗ et les préréglages que Sioul fait tourner marqués ★.](../assets/screens/fr/rules-page.png){ loading=lazy }](../assets/screens/fr/rules-page.png "Ouvrir l’image en grand")
-  <figcaption>La page Règles, la dernière place du menu.</figcaption>
+  [![La page Règles sur un ordinateur : les places à gauche, Règles choisie dans la barre à leur pied, après Comptes ; le nom de la page, une phrase qui dit ce que font les règles, la ligne « neuf anciens réglages peuvent devenir des règles. » avec Voir ce qui change et Convertir, Ajouter une règle…, la recherche et les deux listes, puis le tableau : Active, Quand, Si, Alors et Marque, une ligne par règle, celles gardées à leur propre place marquées ↗ et les préréglages que Sioul fait tourner marqués ★.](../assets/screens/fr/rules-page.png){ loading=lazy }](../assets/screens/fr/rules-page.png "Ouvrir l’image en grand")
+  <figcaption>La page Règles, ouverte depuis la barre avec Comptes et Paramètres.</figcaption>
 </figure>
 
 <figure markdown="span">
@@ -171,7 +171,7 @@ Ce qui n’est pas encore consigné : aucun essai avec des technologies d’as
 
 ## Pourquoi c’est ainsi {#why-it-works-this-way}
 
-- **Une place à elles, la dernière du menu.** Les règles agissent à travers tout ce que tiennent les autres places : elles viennent donc après toutes, à un pas comme n’importe quelle place, plutôt que parmi les paramètres. Ce que Sioul fait de lui-même est au cœur de Sioul, pas une préférence.
+- **Dans la barre avec Comptes et Paramètres.** Les règles ne tiennent aucune chose à elles, seulement ce que Sioul fait entre vos choses : elles ne sont donc pas parmi les places des choses ; elles sont à un pas au pied des places, juste après Comptes, plutôt que dans les paramètres.
 - **À travers les standards, pas dans un seul.** Un filtre de courriel déplace un courriel dans votre boîte. Une règle agit à travers : un appel fait une tâche, un courriel va à son projet ou apporte sa tâche. C’est pourquoi une règle part de n’importe quel type de chose, et pourquoi ce qu’elle a fait peut toujours être annulé.
 - **Sur vos appareils.** Un service qui fait tourner vos règles sur ses serveurs doit lire vos courriels et connaître vos contacts. Sioul les fait tourner là où sont déjà vos données, et ce qui voyage entre vos appareils est d’abord scellé.
 - **Une nouvelle règle demande d’abord ce qui arrive, sur n’importe quoi.** Les règles ne portent pas que sur les courriels : partir d’une fiche pleine des champs d’un courriel donnait à chaque règle l’air d’un filtre de courriel. Demander d’abord ce qui arrive, sur n’importe quelle chose que Sioul garde, puis montrer les champs propres à cette chose, garde la fiche courte et laisse de nouvelles sortes de choses rejoindre la liste en déclarant ce qui peut leur arriver.

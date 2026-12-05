@@ -1,5 +1,5 @@
 ---
-description: Rules in Sioul - automation across the things Sioul keeps, each in its own open standard - on an event, a rule does what you said once - a missed call becomes a task that closes once you have spoken, a message joins its project or makes a task; on your own devices, no server, sealed between them; one table on the Rules page, the last place of the menu; each act said once with Undo; what a rule may never do.
+description: Rules in Sioul - automation across the things Sioul keeps, each in its own open standard - on an event, a rule does what you said once - a missed call becomes a task that closes once you have spoken, a message joins its project or makes a task; on your own devices, no server, sealed between them; one table on the Rules page, in the bar with Accounts and Settings; each act said once with Undo; what a rule may never do.
 ---
 
 # Rules
@@ -28,13 +28,13 @@ Some links need no rule at all: a contact's card lists every message that person
 
 ## In short {#in-short}
 
-A rule says what Sioul does when something happens, in one sentence: "When a message arrives from impots.example with “avis” in its subject: tie it to the project Taxes 2025." The **Rules** page, the last place of the menu, holds them all in one table, under one sentence saying what rules do: a row per rule, its columns **On**, **When** (what happens), **If** (its conditions), **Then** (what it does) and a mark. A row opens its card, where the rule is turned on or off, changed, duplicated or removed, and says what it did lately. Several rows chosen at once are turned on or off, duplicated or removed together. **Add a rule…**, or **New ▾ ▸ A rule** from any page, opens a new rule's card: it asks first what happens, on any object, and offers the presets that fill it in.
+A rule says what Sioul does when something happens, in one sentence: "When a message arrives from impots.example with “avis” in its subject: tie it to the project Taxes 2025." The **Rules** page, in the bar with Accounts and Settings at the foot of the places, holds them all in one table, under one sentence saying what rules do: a row per rule, its columns **On**, **When** (what happens), **If** (its conditions), **Then** (what it does) and a mark. A row opens its card, where the rule is turned on or off, changed, duplicated or removed, and says what it did lately. Several rows chosen at once are turned on or off, duplicated or removed together. **Add a rule…**, or **New ▾ ▸ A rule** from any page, opens a new rule's card: it asks first what happens, on any object, and offers the presets that fill it in.
 
 A rule acts on what comes after it is saved, never on what was there before. Each thing it does is said once in the status line, with **Undo**.
 
 <figure markdown="span">
-  [![The Rules page on a computer: the places on the left, Rules last and chosen; the page's name, one sentence saying what rules do, the line "nine older settings can become rules." with See what changes and Convert, Add a rule…, the search and the two lists, then the table: On, When, If, Then and Mark, a row per rule, those kept in their own place marked ↗ and the presets Sioul runs marked ★.](../assets/screens/rules-page.png){ loading=lazy }](../assets/screens/rules-page.png "Open the picture at full size")
-  <figcaption>The Rules page, the last place of the menu.</figcaption>
+  [![The Rules page on a computer: the places on the left, Rules chosen in the bar at their foot, after Accounts; the page's name, one sentence saying what rules do, the line "nine older settings can become rules." with See what changes and Convert, Add a rule…, the search and the two lists, then the table: On, When, If, Then and Mark, a row per rule, those kept in their own place marked ↗ and the presets Sioul runs marked ★.](../assets/screens/rules-page.png){ loading=lazy }](../assets/screens/rules-page.png "Open the picture at full size")
+  <figcaption>The Rules page, opened from the bar with Accounts and Settings.</figcaption>
 </figure>
 
 <figure markdown="span">
@@ -165,7 +165,7 @@ What is not on record yet: no trial with assistive technologies (a screen reader
 
 ## Why it works this way {#why-it-works-this-way}
 
-- **A place of its own, last in the menu.** Rules act across everything the other places hold, so they come after all of them, one step away like any place, rather than among the settings. What Sioul does by itself is at the heart of Sioul, not a preference.
+- **In the bar with Accounts and Settings.** Rules hold no thing of their own, only what Sioul does between your things, so they are not among the places of things; they are one step away at the foot of the places, right after Accounts, rather than inside the settings. What Sioul does by itself is at the heart of Sioul, not a preference.
 - **Across standards, not inside one.** A mail filter moves a message inside your mailbox. A rule acts across: a call makes a task, a message goes to its project or brings its task. That is why a rule starts from any kind of thing, and why what it did can always be undone.
 - **On your devices.** A service that runs your rules on its servers has to read your mail and know your contacts. Sioul runs them where your data already is, and what travels between your devices is sealed first.
 - **A new rule asks what happens first, on anything.** Rules are not only about mail: starting from a card full of a message's fields made every rule look like a mail filter. Asking first what happens, on any thing Sioul keeps, then showing that thing's own fields, keeps the card short and lets new kinds of things join the list by declaring what can happen to them.
