@@ -260,7 +260,7 @@ SafeDialog {
         for (const type of form.catalogue.types || []) {
             for (const action of type.actions || []) {
                 if (action.elsewhere !== true)
-                    out.push({ type: type.id, action: action.id, name: action.name, available: action.available === true && type.available !== false, phase: action.phase || type.phase || 0, after: action.after || [] })
+                    out.push({ type: type.id, action: action.id, name: action.name, group: action.group || "", available: action.available === true && type.available !== false, phase: action.phase || type.phase || 0, after: action.after || [] })
             }
         }
         return out
@@ -273,8 +273,18 @@ SafeDialog {
         const when = form.draft.when
         return action.after.some(a => a === when.type || a === when.type + "/" + when.event)
     }
-    // The actions that can follow the rule's "when".
-    readonly property var actionsHere: form.actions.filter(a => form.follows(a))
+    // The actions that can follow the rule's "when", in the declarations' groups: to this thing,
+    // make from it, tie it, tell me (`declare::ACTION_GROUPS`), each named once above its first.
+    readonly property var actionGroups: form.catalogue.action_groups || []
+    readonly property var actionsHere: {
+        const here = form.actions.filter(a => form.follows(a))
+        const order = g => { const at = form.actionGroups.findIndex(x => x.id === g); return at < 0 ? form.actionGroups.length : at }
+        return here.map((a, i) => ({ a: a, i: i })).sort((x, y) => order(x.a.group) - order(y.a.group) || x.i - y.i).map(x => x.a)
+    }
+    function groupName(id) {
+        const group = form.actionGroups.find(g => g.id === id)
+        return group ? group.name : ""
+    }
     function actionOf() {
         if (!form.draft)
             return null
@@ -941,7 +951,7 @@ SafeDialog {
                     objectName: "ruleAction"
                     enabled: !form.viewOnly
                     Layout.fillWidth: true
-                    things: form.actionsHere.map(a => ({ id: a.type + "/" + a.action, name: a.name, available: a.available }))
+                    things: form.actionsHere.map(a => ({ id: a.type + "/" + a.action, name: a.name, available: a.available, section: form.groupName(a.group) }))
                     chosen: form.draft && form.draft.then.action !== "" ? form.draft.then.type + "/" + form.draft.then.action : ""
                     placeholder: form.sioul.text("rules-choose-action")
                     Accessible.name: form.sioul.text("rules-then-action")
@@ -959,9 +969,10 @@ SafeDialog {
                         required property var modelData
                         readonly property var given: form.draft ? form.draft.then.with[param.modelData.id] : undefined
                         readonly property bool fromIt: param.given !== undefined && param.given !== null && typeof param.given === "object" && !Array.isArray(param.given) && param.given.from !== undefined
-                        readonly property bool both: param.modelData.fixed !== false && (param.modelData.from || []).length > 0
-                        // The trigger's fields it may be taken from, by their names.
-                        readonly property var sources: (param.modelData.from || []).map(f => ({ id: f.id, name: f.name, available: f.available !== false }))
+                        readonly property bool both: param.modelData.fixed !== false && param.sources.length > 0
+                        // The trigger's own fields it may be taken from, by their names there ("its title" of a
+                        // task, "its subject" of a message): a field the trigger's type does not have is left out.
+                        readonly property var sources: (param.modelData.from || []).filter(f => form.fieldOf(f.id) !== null).map(f => ({ id: f.id, name: form.fieldOf(f.id).name, available: f.available !== false }))
 
                         objectName: "ruleParam:" + param.modelData.id
                         Layout.fillWidth: true

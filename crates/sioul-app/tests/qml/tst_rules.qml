@@ -671,6 +671,43 @@ Item {
             mock.catalogue.types[0].fields.pop()
         }
 
+        // Then: the actions under the groups the declarations give them (to this thing, make
+        // from it, tie it, tell me), each group named once above its first; a new type, a note,
+        // appears by its declaration alone; a parameter is taken from the trigger's own fields,
+        // named as that type names them ("its title" of a note, never a message's "its subject").
+        function test_the_actions_under_their_groups_and_a_new_type() {
+            const before = JSON.parse(JSON.stringify(mock.catalogue))
+            const added = JSON.parse(JSON.stringify(mock.catalogue))
+            added.action_groups = [{ id: "self", name: "To this thing" }, { id: "make", name: "Make from it" }, { id: "tie", name: "Tie it" }, { id: "tell", name: "Tell me" }]
+            added.types.push({ id: "note", group: "kept", name: "A note", available: true, phase: 3,
+                events: [{ id: "box-ticked", name: "has a box ticked", available: true, phase: 3 }],
+                fields: [{ id: "title", name: "its title", tests: [{ id: "has-words", name: "has the words", value: "words" }], open: false, proof: false, available: true, phase: 3 }],
+                actions: [{ id: "tag", group: "self", name: "give it a tag", available: true, phase: 3, after: ["note"], params: [{ id: "tag", name: "the tag", value: "text", required: true, fixed: true, from: [] }] }] })
+            added.types[0].actions.forEach(a => a.after = ["message"])
+            added.types[1].actions[0].group = "tell"
+            added.types[2].actions[0].group = "make"
+            added.types[2].actions[0].params[1].from.push({ id: "title", name: "its title", available: true, phase: 3 })
+            mock.catalogue = added
+            tab.edit(null)
+            const form = editor()
+            tryVerify(() => form.opened)
+            const note = find(form.contentItem, "ruleObject:note")
+            verify(note !== null && note.enabled, "a note, by its declaration alone")
+            form.chooseWhen("note", "box-ticked")
+            compare(form.draft.when.type, "note")
+            const action = find(form.contentItem, "ruleAction")
+            compare(action.model.map(m => m.text).join(","), "give it a tag,make a task from a model,tell you", "a message's actions never after a note")
+            compare(action.model.map(m => m.section).join(","), "To this thing,Make from it,Tell me")
+            action.activated(1)
+            compare([form.draft.then.type, form.draft.then.action].join("/"), "task/make")
+            const title = find(form.contentItem, "ruleParam:title")
+            tryVerify(() => title !== null && title.visible)
+            mouseClick(find(title, "ruleParamFrom"))
+            compare(JSON.stringify(form.draft.then.with.title), JSON.stringify({ from: "title" }), "the note's own title, never a message's subject")
+            form.close()
+            mock.catalogue = before
+        }
+
         // Then: an action across types, a parameter fixed or taken from the message; the
         // preview's count; Save sends the rule as edited, the past unticked.
         function test_an_action_its_parameters_the_preview_and_save() {
