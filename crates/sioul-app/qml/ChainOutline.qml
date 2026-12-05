@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-// The chain of ties as an outline (ChainPage.qml): the same things as the
+// The network graph of the links (the chain of ties) as an outline
+// (ChainPage.qml): the same things as the
 // drawing, in the same order, each indented by its step, how it is tied to
 // the thing above it on its second line, "+N" at its end. The phone's view,
 // and the text alternative everywhere: each row is a tree item whose name

@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-// A thing's family as a shape, with its kind's icon inside (the chain of
-// ties, ChainNode.qml and ChainOutline.qml): time and doing a rounded
+// A thing's family as a shape, with its kind's icon inside (the network
+// graph of the links, the chain of ties: ChainNode.qml and ChainOutline.qml): time and doing a rounded
 // square, messages a wide pill, people a circle, money a diamond, records a
 // square with a folded corner, projects a hexagon. Each tinted with its
 // family's colour, its outline in that colour at 3:1 against the page

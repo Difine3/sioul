@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-//! The chain of ties from one thing (docs/research/link-graph.md, §2.7):
+//! The network graph of the links (the chain of ties) from one thing
+//! (docs/research/link-graph.md, §2.7):
 //! what it is tied to, what those are tied to, up to four steps, both ways,
 //! whoever wrote the tie, the strongest chains first.
 //!

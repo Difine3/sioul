@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-// One thing of the chain of ties (ChainPage.qml), as the drawing shows it:
+// One thing of the network graph of the links (the chain of ties;
+// ChainPage.qml), as the drawing shows it:
 // its family's shape with its kind's icon, its title and a line beneath
 // (its kind, its date or detail), and "+N" for what was left out under it
 // ("−" once opened). The entry point has a double outline; a thing not

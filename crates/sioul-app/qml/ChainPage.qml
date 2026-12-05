@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-// The chain of ties from one thing ("Ties of …", docs/tasks.md): what it is
+// The network graph of the links (the chain of ties) from one thing ("Ties
+// of …", docs/tasks.md): what it is
 // tied to, what those are tied to, up to four steps, both ways, the
 // strongest chains first, collections shown with what they hold. Made in
 // Rust (`chain::walk`, `sioul.askChain`, brought by `chainReady`); drawn

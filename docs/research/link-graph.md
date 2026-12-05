@@ -1,4 +1,4 @@
-# The chain of ties: relevance from one thing, and how to show it
+# The network graph of the links (the chain of ties): relevance from one thing, and how to show it
 
 **The question**: every thing in Sioul is tied to others (a task made from a message, a payment told by a mail, a note in a project, a letter for a child), and those ties are written in many places. From any one thing, how should Sioul show the chain of ties: what it is tied to, what those are tied to, both ways, whoever wrote the tie; which things to keep and which to leave out; how to tell their kinds apart without colour alone; and how to draw it so that it reads, on a computer and on a phone, with a screen reader too?
 
