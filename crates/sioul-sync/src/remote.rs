@@ -212,8 +212,8 @@ pub struct State {
     #[serde(default)]
     pub tried: i64,
     /// When a pull last brought the others' news (Unix seconds): records,
-    /// entries, texts; never claims alone, which only say a device still
-    /// runs (`Pulled::claims`). A computer's pulls slow down while none
+    /// texts; never claims, entries and what a device read alone, which only
+    /// say a device still runs (`Pulled::claims`). A computer's pulls slow down while none
     /// come (`due`). This device's own; an older Sioul leaves it out.
     #[serde(default, skip_serializing_if = "is_zero_i64")]
     pub changed: i64,
@@ -1702,8 +1702,13 @@ pub struct Pulled {
     pub left: usize,
     /// Bytes the listings read (`Server::listed_bytes`), for the log.
     pub listed_bytes: u64,
-    /// Of the files that came down, the other devices' claims
-    /// (`leases/`): no news of what they did, only that they run.
+    /// Of the files that came down, the other devices' claims (`leases/`),
+    /// entries (`devices/`) and what each read (`<device>.toml`): no news of
+    /// what they did, only that they run and how far they read and wrote. A
+    /// window rewrites its entry and what it read at each minute's exchange:
+    /// counted as news, two open windows kept each other at a pull a minute
+    /// where Sioul keeps the folder itself (review of the branch
+    /// `ratelimits`, R2).
     pub claims: usize,
     /// Sioul keeping the folder itself: the others' sealed files its copy let
     /// go, the server no longer having them, and their bytes.
@@ -2182,6 +2187,9 @@ impl Puller<'_> {
         // phone reads to know a computer in use. A record slow to come (a
         // round grown by a megabyte, on a weak line) used up the pull's
         // thirty seconds before them (review of 3273f2d, R1).
+        // Entries say a device runs and how far it read and wrote, not what it did:
+        // counted with the claims, never as news for a computer's pace (`Pulled::claims`).
+        let before_entries = self.pulled.fetched;
         if let Some(devices) = root.items.get("devices").filter(|item| item.dir)
             && !self.unchanged("devices/", &devices.etag)
         {
@@ -2208,6 +2216,7 @@ impl Puller<'_> {
             }
             failed = devices_failed;
         }
+        self.pulled.claims += self.pulled.fetched - before_entries;
         for (name, item) in root.items.iter().filter(|(_, item)| !item.dir) {
             match kind_of(name) {
                 // A round past its time of a device that no longer counts,
@@ -2216,7 +2225,13 @@ impl Puller<'_> {
                 Some((Kind::Round, id)) if id != self.own && (self.departed.past_round(name) || self.departed.removed_as_known(name, item, &self.state.files)) => self.away(name, item),
                 Some((Kind::Seen, id)) if id != self.own && self.departed.removed_as_known(name, item, &self.state.files) => self.away(name, item),
                 Some((Kind::Round, id)) if id != self.own => defer(self.round(name, item), &mut failed)?,
-                Some((Kind::Seen, id)) if id != self.own => defer(self.small(name, item), &mut failed)?,
+                // What another device read of the others, rewritten at its minute's
+                // exchange: no news of what it did, counted with the claims (`Pulled::claims`).
+                Some((Kind::Seen, id)) if id != self.own => {
+                    let before = self.pulled.fetched;
+                    defer(self.small(name, item), &mut failed)?;
+                    self.pulled.claims += self.pulled.fetched - before;
+                }
                 Some(_) if self.mirror() => defer(self.restore(name, item), &mut failed)?,
                 _ => {}
             }
@@ -6420,8 +6435,15 @@ mod tests {
                 }
                 if in_use && m % 3 == 0 {
                     w.desk.press(m % 6 == 0, now);
-                    if w.desk.exchange(&w.server, now).sent > 0 {
-                        stirred[0] = now;
+                }
+                // Each window's minute's exchange, its entry written into the folder as the
+                // window writes it (`devices::change`: at each export while it runs); what it
+                // sent or received stirs that computer's pace (`share::exchanged`). Until the
+                // review of this branch (R2), the measure ran none at rest.
+                for (i, c) in [&w.desk, &laptop, &den].into_iter().enumerate() {
+                    let outcome = c.exchange(&w.server, now);
+                    if outcome.sent > 0 || outcome.received > 0 {
+                        stirred[i] = now;
                     }
                 }
                 let mut keeps = [false; 3];
@@ -6475,6 +6497,33 @@ mod tests {
         let of = |before: bool, in_use: bool| said.iter().find(|s| s.0 == before && s.1 == in_use).unwrap().2;
         assert!(of(false, false) * 4 < of(true, false), "at rest, a quarter of before at most: {said:?}");
         assert!(of(false, true) < of(true, true), "in use, fewer than before: {said:?}");
+    }
+
+    /// Sioul keeping the folder itself: another window's minute's exchange
+    /// rewrites its entry (`devices::change`, at each export while it runs)
+    /// and what it read (`<device>.toml`) each minute. Fetched, they alone
+    /// say only that the device runs: no news for a computer's pace (`State::changed`), or two open
+    /// windows kept each other at a pull a minute (review of the branch
+    /// `ratelimits`, R2). Records that came are news, as before.
+    #[test]
+    fn another_window_s_entry_alone_is_no_news_for_the_pace() {
+        let p = Pair::new("entry-pace");
+        p.turn(false, DUE - 3_000);
+        p.turn(true, DUE - 2_990);
+        let changed = State::load(&p.desk.memory).changed;
+        // The other window's minute: nothing new but its entry.
+        p.turn(false, DUE - 2_000);
+        let pulled = p.step(true, DUE - 1_990, true);
+        assert!(pulled.problem.is_none() && pulled.fetched > 0, "its entry came: {pulled:?}");
+        assert_eq!(pulled.fetched, pulled.claims, "its entry and what it read alone: {pulled:?}");
+        assert_eq!(State::load(&p.desk.memory).changed, changed, "no news for the pace");
+        // A record written there: news.
+        p.phone.write("health-state.toml", "[taken]\n\"levo@1800000000\" = 1800000040\n");
+        p.turn(false, DUE - 1_000);
+        let pulled = p.step(true, DUE - 990, true);
+        assert!(pulled.fetched > pulled.claims, "a record came: {pulled:?}");
+        assert_eq!(State::load(&p.desk.memory).changed, DUE - 990);
+        let _ = std::fs::remove_dir_all(&p.base);
     }
 
     /// A phone's background step leaves the sync app alone only while its own
