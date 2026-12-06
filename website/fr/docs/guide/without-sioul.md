@@ -62,7 +62,7 @@ Une extension, comme celle de Planity ou de Skolengo, écrit ses événements da
 
 Sioul relit le service à son démarrage, puis toutes les trois heures tant que sa fenêtre est ouverte, et sur un téléphone pendant son étape en arrière-plan. À chaque fois, pour les jours auxquels le service a répondu :
 
-- **Un événement que quelqu’un a changé** (son titre, une note, son heure) reste tel qu’il l’a laissé, tant que le service ne change pas cet événement. Quand le service le change (l’établissement déplace le cours), Sioul le réécrit depuis le service, et le changement est remplacé. La description de l’événement le dit : « une modification faite ici est remplacée quand Skolengo change cet évènement ».
+- **Un événement que quelqu’un a changé** (son titre, une note, son heure) reste tel qu’il l’a laissé, tant que le service ne change pas cet événement. Quand le service le change (l’établissement déplace l’événement), Sioul le réécrit depuis le service, et le changement est remplacé. La description de l’événement le dit : « une modification faite ici est remplacée quand Skolengo change cet évènement ».
 - **Un événement que quelqu’un a supprimé** revient, tant que le service l’a encore : l’emploi du temps est celui de l’établissement.
 - **Un événement que le service n’a plus** est retiré, même si quelqu’un l’a changé.
 - **Un événement dont quelqu’un a fait une réunion**, en invitant des participants, est laissé tel quel à partir de là : l’extension ne change jamais une réunion, puisque son serveur préviendrait chaque participant.

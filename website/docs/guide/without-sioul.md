@@ -62,7 +62,7 @@ An extension, such as Planity's or Skolengo's, writes its events into a calendar
 
 Sioul reads the service again when it starts, then every three hours while its window is open, and on a phone in its background step. Each time, for the days the service answered:
 
-- **An event someone changed** (its title, a note, its time) stays as they left it, as long as the service does not change that event. When the service changes it (the school moves the lesson), Sioul writes it again from the service, and their change is replaced. The event's description says so: "a change made here is replaced when Skolengo changes this event."
+- **An event someone changed** (its title, a note, its time) stays as they left it, as long as the service does not change that event. When the service changes it (the school moves the event), Sioul writes it again from the service, and their change is replaced. The event's description says so: "a change made here is replaced when Skolengo changes this event."
 - **An event someone deleted** comes back, as long as the service still has it: the timetable is the school's.
 - **An event the service no longer has** is taken out, even if someone changed it.
 - **An event someone turned into a meeting**, by inviting guests, is left as it is from then on: the extension never changes a meeting, since its server would tell every guest.
