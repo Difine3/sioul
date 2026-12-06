@@ -97,6 +97,10 @@ fn edit_tasks(e: &Engine, c: &mut Call, act: &str, change: &dyn Fn(&str, &Task, 
         }
         let text = crate::files::read_to_string(&path).map_err(|_| "rules-refused-no-task")?;
         let Some(task) = crate::tasks::task_of_text(&text, &e.zone) else { continue };
+        // Health's errand: never a rule's to change (objects.md §2).
+        if crate::health::is_errand(&task, &objects::recorded_errands()) {
+            continue;
+        }
         let changed = change(&text, &task, &now)?;
         planned.push((uid, format!("{}/{}", list.account, list.id), path, text, changed));
     }

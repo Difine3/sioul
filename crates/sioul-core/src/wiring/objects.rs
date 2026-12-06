@@ -247,10 +247,40 @@ pub fn of_contact(contact: &Contact) -> Item {
 
 /// Every task this device has, as rules read them, each with its steps
 /// counted (`memo` "steps", "steps-open"): what "its last step is done" reads.
+/// Health's errands and their steps are left out (`errands`).
 pub fn tasks_here() -> Vec<Item> {
     let zone = crate::zone::current();
     let tasks = crate::tasks::all(&zone);
+    let health = errands(&tasks, &recorded_errands());
+    let tasks: Vec<Task> = tasks.into_iter().filter(|t| !health.contains(&t.uid)).collect();
     steps_counted(&tasks)
+}
+
+/// The UIDs of the errands' tasks health's record keeps (none when it does not read: the titles and categories still tell).
+pub fn recorded_errands() -> BTreeSet<String> {
+    crate::health::HealthState::errand_uids(&crate::health::HealthState::default_path()).unwrap_or_default()
+}
+
+/// Health's errands among `tasks` (a pharmacy's, a renewal's: `health::is_errand`)
+/// and their steps however deep, by UID: health's, which no rule reads,
+/// tests, quotes nor writes (objects.md §2; kept from agents the same way,
+/// `consent::Consent::keep_errands`).
+pub fn errands(tasks: &[Task], recorded: &BTreeSet<String>) -> BTreeSet<String> {
+    let mut out: BTreeSet<String> = tasks.iter().filter(|t| crate::health::is_errand(t, recorded)).map(|t| t.uid.clone()).collect();
+    out.extend(recorded.iter().cloned());
+    loop {
+        let under: Vec<String> = tasks.iter().filter(|t| !out.contains(&t.uid) && t.relations.iter().any(|r| r.kind.eq_ignore_ascii_case("PARENT") && out.contains(&r.uid))).map(|t| t.uid.clone()).collect();
+        if under.is_empty() {
+            return out;
+        }
+        out.extend(under);
+    }
+}
+
+/// Whether an appointment is health's: titled as Sioul titles an errand,
+/// the record's, or tied to an errand's task (`errands`).
+pub fn errand_event(event: &EventRef, errands: &BTreeSet<String>) -> bool {
+    crate::health::is_errand_title(&event.summary) || errands.contains(&event.uid) || event.related.iter().any(|r| errands.contains(&r.uid))
 }
 
 /// Tasks as rules read them, with their steps counted among `tasks`.
@@ -279,12 +309,14 @@ pub fn steps_counted(tasks: &[Task]) -> Vec<Item> {
 }
 
 /// Every event this device has; its calendar from the folder its file is
-/// in. Time blocks (a task's time) are left out: they are the task's.
+/// in. Time blocks (a task's time) are left out: they are the task's; and
+/// health's appointments of an errand (`errand_event`).
 pub fn events_here() -> Vec<Item> {
     let calendars: Vec<(PathBuf, String)> = crate::vdir::collections(crate::vdir::Kind::Calendars).into_iter().map(|c| (c.dir.clone(), format!("{}/{}", c.account, c.id))).collect();
+    let health = errands(&crate::tasks::all(&crate::zone::current()), &recorded_errands());
     crate::agenda::event_refs()
         .iter()
-        .filter(|e| e.task.is_empty() && !e.uid.is_empty())
+        .filter(|e| e.task.is_empty() && !e.uid.is_empty() && !errand_event(e, &health))
         .map(|event| {
             let dir = Path::new(&event.key).parent().map(Path::to_path_buf).unwrap_or_default();
             let calendar = calendars.iter().find(|(d, _)| *d == dir).map(|(_, id)| id.clone()).unwrap_or_default();

@@ -389,3 +389,18 @@ fn a_refusal_leaves_every_target_as_it_was() {
     assert_eq!(std::fs::read_to_string(admin.dir.join("t-forms.ics")).unwrap(), TASK, "never written without its record");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// Health's errands, their steps and their appointments are never read by
+/// a rule: no condition, no notice quoting them, no change.
+#[test]
+fn health_s_errands_are_no_rule_s() {
+    let zone = jiff::tz::TimeZone::UTC;
+    let errand = crate::tasks::task_of_text(&TASK.replace("t-forms", "t-pharmacy").replace("SUMMARY:Send the tax forms", "SUMMARY:Pharmacy: Examplamine\r\nCATEGORIES:health"), &zone).unwrap();
+    let step = crate::tasks::task_of_text(&TASK.replace("t-forms", "t-step").replace("SUMMARY:Send the tax forms", "SUMMARY:Find the card\r\nRELATED-TO;RELTYPE=PARENT:t-pharmacy"), &zone).unwrap();
+    let plain = crate::tasks::task_of_text(TASK, &zone).unwrap();
+    let health = objects::errands(&[errand, step, plain], &Default::default());
+    assert_eq!(health.iter().map(String::as_str).collect::<Vec<_>>(), ["t-pharmacy", "t-step"]);
+    let visit = crate::agenda::event_ref(&MEETING.replace("SUMMARY:Board meeting", "SUMMARY:Doctor: renew the prescription for Examplamine"), "/cal/e-board.ics", &zone).unwrap();
+    assert!(objects::errand_event(&visit, &health));
+    assert!(!objects::errand_event(&crate::agenda::event_ref(MEETING, "/cal/e-board.ics", &zone).unwrap(), &health));
+}

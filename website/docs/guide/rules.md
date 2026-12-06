@@ -153,7 +153,7 @@ What can follow:
   <figcaption>After a note's box is ticked: what can follow, under its four headings.</figcaption>
 </figure>
 
-Each acts once on each thing, on whichever device sees it first. A move, a change, a ticked box is one of its own, so the next one acts again. A rule never acts on what it changed itself: its own tag on a task is not "a change". The first time a rule looks at notes or contacts, it only notes what is there. A repeating task is never "done" (it moves to its next turn), and a repeating event is read by its first time. A meeting with other guests is never moved or changed, a list, calendar or address book you may only read is never written, and a contact is never made, renamed or removed by a rule: the rule says why, once, and waits.
+Each acts once on each thing, on whichever device sees it first. A move, a change, a ticked box is one of its own, so the next one acts again. A rule never acts on what it changed itself: its own tag on a task is not "a change". The first time a rule looks at notes or contacts, it only notes what is there. A repeating task is never "done" (it moves to its next turn), and a repeating event is read by its first time. A meeting with other guests is never moved or changed, a list, calendar or address book you may only read is never written, and a contact is never made, renamed or removed by a rule: the rule says why, once, and waits. The pharmacy and renewal errands the Health page makes for you, their steps and their appointments are never read by a rule: no condition, no notice, no change.
 
 ## From a message {#from-a-message}
 

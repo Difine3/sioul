@@ -979,7 +979,8 @@ impl<'a> Engine<'a> {
             }
             let text = crate::files::read_to_string(&path).map_err(|_| "rules-refused-no-task")?;
             let Some(task) = crate::tasks::task_of_text(&text, &self.zone) else { continue };
-            if !matches!(task.status, crate::tasks::Status::NeedsAction | crate::tasks::Status::InProcess) {
+            // Health's errand: never a rule's to close (objects.md §2).
+            if !matches!(task.status, crate::tasks::Status::NeedsAction | crate::tasks::Status::InProcess) || crate::health::is_errand(&task, &crate::wiring::objects::recorded_errands()) {
                 continue;
             }
             // A task with steps still open, or waiting for another, is more than this: left to you.
