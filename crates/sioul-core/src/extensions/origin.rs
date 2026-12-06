@@ -132,3 +132,56 @@ pub fn sent_to(from: &str, location: &str) -> Option<String> {
     None
 }
 
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_repository_s_list_comes_from_github_alone() {
+        assert_eq!(of(EXTENSIONS_MANIFEST, ""), Ok(Origin::Repository));
+        assert_eq!(of(&format!("  {EXTENSIONS_MANIFEST} "), "anything"), Ok(Origin::Repository));
+        let repository = Origin::Repository;
+        assert_eq!(repository.allows(EXTENSIONS_MANIFEST), Ok(()));
+        assert_eq!(repository.allows("https://github.com/aurelienpierre/sioul-extensions/raw/main/manifest.toml"), Ok(()));
+        assert_eq!(repository.allows("https://RAW.githubusercontent.com:443/x"), Ok(()));
+        // Another host, one that only looks like GitHub's, plain http, a user, another port.
+        assert_eq!(repository.allows("https://example.org/manifest.toml"), Err(Refusal::Elsewhere("example.org".into())));
+        assert_eq!(repository.allows("https://raw.githubusercontent.com.example.org/x"), Err(Refusal::Elsewhere("raw.githubusercontent.com.example.org".into())));
+        assert_eq!(repository.allows("https://evil-github.com/x"), Err(Refusal::Elsewhere("evil-github.com".into())));
+        assert_eq!(repository.allows("http://raw.githubusercontent.com/x"), Err(Refusal::NotHttps));
+        assert_eq!(repository.allows("https://raw.githubusercontent.com@example.org/x"), Err(Refusal::NotHttps));
+        assert_eq!(repository.allows("https://raw.githubusercontent.com:8443/x"), Err(Refusal::NotHttps));
+        assert_eq!(repository.allows("https://raw.githubusercontent.com\\@example.org/x"), Err(Refusal::NotHttps));
+        assert_eq!(repository.allows("https://raw%2Egithubusercontent.com/x"), Err(Refusal::NotHttps));
+        assert_eq!(repository.allows("https://raw.githubusercontent.com./x"), Err(Refusal::NotHttps));
+        assert_eq!(repository.allows("https://"), Err(Refusal::NotHttps));
+    }
+
+    #[test]
+    fn another_address_is_read_only_once_trusted_and_from_its_own_host() {
+        let mine = "https://lists.example.org/sioul/manifest.toml";
+        assert_eq!(of(mine, ""), Err(Refusal::NotTrusted), "never asked: not read");
+        assert_eq!(of(mine, "https://other.example.org/manifest.toml"), Err(Refusal::NotTrusted), "another address trusted");
+        let origin = of(mine, mine).unwrap();
+        assert_eq!(origin, Origin::Address("lists.example.org".into()));
+        assert_eq!(origin.allows("https://lists.example.org/elsewhere/manifest.toml"), Ok(()));
+        assert_eq!(origin.allows("https://raw.githubusercontent.com/x"), Err(Refusal::Elsewhere("raw.githubusercontent.com".into())));
+        assert_eq!(of("http://lists.example.org/manifest.toml", "http://lists.example.org/manifest.toml"), Err(Refusal::NotHttps));
+        // A file on this device, trusted the same way; it is read from the disk, never sent on.
+        assert_eq!(of("/home/x/manifest.toml", ""), Err(Refusal::NotTrusted));
+        assert_eq!(of("/home/x/manifest.toml", "/home/x/manifest.toml"), Ok(Origin::Device));
+        assert_eq!(of("file:///home/x/manifest.toml", "file:///home/x/manifest.toml"), Ok(Origin::Device));
+        assert!(Origin::Device.allows("https://raw.githubusercontent.com/x").is_err());
+    }
+
+    #[test]
+    fn where_an_answer_sends_on_is_read_one_way() {
+        let from = "https://raw.githubusercontent.com/a/b/main/manifest.toml";
+        assert_eq!(sent_to(from, "https://github.com/x").as_deref(), Some("https://github.com/x"));
+        assert_eq!(sent_to(from, "//example.org/x").as_deref(), Some("https://example.org/x"));
+        assert_eq!(sent_to(from, "/c/d/main/manifest.toml").as_deref(), Some("https://raw.githubusercontent.com/c/d/main/manifest.toml"));
+        assert_eq!(sent_to(from, "manifest.toml"), None);
+        assert_eq!(sent_to(from, "http://raw.githubusercontent.com/x"), None);
+        assert_eq!(sent_to(from, "ftp://example.org/x"), None);
+    }
+}

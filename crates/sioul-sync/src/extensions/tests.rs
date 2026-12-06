@@ -546,6 +546,82 @@ fn a_file_runs_only_with_the_hash_the_manifest_names() {
     let _ = std::fs::remove_dir_all(&folder);
 }
 
+/// A stand-in of the web for the list: each address asked is noted, and
+/// answers as `served` says (an address it does not hold: a network failure).
+fn web_of(served: &[(&str, Answer)]) -> (std::rc::Rc<std::cell::RefCell<Vec<String>>>, impl FnMut(&str) -> Result<Answer, String> + use<>) {
+    let asked = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let served: Vec<(String, Answer)> = served.iter().map(|(a, b)| (a.to_string(), b.clone())).collect();
+    let noted = asked.clone();
+    (asked, move |address: &str| {
+        noted.borrow_mut().push(address.to_string());
+        served.iter().find(|(a, _)| a == address).map(|(_, b)| b.clone()).ok_or_else(|| format!("{address}: unreachable"))
+    })
+}
+
+/// The list as the repository serves it: no signature, a serial.
+fn unsigned_list(serial: u64) -> Vec<u8> {
+    format!("format = 1\nserial = {serial}\n").into_bytes()
+}
+
+/// The list is trusted by its origin: unsigned from the repository's address
+/// (or a GitHub host it sends Sioul on to), taken; from another host, or
+/// after an answer that sends Sioul elsewhere, refused before anything is
+/// asked there; an older serial refused once read; the signature never
+/// fetched, so its absence never blocks.
+#[test]
+fn the_list_is_taken_from_its_origin_alone() {
+    use sioul_core::config::EXTENSIONS_MANIFEST;
+    // Unsigned, from the repository: taken, and nothing but the list asked (no `.sig`).
+    let (asked, mut web) = web_of(&[(EXTENSIONS_MANIFEST, Answer::Body(unsigned_list(5)))]);
+    assert_eq!(read_manifest_by(EXTENSIONS_MANIFEST, "", &mut web).unwrap().serial, 5);
+    assert_eq!(*asked.borrow(), vec![EXTENSIONS_MANIFEST.to_string()], "the signature is never fetched");
+    // Sent on within GitHub (a repository renamed): followed, and taken.
+    let moved = "https://raw.githubusercontent.com/someone/sioul-extensions/main/manifest.toml";
+    let page = "https://github.com/someone/sioul-extensions/raw/main/manifest.toml";
+    let (asked, mut web) = web_of(&[(EXTENSIONS_MANIFEST, Answer::SendsTo(page.into())), (page, Answer::SendsTo(moved.into())), (moved, Answer::Body(unsigned_list(6)))]);
+    assert_eq!(read_manifest_by(EXTENSIONS_MANIFEST, "", &mut web).unwrap().serial, 6);
+    assert_eq!(*asked.borrow(), vec![EXTENSIONS_MANIFEST.to_string(), page.to_string(), moved.to_string()]);
+    // A path from the root stays on the host that sent it.
+    let (asked, mut web) = web_of(&[(EXTENSIONS_MANIFEST, Answer::SendsTo("/someone/sioul-extensions/main/manifest.toml".into())), (moved, Answer::Body(unsigned_list(6)))]);
+    assert_eq!(read_manifest_by(EXTENSIONS_MANIFEST, "", &mut web).unwrap().serial, 6);
+    assert_eq!(asked.borrow().last().map(String::as_str), Some(moved));
+    // Sent elsewhere: refused, and the other host never asked.
+    for elsewhere in ["https://example.org/manifest.toml", "//example.org/manifest.toml", "http://raw.githubusercontent.com/x/manifest.toml", "https://raw.githubusercontent.com.example.org/manifest.toml", "manifest.toml"] {
+        let (asked, mut web) = web_of(&[(EXTENSIONS_MANIFEST, Answer::SendsTo(elsewhere.into())), ("https://example.org/manifest.toml", Answer::Body(unsigned_list(9)))]);
+        let refused = read_manifest_by(EXTENSIONS_MANIFEST, "", &mut web).unwrap_err();
+        assert!(refused.starts_with("the list's origin"), "{elsewhere}: {refused}");
+        assert_eq!(asked.borrow().len(), 1, "{elsewhere}: nothing asked after the refusal");
+    }
+    // Sent on without end: refused after `MOST_HOPS`.
+    let (asked, mut web) = web_of(&[(EXTENSIONS_MANIFEST, Answer::SendsTo(EXTENSIONS_MANIFEST.into()))]);
+    assert!(read_manifest_by(EXTENSIONS_MANIFEST, "", &mut web).unwrap_err().contains("too many"));
+    assert_eq!(asked.borrow().len(), sioul_core::extensions::origin::MOST_HOPS + 1);
+    // Another host set as the list's address: never asked until trusted on this device.
+    let mine = "https://lists.example.org/manifest.toml";
+    let (asked, mut web) = web_of(&[(mine, Answer::Body(unsigned_list(7))), ("https://cdn.example.net/manifest.toml", Answer::Body(unsigned_list(8)))]);
+    assert!(read_manifest_by(mine, "", &mut web).unwrap_err().contains("not been told to trust"));
+    assert!(asked.borrow().is_empty(), "not asked at all");
+    assert_eq!(read_manifest_by(mine, mine, &mut web).unwrap().serial, 7);
+    // Once trusted, from its own host alone: GitHub is another host for it.
+    let (asked, mut web) = web_of(&[(mine, Answer::SendsTo("https://cdn.example.net/manifest.toml".into())), ("https://cdn.example.net/manifest.toml", Answer::Body(unsigned_list(8)))]);
+    assert!(read_manifest_by(mine, mine, &mut web).unwrap_err().contains("another host (cdn.example.net)"));
+    assert_eq!(asked.borrow().len(), 1);
+    // An older list, served again by a mirror or a cache: read, then refused by the serial.
+    let mut state = state::State::default();
+    let (_, mut web) = web_of(&[(EXTENSIONS_MANIFEST, Answer::Body(unsigned_list(5)))]);
+    let five = read_manifest_by(EXTENSIONS_MANIFEST, "", &mut web).unwrap();
+    state.accept(five.serial, &five.sha256).unwrap();
+    let (_, mut web) = web_of(&[(EXTENSIONS_MANIFEST, Answer::Body(unsigned_list(4)))]);
+    let four = read_manifest_by(EXTENSIONS_MANIFEST, "", &mut web).unwrap();
+    assert!(state.accept(four.serial, &four.sha256).unwrap_err().contains("an older manifest"));
+    // Another list under the serial taken: refused too; the same list again: taken.
+    let (_, mut web) = web_of(&[(EXTENSIONS_MANIFEST, Answer::Body(b"format = 1\nserial = 5\n\n".to_vec()))]);
+    let other_five = read_manifest_by(EXTENSIONS_MANIFEST, "", &mut web).unwrap();
+    assert!(state.accept(other_five.serial, &other_five.sha256).unwrap_err().contains("another manifest under serial 5"));
+    assert!(state.accept(five.serial, &five.sha256).is_ok());
+    assert_eq!(state.serial, 5);
+}
+
 /// X1: a module that stays inside every stated limit (asks of 1 MiB at
 /// most, 5,000 asks, 50 lines, its memory) tries to make Sioul hold its
 /// log and its hidden values without end: a host of 100,000 letters asked

@@ -112,6 +112,9 @@ Item {
         function extensionsReadList() {
             mock.asked = mock.asked.concat(["read list"])
         }
+        function extensionsTrustSource(address) {
+            mock.asked = mock.asked.concat(["trust " + address])
+        }
         function extensionList(id, taskSet, choice) {
             mock.asked = mock.asked.concat(["list " + id + " " + taskSet + " " + choice])
         }
@@ -132,7 +135,7 @@ Item {
     function view(offers, more) {
         const extra = more || {}
         return JSON.stringify({ reading: false, where: "From example.org.", problem: "", offers: offers,
-            list: extra.list || "", updates: extra.updates || 0, updateAll: "Update all (" + (extra.updates || 0) + ")", asks: extra.asks || [],
+            list: extra.list || "", trust: extra.trust || "", trustAddress: extra.trustAddress || "", updates: extra.updates || 0, updateAll: "Update all (" + (extra.updates || 0) + ")", asks: extra.asks || [],
             calendars: extra.calendars || [{ choice: "new:cloud", label: "A new calendar on cloud.example.org" }, { choice: "new:local", label: "A new calendar on this device" }, { choice: "place:local/kids", label: "Kids · this computer" }],
             books: [{ choice: "new:cloud", label: "A new address book on cloud.example.org" }, { choice: "place:cloud/clients", label: "Clients · example.org" }, { choice: "new:local", label: "A new address book on this device" }],
             lists: [{ choice: "", label: "Not brought" }, { choice: "place:local/github", label: "GitHub · this computer" }, { choice: "new:cloud", label: "A new list on cloud.example.org" }, { choice: "new:local", label: "A new list on this device" }] })
@@ -597,12 +600,26 @@ Item {
             tryCompare(card, "opened", false)
         }
 
+        // Another address than the repository's, set on this device: asked once, the very address shown trusted.
+        function test_another_address_is_asked_once() {
+            mock.extensions = view([], { trust: "This device is set to read the list from https://lists.example.org/manifest.toml.", trustAddress: "https://lists.example.org/manifest.toml" })
+            mock.asked = []
+            const tab = createTemporaryObject(tabComponent, root)
+            waitForRendering(tab)
+            compare(find(tab, "extensionsTrust").text, "This device is set to read the list from https://lists.example.org/manifest.toml.")
+            const trust = find(tab, "extensionsTrustSource")
+            verify(trust.visible && trust.enabled)
+            compare(mock.asked.length, 0, "nothing trusted before the press")
+            trust.clicked()
+            compare(mock.asked[mock.asked.length - 1], "trust https://lists.example.org/manifest.toml")
+        }
+
         function test_versions_an_update_and_the_list_read_again() {
             mock.extensions = view([
                 offer({ installed: true, enabled: true, versionLine: "Version 0.2.0 runs here; 0.2.1 is offered.", update: "0.2.1", updateLabel: "Update to version 0.2.1" }),
                 offer({ id: "asks", installed: true, enabled: true, versionLine: "Version 1.0 runs here; 1.1 is offered.", waiting: "Version 1.1 asks for more than the one in use: these sites: new.example.org." }),
                 offer({ id: "fresh", versionLine: "Version 0.1.0 is offered." })
-            ], { list: "The list in use is number 2, read today at 10:15; its signature was checked.", updates: 2, asks: ["Asks: Version 1.1 asks for more than the one in use: these sites: new.example.org."] })
+            ], { list: "The list in use is number 2, read today at 10:15, from the address below over a checked connection.", updates: 2, asks: ["Asks: Version 1.1 asks for more than the one in use: these sites: new.example.org."] })
             mock.extensionSignInForm = ""
             mock.asked = []
             const tab = createTemporaryObject(tabComponent, root)
@@ -616,9 +633,11 @@ Item {
             update.clicked()
             compare(mock.asked[mock.asked.length - 1], "update timetable")
             // The list in use, said at the foot, and read again on demand.
-            compare(find(tab, "extensionsList").text, "The list in use is number 2, read today at 10:15; its signature was checked.")
+            compare(find(tab, "extensionsList").text, "The list in use is number 2, read today at 10:15, from the address below over a checked connection.")
             find(tab, "extensionsReadList").clicked()
             compare(mock.asked[mock.asked.length - 1], "read list")
+            // The repository's address: nothing to trust, nothing asked.
+            verify(!find(tab, "extensionsTrust").visible && !find(tab, "extensionsTrustSource").visible)
             // Update all: one question first, since one of them asks for more; nothing until yes.
             const all = find(tab, "extensionsUpdateAll")
             verify(all.visible && all.text === "Update all (2)")
