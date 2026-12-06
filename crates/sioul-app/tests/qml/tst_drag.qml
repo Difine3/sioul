@@ -43,6 +43,10 @@ Item {
         function dragNeed(json) { mock.calls.push({ what: "dragNeed", edit: JSON.parse(json) }); return "" }
         function moveEvent(key, start, newStart, newEnd, onlyThis) { mock.calls.push({ what: "moveEvent", key: key, start: start, newStart: newStart, newEnd: newEnd, onlyThis: onlyThis }); return "" }
         function pinTask(uid, at, minutes) { mock.calls.push({ what: "pinTask", uid: uid, at: at, minutes: minutes }); return "" }
+        // The zoom kept on this device (`work::view_number`): {name: value}.
+        property var numbers: ({})
+        function viewNumber(name) { return mock.numbers[name] || 0 }
+        function setViewNumber(name, value) { const kept = Object.assign({}, mock.numbers); kept[name] = value; mock.numbers = kept }
     }
 
     function iso(d) {
@@ -57,6 +61,9 @@ Item {
             sioul: mock
             theme: testTheme
             locale: Qt.locale("en_GB")
+            // The whole frame in view, as these tests' points expect: the zoom's first
+            // value (a working day of 10 hours) is tested on its own (test_agenda_zoom_…).
+            workingHours: 24
         }
     }
 
@@ -230,26 +237,19 @@ Item {
             verify(root.all(hours, c => c.text !== undefined && typeof c.text === "string" && c.text === "Form · 17:00").length === 1, "the Week: its title and its hour")
         }
 
-        // On a phone, the Week's list gives a date asked a line of its own, its
-        // diamond and its words, beside two whole days on its day (later 2).
-        function test_agenda_a_phone_s_week_lists_a_date_with_its_words() {
+        // On a phone, the Week's day planner draws a date asked at its day's head, its
+        // diamond and its title, beside the whole days of that day, as a computer's Week does.
+        function test_agenda_a_phone_s_week_draws_a_date_at_its_day_s_head() {
             const days = week().concat(["2099-01-08", "2099-01-09", "2099-01-10", "2099-01-11"].map(v3day))
             const whole = (title) => placed({ id: "event:" + title, kind: "event", time: { type: "day", date: days[0].date, until: days[0].date }, source: { type: "calendar", key: title, uid: title, start: days[0].start, recurring: false, calendar: "c", collection: "local/c" }, can: { edit: "event", drag: "none" }, title: title }, days[0], 0, 1440)
             const date = placed({ id: "dated:task:caf", kind: "dated", time: { type: "day", date: days[0].date, until: days[0].date }, source: { type: "dated", kind: "task", key: "caf" }, can: { edit: "task", drag: "none" }, title: "CAF form", line: "Date asked · four days left", tone: "plain", owner: "caf" }, days[0], 0, 1440)
-            days[0].head = [date, whole("School holidays"), whole("A birthday")]
-            const planning = makeWeek({ width: 412, days: days, today: "2099-01-05" })
-            verify(planning.listed)
-            const list = root.all(planning, c => c.positionViewAtIndex !== undefined && c.visible)[0]
-            const keys = []
-            for (let i = 0; i < list.count; i++)
-                keys.push(list.model.get(i).key)
-            const title = keys.indexOf("day-title|2099-01-05")
-            verify(keys[title + 1].indexOf("dated:task:caf|") === 0, "its own line, right under its day: " + keys.join(", "))
-            wait(50)
-            const diamonds = root.all(list, c => c.objectName === "listDiamond" && c.visible)
+            days[0].head = [date, whole("School holidays")]
+            const planning = makeWeek({ width: 412, days: days, today: days[0].date })
+            verify(!planning.listed && planning.sideways)
+            const diamonds = root.all(planning, c => c.objectName === "datedDiamond" && c.visible)
             compare(diamonds.length, 1)
-            verify(root.all(list, c => c.visible && c.text === "CAF form · Date asked · four days left").length === 1, "its words")
-            verify(root.all(list, c => c.visible && c.text === "School holidays · A birthday").length === 1, "the whole days under the day's title")
+            verify(root.all(planning, c => c.visible && c.text === "CAF form").length === 1, "its title")
+            verify(root.all(planning, c => c.visible && c.text === "School holidays").length === 1, "the whole day beside it")
         }
 
         // A phone's Day head (`DayHead`, AgendaPage's line above the hours): a date
@@ -607,44 +607,58 @@ Item {
             compare(kinds(), "event meal night night step")
         }
 
-        // On a phone the Week is a list of days, in time order: a day's title
-        // opens it, a thing opens as on the timeline; today's doses on one line.
-        function test_agenda_week_as_a_list() {
+        // On a phone the Week is a day planner (the person's word of 26 November, built 6 December
+        // 2026): hours down, days across, three in view and the rest sideways, opening on
+        // today; a swipe goes to the other days, the hours' words staying at the left; a
+        // day's title opens it, a thing opens as on a computer, a tap on an empty stretch
+        // shows the "+", and a long press carries a thing to another day.
+        function test_agenda_a_phone_s_week_is_a_day_planner() {
             const days = week().concat(["2099-01-08", "2099-01-09", "2099-01-10", "2099-01-11"].map(v3day))
-            // At 02:00, and the end of an evening begun the day before (LB, item 2).
-            days[1].timed.push(event("late.ics", days[1], 120, 150))
-            days[1].timed.push(event("eve.ics", days[1], 0, 60))
-            days[1].today = true
-            days[1].doses = [dose("m@8", days[1], 480), dose("m@20", days[1], 1200)]
-            days[2].plan = "First: letter"
-            const planning = makeWeek({ width: 412, days: days, today: "2099-01-06" })
-            verify(planning.listed)
-            compare(root.find(planning, "planningThings").count, 0, "the hours are not made")
-            const list = root.all(planning, c => c.positionViewAtIndex !== undefined && c.visible)[0]
-            verify(list !== undefined)
-            const keys = []
-            for (let i = 0; i < list.count; i++)
-                keys.push(list.model.get(i).key)
-            compare(keys.filter(k => k.startsWith("day-title|")).length, 7)
-            const tuesday = keys.indexOf("day-title|2099-01-06")
-            compare(keys[tuesday + 1], "doses-line|2099-01-06")
-            // By the clock: the evening's end at its 00:00, the 02:00 row, then waking at 07:00 (LB, item 2).
-            const at = word => keys.findIndex((k, n) => n > tuesday && k.indexOf(word) >= 0)
-            verify(at("eve.ics") < at("late.ics") && at("late.ics") < at("2099-01-05/sleep"), keys.slice(tuesday, tuesday + 8).join(" "))
-            compare(keys.slice(tuesday + 4, tuesday + 7).join(" "), "need:2099-01-05/sleep|2099-01-06 step:letter@2099-01-06|2099-01-06 need:2099-01-06/meal:1|2099-01-06")
-            verify(keys.indexOf("plan-line|2099-01-07") > keys.indexOf("day-title|2099-01-07"))
-            verify(keys.indexOf("free|2099-01-07") > 0, "a free day says so")
+            days[3].today = true
+            days[3].doses = [dose("m@8", days[3], 480)]
+            const planning = makeWeek({ width: 412, height: 800, days: days, today: days[3].date })
+            verify(!planning.listed, "never a list")
+            verify(planning.sideways)
+            compare(planning.daysInView, 3)
+            verify(planning.dayWidth >= planning.dayLeast, "a day keeps its width: " + planning.dayWidth)
+            verify(root.find(planning, "planningThings").count > 0, "the hours are made")
+            const flick = root.flickIn(planning)
+            tryCompare(flick, "contentX", 3 * planning.dayWidth, 2000, "opened on today, first in view")
+            compare(flick.width, planning.width, "the days going sideways never widen the view")
+            verify(root.find(planning, "hoursGutter").visible, "the hours' words stay at the left")
+            // A swipe to the left: the days before.
+            flick.contentX = 0
+            compare(planning.sideX, 0)
+            // A day's title opens that day, its column scrolled with the hours.
             let day = "", opened = ""
             planning.openDay.connect(d => day = d)
-            planning.open.connect(row => opened = row.kind + " " + row.owner)
-            list.positionViewAtIndex(tuesday, ListView.Beginning)
+            planning.open.connect(row => opened = row.kind + " " + row.srcKey)
+            const title = root.all(planning, c => c.text !== undefined && typeof c.text === "string" && c.text.indexOf("Tue") === 0 && c.visible)[0]
+            verify(title !== undefined, "Tuesday's title")
+            mouseClick(title, title.width / 2, title.height / 2)
+            compare(day, days[1].date)
+            // A double tap on an appointment opens it, as on a computer.
+            const at = planningPoint(planning, 0, 630)
+            mouseDoubleClickSequence(planning, at.x, at.y)
+            compare(opened, "event a.ics")
+            // A tap on an empty stretch: the "+" there.
+            planning.plus = null
+            const empty = planningPoint(planning, 2, 900)
+            mouseClick(planning, empty.x, empty.y)
+            verify(planning.plus !== null && planning.plus.column === 2, JSON.stringify(planning.plus))
+            planning.plus = null
+            // A long press carries Monday's appointment to Tuesday.
+            mock.calls = []
+            const from = planningPoint(planning, 0, 630)
+            const to = planningPoint(planning, 1, 630)
+            touchEvent(planning).press(0, planning, from.x, from.y).commit()
+            wait(700)
+            for (let i = 1; i <= 6; i++)
+                touchEvent(planning).move(0, planning, from.x + (to.x - from.x) * i / 6, from.y).commit()
+            touchEvent(planning).release(0, planning, to.x, to.y).commit()
             wait(50)
-            const title = root.all(list, c => c.key === "day-title|2099-01-06")[0]
-            mouseClick(title, 20, title.height / 2)
-            compare(day, "2099-01-06")
-            const step = root.all(list, c => c.key === "step:letter@2099-01-06|2099-01-06")[0]
-            mouseClick(step, step.width / 2, step.height / 2)
-            compare(opened, "step letter")
+            compare(mock.calls.length, 1, JSON.stringify(mock.calls))
+            compare(mock.calls[0].what, "moveEvent", JSON.stringify(mock.calls))
         }
 
             // Health's timeline's ways, on the agenda before it goes (the unified
@@ -1012,20 +1026,82 @@ Item {
         // A busy week far ahead, as the stand-in profile's: each day three
         // appointments, two steps, lunch and dinner, the night, two doses; a
         // nap on two days, an all-day appointment on one.
-        // An event on another clock says both its times on the Week list's line,
-        // under its title (`Placed.both`); one on the zone shown, its title
-        // alone; no line says what it lacks.
-        function test_a_list_line_says_both_times() {
+        // An event on another clock says both its times over it once chosen, on a
+        // phone's Week as anywhere (`Placed.both`, which the Week's list said before
+        // 6 December 2026); one on the zone shown, its own times alone.
+        function test_an_event_on_another_clock_says_both_times() {
             const days = week().concat(["2099-01-08", "2099-01-09", "2099-01-10", "2099-01-11"].map(v3day))
             const there = event("call.ics", days[1], 600, 660)
             there.both = "10:00 – 11:00 here · 09:00 – 10:00 UTC"
             days[1].timed = [there, event("here.ics", days[1], 720, 780)]
             const planning = makeWeek({ width: 412, height: 800, days: days, today: days[1].date })
-            verify(planning.listed, "a phone's Week: a list")
-            const texts = root.all(planning, c => typeof c.text === "string" && c.visible).map(c => c.text)
-            verify(texts.some(t => t === "call.ics\n10:00 – 11:00 here · 09:00 – 10:00 UTC"), JSON.stringify(texts))
-            verify(texts.some(t => t === "here.ics"), JSON.stringify(texts))
-            verify(!texts.some(t => t.indexOf("undefined") >= 0), "no line says undefined")
+            verify(!planning.listed, "a phone's Week: a day planner")
+            const at = planningPoint(planning, 1, 630)
+            mouseClick(planning, at.x, at.y)
+            const times = root.find(planning, "timelineTimes")
+            tryVerify(() => times.visible, 2000)
+            compare(times.children[0].text, "10:00 – 11:00\n10:00 – 11:00 here · 09:00 – 10:00 UTC")
+            const here = planningPoint(planning, 1, 750)
+            mouseClick(planning, here.x, here.y)
+            compare(times.children[0].text, "12:00 – 13:00")
+        }
+
+        // The zoom of the Day and the Week: its first value from the view's height (a
+        // working day of 10 hours fits); Ctrl and the wheel, Ctrl and + or −, − and +, and a
+        // pinch change it, the hour under the pointer or the fingers staying in place; never
+        // under legible hours nor past four points a minute; kept on this device and read
+        // again by the next timeline made.
+        function test_agenda_zoom_keeps_its_hour_and_its_value() {
+            mock.numbers = {}
+            const planning = makeWeek({ workingHours: 10, days: [week()[1]] })
+            const flick = root.flickIn(planning)
+            compare(planning.zoomHour, 0, "none kept yet")
+            verify(Math.abs(planning.hourHeight - flick.height / 10) < 1, "a working day fits: " + planning.hourHeight + " for " + flick.height)
+            // Ctrl and the wheel over 12:00: closer, 12:00 still under the pointer.
+            flick.contentY = planning.yOf(600)
+            const at = planningPoint(planning, 0, 720)
+            const before = flick.contentItem.mapToItem(planning, 0, planning.yOf(720)).y
+            const first = planning.hourHeight
+            mouseWheel(planning, at.x, at.y, 0, 240, Qt.NoButton, Qt.ControlModifier)
+            verify(planning.hourHeight > first, "closer: " + first + " → " + planning.hourHeight)
+            verify(Math.abs(flick.contentItem.mapToItem(planning, 0, planning.yOf(720)).y - before) <= 2, "12:00 stayed under the pointer")
+            // The keys, with their modifier only.
+            planning.forceActiveFocus()
+            const wheeled = planning.hourHeight
+            keyClick(Qt.Key_Minus, Qt.ControlModifier)
+            verify(planning.hourHeight < wheeled, "Ctrl and −: farther")
+            keyClick(Qt.Key_Minus)
+            const kept = planning.hourHeight
+            verify(Math.abs(kept - wheeled / 1.2) < 0.5, "− alone does nothing")
+            keyClick(Qt.Key_Plus, Qt.ControlModifier)
+            verify(Math.abs(planning.hourHeight - wheeled) < 0.5, "Ctrl and +: closer")
+            // The buttons, and the bounds.
+            for (let i = 0; i < 30; i++)
+                root.find(planning, "agendaZoomOut").clicked()
+            compare(planning.hourHeight, planning.zoomLeast, "never under legible hours")
+            verify(!root.find(planning, "agendaZoomOut").enabled)
+            verify(planning.zoomLeast >= 24)
+            for (let i = 0; i < 40; i++)
+                root.find(planning, "agendaZoomIn").clicked()
+            compare(planning.hourHeight, planning.zoomMost, "never past four points a minute")
+            compare(planning.zoomMost, 240)
+            // A pinch with two fingers: farther, the hour between them staying.
+            planning.zoomTo(160)
+            flick.contentY = planning.yOf(600)
+            const middle = planningPoint(planning, 0, 690)
+            const between = flick.contentItem.mapToItem(planning, 0, planning.yOf(690)).y
+            const seq = touchEvent(planning)
+            seq.press(0, planning, middle.x - 10, middle.y - 80).press(1, planning, middle.x + 10, middle.y + 80).commit()
+            for (let i = 1; i <= 6; i++)
+                seq.move(0, planning, middle.x - 10, middle.y - 80 + i * 5).move(1, planning, middle.x + 10, middle.y + 80 - i * 5).commit()
+            seq.release(0, planning, middle.x - 10, middle.y - 50).release(1, planning, middle.x + 10, middle.y + 50).commit()
+            verify(planning.hourHeight < 160, "pinched: farther " + planning.hourHeight)
+            verify(Math.abs(flick.contentItem.mapToItem(planning, 0, planning.yOf(690)).y - between) <= 6, "the hour between the fingers stayed: " + between + " → " + flick.contentItem.mapToItem(planning, 0, planning.yOf(690)).y + " hour " + planning.hourHeight + " y " + flick.contentY)
+            // Kept on this device, and read by the next timeline.
+            tryVerify(() => Math.abs((mock.numbers["agenda-hour"] || 0) - planning.hourHeight) < 0.01, 2000, "kept: " + JSON.stringify(mock.numbers))
+            const next = makeWeek({ days: [week()[1]] })
+            compare(next.hourHeight, planning.hourHeight, "read again")
+            mock.numbers = {}
         }
 
         function busyWeek() {
@@ -1049,9 +1125,9 @@ Item {
         }
 
         // The items the timeline keeps alive, per mode (review of 3a2fbd4,
-        // later 9): a computer's Day and Week, a phone's Day and its Week as a
-        // list, on the busy week above, within the counts measured on
-        // 28 October 2026 and a tenth more. (The grabber counts the whole page
+        // later 9): a computer's Day and Week, a phone's Day and its Week (a day
+        // planner since 6 December 2026, a list before), on the busy week above,
+        // within the counts measured and a tenth more. (The grabber counts the whole page
         // on the stand-in profile: its "sioul-objects" lines.)
         function test_agenda_objects_stay_within_their_budget() {
             const count = item => {
@@ -1075,13 +1151,15 @@ Item {
         }
     }
 
-    // Measured on the busy week above, 28 October 2026.
+    // Measured on the busy week above, 28 October 2026; again 6 December 2026, with the
+    // zoom's − and +, the gutter's masks over the heads and the sideways bar (and a phone's
+    // Week a day planner, no longer a list).
     QtObject {
         id: timelineBudget
 
-        readonly property int computerDay: 179
-        readonly property int computerWeek: 753
-        readonly property int phoneDay: 179
-        readonly property int phoneWeek: 663
+        readonly property int computerDay: 213
+        readonly property int computerWeek: 844
+        readonly property int phoneDay: 213
+        readonly property int phoneWeek: 866
     }
 }

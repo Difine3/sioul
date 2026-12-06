@@ -549,23 +549,22 @@ Item {
             verify(pieces[1].mapToItem(page, 0, 0).y > cells[7].mapToItem(page, 0, 0).y, "within its row")
         }
 
-        // A phone's Week and Month lists (the ongoing round): the trip once, its line through
-        // the days, its end mark; an evening's copies (`spans`) never written again; a day with
-        // only a line passing, no "Nothing planned".
+        // A phone's Week (a day planner since 6 December 2026) draws the trip as one bar over its
+        // days in the head band, as a computer's does, and the evening's copies as blocks in the
+        // hours; the Month's list (the ongoing round): the trip once, its line through the days,
+        // its end mark; an evening's copies (`spans`) never written again.
         function test_a_phone_s_lists_write_an_event_over_several_days_once() {
             const page = makePage(412)
             page.mode = "week"
             const shown = trip(0, 0)
-            const days = shown.days.concat([3, 4, 5, 6].map(n => day(n)))
+            const days = [0, 1, 2, 3, 4, 5, 6].map(n => day(n))
             days[3].timed = [placed("Concert", "event", days[3].start, 1320, 1440, { when: "From 22:00", spans: true })]
-            mock.agenda = JSON.stringify({ version: 3, from: "2099-01-05", sentence: "", days: days, spans: shown.spans })
+            mock.agenda = JSON.stringify({ version: 3, from: "2099-01-05", sentence: "", days: days, spans: shown.spans, bars: [tripBar(0, 0, 2)], bars_more: [0, 0, 0, 0, 0, 0, 0] })
             wait(50)
-            const texts = () => root.all(page, c => typeof c.text === "string" && c.visible).map(c => c.text)
-            compare(texts().filter(t => t.indexOf("Trip") === 0).join(" | "), "Trip\nMon 5 Jan 08:00 → Wed 7 Jan 19:00 | Trip\nuntil 19:00", "its row, then its end mark's")
-            compare(texts().filter(t => t.indexOf("Concert") === 0).length, 0, "the evening's copy not written")
-            compare(texts().filter(t => t === "agenda-free").length, 4, "Thursday to Sunday free, Tuesday not: the line passes")
-            compare(root.all(page, c => c.objectName === "spanLine" && c.visible).length, 4, "its row, Tuesday's title, Wednesday's title and its end mark's row")
-            compare(root.all(page, c => c.objectName === "spanEnd" && c.visible).length, 1)
+            const planning = root.all(page, o => typeof o.thingAt === "function" && typeof o.rowOf === "function")[0]
+            tryVerify(() => !planning.listed && planning.sideways, 3000, "a day planner, its days sideways")
+            tryVerify(() => root.all(page, c => c.objectName === "weekBar" && c.visible).length === 1, 3000, "the trip: one bar")
+            fuzzyCompare(root.all(page, c => c.objectName === "weekBar" && c.visible)[0].width, 3 * planning.dayWidth - 3, 1, "across its three days")
             // The Month's list.
             page.mode = "month"
             const month = shown.days.concat([3, 4, 5, 6].map(n => day(n)))
@@ -791,14 +790,15 @@ Item {
             wait(50)
             tryVerify(() => !root.all(page, o => typeof o.thingAt === "function" && typeof o.rowOf === "function")[0].listed, 3000, "the Week as a grid")
             compare(pressedOn(), "event", "the Week: its appointment")
-            // A phone's week: the leg in the appointment's line, no row of its own.
+            // A phone's week (a day planner since 6 December 2026): the leg a quiet line in
+            // the hours, as on a computer; a press there is its appointment's.
             const phone = makePage(412)
             phone.mode = "week"
             mock.agenda = JSON.stringify({ version: 3, from: "2099-01-05", sentence: "", days: [monday, day(1), day(2), day(3), day(4), day(5), day(6)] })
             wait(50)
-            const rows = root.all(phone, o => typeof o.text === "string" && o.visible && o.text.indexOf("bus") === 0)
-            compare(rows.length, 0, "no row for the leg")
-            verify(root.all(phone, o => typeof o.text === "string" && o.visible && o.text.indexOf("Leave at 13:10 · Bus 24") >= 0).length > 0, "said on its appointment's line")
+            const onPhone = root.all(phone, o => typeof o.thingAt === "function" && typeof o.rowOf === "function")[0]
+            tryVerify(() => !onPhone.listed && onPhone.sideways, 3000, "the Week as a day planner")
+            compare(root.all(phone, o => o.objectName === "planning-leg" && o.visible).length, 1, "the leg's quiet line")
             // Show: each leg as an event, the days read again.
             const asked = mock.asked.length
             page.showPart("legs", true)

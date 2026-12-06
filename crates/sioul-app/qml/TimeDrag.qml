@@ -122,16 +122,32 @@ Item {
     }
 
     // The pointer at `scene`, on the screen: the drag goes there, and the view scrolls
-    // near its top or bottom.
+    // near its top or bottom, and near its sides when its days go on sideways (a phone's week).
     function follow(scene) {
         area.lastScene = scene
         const inView = area.flick.mapFromItem(null, scene.x, scene.y)
         // Within 40 px of the view's top or bottom, and more to see that way: it scrolls.
         const room = 40
         const more = (inView.y < room && area.flick.contentY > 0) || (inView.y > area.flick.height - room && area.flick.contentY < area.flick.contentHeight + area.flick.bottomMargin - area.flick.height)
+            || area.sideStep(inView) !== 0
         if (more && !edgeScroll.running)
             edgeScroll.start()
         area.moved(area.mapFromItem(null, scene.x, scene.y))
+    }
+
+    // Left of the day columns (past the hours' gutter, `sideRoom`) or near the right edge, with
+    // more days that way: how far the view goes sideways this tick; 0 when it does not.
+    property real sideRoom: 0
+    function sideStep(inView) {
+        const room = 40
+        const most = Math.max(0, area.flick.contentWidth - area.flick.width)
+        if (most <= 0)
+            return 0
+        if (inView.x < area.sideRoom + room && area.flick.contentX > 0)
+            return -Math.max(1, Math.ceil((area.sideRoom + room - inView.x) / 4))
+        if (inView.x > area.flick.width - room && area.flick.contentX < most)
+            return Math.max(1, Math.ceil((inView.x - area.flick.width + room) / 4))
+        return 0
     }
 
     Timer {
@@ -149,11 +165,14 @@ Item {
                 step = Math.ceil((inView.y - area.flick.height + room) / 4)
             const top = Math.max(0, area.flick.contentHeight + area.flick.bottomMargin - area.flick.height)
             const next = Math.max(0, Math.min(top, area.flick.contentY + step))
-            if (step === 0 || next === area.flick.contentY) {
+            const side = area.sideStep(inView)
+            const nextX = Math.max(0, Math.min(Math.max(0, area.flick.contentWidth - area.flick.width), area.flick.contentX + side))
+            if ((step === 0 || next === area.flick.contentY) && (side === 0 || nextX === area.flick.contentX)) {
                 edgeScroll.stop()
                 return
             }
             area.flick.contentY = next
+            area.flick.contentX = nextX
             area.moved(area.mapFromItem(null, area.lastScene.x, area.lastScene.y))
         }
     }

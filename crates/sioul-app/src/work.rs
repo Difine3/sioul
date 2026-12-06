@@ -68,6 +68,11 @@ pub(crate) struct WorkState {
     /// How other pages were left: a column folded, a section open ("sites-narrow"…).
     #[serde(default)]
     pub flags: std::collections::BTreeMap<String, bool>,
+    /// Numbers of how pages were left on this device ("agenda-hour": the
+    /// zoom of the agenda's Day and Week, an hour's height in points). An
+    /// older Sioul passes the table over, and drops it when it writes the file.
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub numbers: std::collections::BTreeMap<String, f64>,
     /// The tasks with steps opened in List, Board and the Gantt, by UID: the
     /// others are one row each (`taskview::Fold`, composed tasks §7.2). Kept
     /// here, never in the task.
@@ -2430,6 +2435,21 @@ pub(crate) fn view_flag(shared: &Shared, name: &str) -> bool {
     shared.work.lock().ok().and_then(|state| state.flags.get(name).copied()).unwrap_or(false)
 }
 
+/// A number kept of how a page was left (`WorkState::numbers`); 0 when none, or not a finite number.
+pub(crate) fn view_number(shared: &Shared, name: &str) -> f64 {
+    shared.work.lock().ok().and_then(|state| state.numbers.get(name).copied()).filter(|n| n.is_finite()).unwrap_or(0.0)
+}
+
+/// A number kept, written at once; 0 or a value that is no finite number forgets it.
+pub(crate) fn set_view_number(shared: &Shared, name: &str, value: f64) {
+    if let Ok(mut state) = shared.work.lock() {
+        let changed = if value.is_finite() && value != 0.0 { state.numbers.insert(name.to_string(), value) != Some(value) } else { state.numbers.remove(name).is_some() };
+        if changed {
+            state.save();
+        }
+    }
+}
+
 /// The address book the last card made in the form on this device went into ("account/id"; "" none).
 pub(crate) fn contact_book(shared: &Shared) -> String {
     shared.work.lock().map(|state| state.contact_book.clone()).unwrap_or_default()
@@ -3334,6 +3354,27 @@ pub(crate) fn mail_note(qt: &QtThread, shared: &Arc<Shared>, path: &str) -> Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// The agenda's zoom (an hour's height) is kept on this device with the
+    /// pages' other state: read again as written, forgotten at 0, and a
+    /// file from before the numbers reads with none (an older Sioul's).
+    #[test]
+    fn a_view_number_is_kept_read_again_and_forgotten() {
+        sioul_core::config::stand_ins_only();
+        let shared = Shared::default();
+        assert_eq!(view_number(&shared, "agenda-hour"), 0.0, "none kept: 0");
+        set_view_number(&shared, "agenda-hour", 72.5);
+        assert_eq!(view_number(&shared, "agenda-hour"), 72.5);
+        let state = shared.work.lock().unwrap().clone();
+        let text = toml::to_string(&state).unwrap();
+        let again: WorkState = toml::from_str(&text).unwrap();
+        assert_eq!(again.numbers.get("agenda-hour"), Some(&72.5), "{text}");
+        set_view_number(&shared, "agenda-hour", f64::NAN);
+        assert_eq!(view_number(&shared, "agenda-hour"), 0.0, "no number: forgotten");
+        assert!(!toml::to_string(&*shared.work.lock().unwrap()).unwrap().contains("numbers"), "an empty table is not written");
+        let older: WorkState = toml::from_str("by = \"project\"\n[flags]\nsites-narrow = true\n").unwrap();
+        assert!(older.numbers.is_empty() && older.flags.get("sites-narrow") == Some(&true));
+    }
 
     /// A list the form named, gone (removed on its server or in another app)
     /// when the task is made: refused in words, never another list in its

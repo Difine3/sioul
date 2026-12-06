@@ -69,10 +69,11 @@ ColumnLayout {
     property string focusKey: ""
     // The Day: one day, its things named; the Week: seven, meals and naps as bands without words.
     readonly property bool single: daysModel.count === 1
-    // The Week as a list of days, in time order: on a phone, or wherever seven
-    // columns of about 110 points do not fit (§4.9). Only the shown way is made.
-    // Set by `apply` (and when the width changes), never in the middle of one.
-    property bool listed: false
+    // The Week as a list of days was a phone's until 6 December 2026: since then the Week is
+    // a day planner everywhere, its days going on sideways where seven do not fit (the person's word
+    // of 26 November: "a real agenda (day planner) for phones too, not a list"). The list's
+    // drawing stays behind this switch, never on.
+    readonly property bool listed: false
     // The day's whole days drawn above the hours (a phone's Day says them on its head line instead).
     property bool chipsHere: true
     // A phone's width: the hours' column narrower, so the days get the room.
@@ -81,7 +82,22 @@ ColumnLayout {
     // The doses' lane, left of each day's cards.
     readonly property int lane: planning.narrow ? 16 : 18
     readonly property int hoursShown: Math.max(1, Math.round((planning.frame.to - planning.frame.from) / 60))
-    readonly property real dayWidth: Math.max(40, (planning.width - planning.gutter - 12) / Math.max(1, daysModel.count))
+    // A day's least width: where the Week's seven do not fit (a phone: three in view, a
+    // tablet held upright: six), they keep it and go on sideways, a swipe away (`sideways`).
+    readonly property int dayLeast: 110
+    readonly property real dayRoom: Math.max(0, planning.width - planning.gutter - 12)
+    readonly property int daysInView: daysModel.count <= 1 ? 1 : Math.max(1, Math.min(daysModel.count, Math.floor(planning.dayRoom / planning.dayLeast)))
+    readonly property bool sideways: planning.daysInView < daysModel.count
+    readonly property real dayWidth: Math.max(40, planning.dayRoom / planning.daysInView)
+    // How far the days are scrolled sideways: the heads above the hours follow it.
+    readonly property real sideX: hours.contentX
+
+    // Whether day `index`'s column shows at least in part (always, when the days all fit):
+    // a head's words out of sight are not drawn.
+    function columnShown(index) {
+        const left = planning.gutter + index * planning.dayWidth - planning.sideX
+        return !planning.sideways || (left + planning.dayWidth > planning.gutter && left < planning.width)
+    }
     readonly property real slotWidth: planning.dayWidth - planning.lane - 4
 
     // Now on the clock (Unix seconds) and today ("2026-10-06"): the window's clock.
@@ -138,10 +154,21 @@ ColumnLayout {
     readonly property real timeLine: Math.ceil(Math.max(timeFont.height, timeFont.lineSpacing))
     readonly property int cardPadding: 4
     readonly property real cardLeast: planning.cardPadding + planning.titleLine
-    // An hour at most this tall: past it, the shortest cards end their title with "…".
-    readonly property real zoomMost: 160
-    // A phone's Day: an hour of 56 points at least (§4.9).
+    // The zoom of the Day and the Week (the person's word of 26 November: "a zoom feature with a
+    // permanent setting remembered per device"): an hour's height chosen on this device,
+    // kept there (`viewNumber("agenda-hour")`, the window's own state, never shared); 0
+    // until chosen: a working day (`workingHours`) fills the view's height. A pinch on a
+    // phone or a tablet, Ctrl and the wheel, − and + on a computer, Ctrl and + or −: each
+    // keeps the hour under the fingers, the pointer or the view's middle in place.
+    property real zoomHour: typeof planning.sioul.viewNumber === "function" ? planning.sioul.viewNumber("agenda-hour") : 0
+    // Never under a time's line with room around it (the hours' words stay legible), never
+    // past four points a minute.
+    readonly property real zoomLeast: Math.max(24, Math.ceil(planning.timeLine) + 10)
+    readonly property real zoomMost: 240
+    property int workingHours: 10
+    // A phone's Day: an hour of 56 points at least at first (§4.9).
     readonly property real hourLeast: planning.narrow && planning.single ? 56 : 30
+    readonly property real fitHour: hours.height > 0 ? hours.height / Math.min(planning.workingHours, planning.hoursShown) : 60
 
     // The lines `text` takes at `width`, as a card's title wraps it, in the titles' font
     // as it is now: `titleFont.font` is read so that a binding calling this is computed
@@ -215,24 +242,35 @@ ColumnLayout {
         return room
     }
 
-    // How tall an hour must be for every appointment and pinned task to show its
-    // whole title (§4.4: those alone, so that a crowded week does not grow without end).
-    readonly property real legibleHour: {
-        planning.revision
-        let most = 0
-        for (let i = 0; i < things.count; i++) {
-            const row = things.get(i)
-            if (row.edge !== "" || !(row.kind === "event" || row.kind === "block" || (row.kind === "step" && row.certainty === "held")))
-                continue
-            const lines = planning.linesOf(row.title, planning.slotWidth / Math.max(1, row.columns) - 12)
-            if (lines < 2)
-                continue
-            const length = Math.max(5, row.to - row.from) / 60
-            most = Math.max(most, (planning.cardPadding + lines * planning.titleLine + 1) / length)
-        }
-        return most
+    readonly property real hourHeight: Math.max(planning.zoomLeast, Math.min(planning.zoomMost, planning.zoomHour > 0 ? planning.zoomHour : Math.max(planning.hourLeast, planning.fitHour)))
+
+    // The hour's height made `height` (within its bounds), the minute at `at` (a height in the
+    // hours' view: the fingers', the pointer's; its middle by default) staying where it is;
+    // kept on this device a moment after the last change.
+    function zoomTo(height, at) {
+        const next = Math.max(planning.zoomLeast, Math.min(planning.zoomMost, height))
+        if (Math.abs(next - planning.hourHeight) < 0.25)
+            return
+        const y = at === undefined ? hours.height / 2 : at
+        const minute = planning.minuteAt(hours.contentY + y)
+        planning.zoomHour = next
+        hours.contentY = Math.max(0, Math.min(hours.contentHeight - hours.height, planning.yOf(minute) - y))
+        zoomKeep.restart()
     }
-    readonly property real hourHeight: Math.max(planning.hourLeast, hours.height / planning.hoursShown, Math.min(planning.zoomMost, planning.legibleHour))
+
+    function zoomBy(factor, at) {
+        planning.zoomTo(planning.hourHeight * factor, at)
+    }
+
+    Timer {
+        id: zoomKeep
+
+        interval: 400
+        onTriggered: {
+            if (typeof planning.sioul.setViewNumber === "function")
+                planning.sioul.setViewNumber("agenda-hour", planning.zoomHour)
+        }
+    }
 
     // Where a minute of a day sits in the hours' content, and the minute at `y`.
     function yOf(minute) {
@@ -479,10 +517,6 @@ ColumnLayout {
     // The days read again (a publish, Show): every model changed in place.
     function apply() {
         const days = planning.days || []
-        planning.listed = planning.listsDays(days.length)
-        // The hours hidden: shown again, they open on their start.
-        if (planning.listed)
-            planning.scrolledFor = ""
         const dayRows = []
         const rows = []
         const doses = []
@@ -543,18 +577,6 @@ ColumnLayout {
     }
 
     Component.onCompleted: planning.apply()
-    onWidthChanged: Qt.callLater(planning.relist)
-
-    // Whether `count` days are a list at this width (`listed`).
-    function listsDays(count) {
-        return count > 1 && planning.width > 0 && planning.width < planning.gutter + count * 110
-    }
-
-    // The width changed: the days drawn the other way, when they must.
-    function relist() {
-        if (planning.listsDays(daysModel.count) !== planning.listed)
-            planning.apply()
-    }
 
     // The Week as a list (`listed`): each day's title (and its whole days),
     // its things in time order, today's doses on one line, the lists' line,
@@ -1044,7 +1066,8 @@ ColumnLayout {
             around.push(planning.sioul.textWith(row.kind === "night" ? "agenda-times-wind" : need ? "agenda-times-ready" : "agenda-times-leave", "time", planning.clock(row.start)))
         if (row.end > row.until)
             around.push(planning.sioul.textWith("agenda-times-back", "time", planning.clock(row.end)))
-        return proper + (around.length > 0 ? "\n" + around.join(" · ") : "")
+        // On another clock: both its times too (`Placed.both`), as the Week's list said them.
+        return proper + (around.length > 0 ? "\n" + around.join(" · ") : "") + (row.both ? "\n" + row.both : "")
     }
 
     // How long a new event lasts (Agenda ⚙), in minutes.
@@ -1071,6 +1094,7 @@ ColumnLayout {
         const at = Math.max(0, Math.min(daysModel.count - 1, column))
         planning.plus = { column: at, date: daysModel.get(at).date, minute: from, length: length }
         planning.revealSpan(planning.yOf(from), planning.yOf(from + length))
+        planning.revealSide(planning.gutter + at * planning.dayWidth, planning.gutter + (at + 1) * planning.dayWidth)
     }
 
     function inPlus(p) {
@@ -1117,6 +1141,18 @@ ColumnLayout {
             hours.contentY = Math.max(0, top - 8)
         else if (bottom > hours.contentY + hours.height)
             hours.contentY = Math.max(0, Math.min(hours.contentHeight - hours.height, bottom - hours.height + 8))
+    }
+
+    // A stretch of the days brought into view sideways (a phone's week): past the hours'
+    // gutter, which stays in place over them.
+    function revealSide(left, right) {
+        if (!planning.sideways)
+            return
+        const most = Math.max(0, hours.contentWidth - hours.width)
+        if (left < hours.contentX + planning.gutter)
+            hours.contentX = Math.max(0, Math.min(most, left - planning.gutter))
+        else if (right > hours.contentX + hours.width)
+            hours.contentX = Math.max(0, Math.min(most, right - hours.width + 4))
     }
 
     // What screen readers are told, as a status line would be.
@@ -1311,6 +1347,7 @@ ColumnLayout {
             hours.contentY = Math.max(0, box.y - 8)
         else if (box.y + box.height > hours.contentY + hours.height)
             hours.contentY = Math.min(hours.contentHeight - hours.height, box.y + box.height - hours.height + 8)
+        planning.revealSide(box.x, box.x + box.width)
     }
 
     // ---- Opened on now: today an hour before now, another day at its first hour;
@@ -1342,7 +1379,16 @@ ColumnLayout {
         planning.scrolledFor = what
         const minutes = planning.todayIndex >= 0 ? Math.max(planning.frame.from, planning.minuteNow - 60) : planning.frame.from
         hours.contentY = Math.max(0, Math.min(planning.yOf(minutes) - 4, hours.contentHeight - hours.height))
+        planning.sideToStart()
     }
+
+    // Days going on sideways (a phone's week): today first in view; another week, its first
+    // day. Again when the days' width changes (the window laid out, turned, narrowed).
+    function sideToStart() {
+        hours.contentX = planning.sideways ? Math.max(0, Math.min(hours.contentWidth - hours.width, Math.max(0, planning.todayIndex) * planning.dayWidth)) : 0
+    }
+
+    onDayWidthChanged: Qt.callLater(planning.sideToStart)
 
     onVisibleChanged: {
         if (planning.visible) {
@@ -1361,7 +1407,8 @@ ColumnLayout {
     // the arrows then move by quarters and days; Enter opens the thing, or
     // makes the "+"'s event; Alt+↑ and Alt+↓ move the thing by five minutes,
     // Alt+Shift its end; Esc lets go of the "+" and the times; Ctrl+E its
-    // form, Page Up and Page Down the day or the week before and after.
+    // form, Page Up and Page Down the day or the week before and after; Ctrl and + or −
+    // the zoom.
     Keys.onUpPressed: event => planning.arrow(event, 0, -1)
     Keys.onDownPressed: event => planning.arrow(event, 0, 1)
     Keys.onLeftPressed: event => planning.arrow(event, -1, 0)
@@ -1378,7 +1425,22 @@ ColumnLayout {
         } else if (event.key === Qt.Key_PageUp || event.key === Qt.Key_PageDown) {
             planning.turn(event.key === Qt.Key_PageUp ? -1 : 1)
             event.accepted = true
+        } else if (planning.zoomKey(event) !== 0) {
+            planning.zoomBy(planning.zoomKey(event) > 0 ? 1.2 : 1 / 1.2)
+            event.accepted = true
         }
+    }
+
+    // Ctrl and + (or =), Ctrl and −: the zoom, by a fifth; never a key without its modifier
+    // (the keyboard rule: BÉPO, no letter or digit alone). 1 closer, -1 farther, 0 neither.
+    function zoomKey(event) {
+        if (!(event.modifiers & Qt.ControlModifier))
+            return 0
+        if (event.matches(StandardKey.ZoomIn) || event.key === Qt.Key_Plus || event.key === Qt.Key_Equal)
+            return 1
+        if (event.matches(StandardKey.ZoomOut) || event.key === Qt.Key_Minus)
+            return -1
+        return 0
     }
 
     function openFocused() {
@@ -1454,14 +1516,35 @@ ColumnLayout {
         text: "00:00 – 00:00"
     }
 
-    // The days' titles (the Week): a tap opens that day.
+    // The days' titles (the Week): a tap opens that day. Days going sideways: they follow
+    // the hours (`sideX`), under the gutter's mask.
     RowLayout {
+        id: weekTitles
+
+        // Scrolled sideways with the hours: what passes the view's edge does so on purpose (the
+        // demo's check of a phone's edges reads these two, as it reads a Flickable's).
+        readonly property real contentX: planning.sideX
+        readonly property real contentWidth: planning.gutter + daysModel.count * planning.dayWidth
+
+        objectName: "weekTitles"
         visible: !planning.single && !planning.listed
         Layout.fillWidth: true
+        // Days going on sideways are wider than the view: they never widen the timeline.
+        Layout.minimumWidth: 0
         spacing: 0
+        clip: planning.sideways
 
+        // The gutter, over the titles that pass under it.
         Item {
             Layout.preferredWidth: planning.gutter
+            z: 1
+
+            Rectangle {
+                visible: planning.sideways
+                width: parent.width
+                height: weekTitles.height
+                color: planning.theme.background
+            }
         }
         Repeater {
             model: daysModel
@@ -1470,11 +1553,16 @@ ColumnLayout {
                 id: dayTitle
 
                 required property string date
+                required property int index
 
+                // The days scrolled sideways: shifted with the hours (a matrix, the layout keeps its x).
+                transform: Matrix4x4 {
+                    matrix: Qt.matrix4x4(1, 0, 0, -planning.sideX, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+                }
                 Layout.preferredWidth: planning.dayWidth
                 horizontalAlignment: Text.AlignHCenter
                 // Narrow days (a phone's week): the weekday above its number.
-                text: planning.dayWidth < 64 ? new Date(dayTitle.date + "T12:00:00").toLocaleDateString(planning.locale, "ddd") + "\n" + Number(dayTitle.date.slice(8, 10)) : new Date(dayTitle.date + "T12:00:00").toLocaleDateString(planning.locale, "ddd d")
+                text: !planning.columnShown(dayTitle.index) ? "" : planning.dayWidth < 64 ? new Date(dayTitle.date + "T12:00:00").toLocaleDateString(planning.locale, "ddd") + "\n" + Number(dayTitle.date.slice(8, 10)) : new Date(dayTitle.date + "T12:00:00").toLocaleDateString(planning.locale, "ddd d")
                 textFormat: Text.PlainText
                 font.weight: dayTitle.date === planning.today ? Font.Bold : Font.DemiBold
                 color: dayTitle.date === planning.today ? planning.theme.accent : dayTitle.date < planning.today ? planning.theme.muted : planning.theme.text
@@ -1506,6 +1594,20 @@ ColumnLayout {
             readonly property bool anyMore: (planning.barsMore || []).some(n => n > 0)
 
             implicitHeight: planning.barLanes * (barBand.barHeight + 2) + (barBand.anyMore ? barFont.height + 2 : 0)
+            clip: planning.sideways
+            // Scrolled sideways with the hours: what passes the view's edge does so on purpose (the
+            // demo's check of a phone's edges reads these two, as it reads a Flickable's).
+            readonly property real contentX: planning.sideX
+            readonly property real contentWidth: planning.gutter + daysModel.count * planning.dayWidth
+
+            // Days going sideways: the bars pass under the hours' gutter.
+            Rectangle {
+                visible: planning.sideways
+                z: 1
+                width: planning.gutter
+                height: parent.height
+                color: planning.theme.background
+            }
 
             FontMetrics {
                 id: barFont
@@ -1522,7 +1624,8 @@ ColumnLayout {
                     readonly property color hue: planning.barHue(bar.modelData)
 
                     objectName: "weekBar"
-                    x: planning.gutter + bar.modelData.from_column * planning.dayWidth
+                    visible: planning.columnShown(bar.modelData.from_column) || planning.columnShown(bar.modelData.to_column) || (bar.modelData.from_column < planning.sideX / planning.dayWidth && bar.modelData.to_column > planning.sideX / planning.dayWidth)
+                    x: planning.gutter + bar.modelData.from_column * planning.dayWidth - planning.sideX
                     y: bar.modelData.lane * (barBand.barHeight + 2)
                     width: (bar.modelData.to_column - bar.modelData.from_column + 1) * planning.dayWidth - 3
                     height: barBand.barHeight
@@ -1576,8 +1679,8 @@ ColumnLayout {
                     required property int index
 
                     objectName: "weekBarsMore"
-                    visible: barsBeyond.modelData > 0
-                    x: planning.gutter + barsBeyond.index * planning.dayWidth + 4
+                    visible: barsBeyond.modelData > 0 && planning.columnShown(barsBeyond.index)
+                    x: planning.gutter + barsBeyond.index * planning.dayWidth + 4 - planning.sideX
                     y: planning.barLanes * (barBand.barHeight + 2)
                     text: barsBeyond.modelData > 0 ? planning.sioul.textArgs("agenda-lines-more", JSON.stringify({ count: barsBeyond.modelData })) : ""
                     textFormat: Text.PlainText
@@ -1629,9 +1732,19 @@ ColumnLayout {
     }
     // Whole days, days off: chips at each day's head, two rows at most, then how many more.
     RowLayout {
+        id: chipsRow
+
+        // Scrolled sideways with the hours: what passes the view's edge does so on purpose (the
+        // demo's check of a phone's edges reads these two, as it reads a Flickable's).
+        readonly property real contentX: planning.sideX
+        readonly property real contentWidth: planning.gutter + daysModel.count * planning.dayWidth
+
         visible: chipsAny.any && planning.chipsHere && !planning.listed
         Layout.fillWidth: true
+        // Days going on sideways are wider than the view: they never widen the timeline.
+        Layout.minimumWidth: 0
         spacing: 0
+        clip: planning.sideways
 
         QtObject {
             id: chipsAny
@@ -1646,6 +1759,14 @@ ColumnLayout {
         }
         Item {
             Layout.preferredWidth: planning.gutter
+            z: 1
+
+            Rectangle {
+                visible: planning.sideways
+                width: parent.width
+                height: chipsRow.height
+                color: planning.theme.background
+            }
         }
         Repeater {
             model: daysModel
@@ -1658,12 +1779,16 @@ ColumnLayout {
                 required property int index
                 readonly property var rows: JSON.parse(band.chips)
 
+                // The days scrolled sideways: shifted with the hours (a matrix, the layout keeps its x).
+                transform: Matrix4x4 {
+                    matrix: Qt.matrix4x4(1, 0, 0, -planning.sideX, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1)
+                }
                 Layout.preferredWidth: planning.dayWidth
                 Layout.alignment: Qt.AlignTop
                 spacing: 2
 
                 Repeater {
-                    model: band.rows.slice(0, 2)
+                    model: planning.columnShown(band.index) ? band.rows.slice(0, 2) : []
 
                     delegate: Rectangle {
                         id: chip
@@ -1734,7 +1859,7 @@ ColumnLayout {
                     }
                 }
                 Label {
-                    visible: band.rows.length > 2
+                    visible: band.rows.length > 2 && planning.columnShown(band.index)
                     text: planning.sioul.textArgs("agenda-chips-more", JSON.stringify({ n: band.rows.length - 2 }))
                     textFormat: Text.PlainText
                     font.pixelSize: 11
@@ -1820,7 +1945,9 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.fillHeight: true
         clip: true
-        contentWidth: width
+        // Days that do not all fit go on sideways: a swipe, the touchpad, the arrows.
+        contentWidth: planning.sideways ? planning.gutter + daysModel.count * planning.dayWidth + 12 : width
+        flickableDirection: Flickable.AutoFlickIfNeeded
         onHeightChanged: {
             if (planning.scrollPending)
                 Qt.callLater(planning.scrollToStart, false)
@@ -1830,11 +1957,84 @@ ColumnLayout {
         // A mouse drags things, not the view: the wheel scrolls it.
         acceptedButtons: Qt.NoButton
         ScrollBar.vertical: ScrollBar {}
+        ScrollBar.horizontal: ScrollBar {
+            policy: planning.sideways ? ScrollBar.AsNeeded : ScrollBar.AlwaysOff
+        }
+
+        // The zoom with two fingers (a phone, a tablet, a touchpad): the hour under them stays.
+        PinchHandler {
+            id: pinch
+
+            property real startHour: 0
+
+            objectName: "agendaPinch"
+            target: null
+            onActiveChanged: {
+                if (pinch.active)
+                    pinch.startHour = planning.hourHeight
+            }
+            onActiveScaleChanged: {
+                if (pinch.active && pinch.startHour > 0)
+                    planning.zoomTo(pinch.startHour * pinch.activeScale, hours.mapFromItem(null, pinch.centroid.scenePosition.x, pinch.centroid.scenePosition.y).y)
+            }
+        }
+        // − and + on a computer (a phone and a tablet pinch), over the hours' bottom right,
+        // the view's middle staying; their words say what they do.
+        Row {
+            objectName: "agendaZoomButtons"
+            parent: hours
+            visible: Qt.platform.os !== "android" && Qt.platform.os !== "ios"
+            anchors.right: parent.right
+            anchors.bottom: parent.bottom
+            anchors.rightMargin: 14
+            anchors.bottomMargin: planning.sideways ? 14 : 6
+            z: 10
+            spacing: 2
+
+            Button {
+                objectName: "agendaZoomOut"
+                text: "\u2212"
+                font.pixelSize: 15
+                implicitWidth: 30
+                implicitHeight: 28
+                enabled: planning.hourHeight > planning.zoomLeast
+                focusPolicy: Qt.NoFocus
+                ToolTip.visible: hovered
+                ToolTip.delay: 400
+                ToolTip.text: planning.sioul.text("agenda-zoom-out")
+                Accessible.name: planning.sioul.text("agenda-zoom-out")
+                onClicked: planning.zoomBy(1 / 1.2)
+            }
+            Button {
+                objectName: "agendaZoomIn"
+                text: "+"
+                font.pixelSize: 15
+                implicitWidth: 30
+                implicitHeight: 28
+                enabled: planning.hourHeight < planning.zoomMost
+                focusPolicy: Qt.NoFocus
+                ToolTip.visible: hovered
+                ToolTip.delay: 400
+                ToolTip.text: planning.sioul.text("agenda-zoom-in")
+                Accessible.name: planning.sioul.text("agenda-zoom-in")
+                onClicked: planning.zoomBy(1.2)
+            }
+        }
+        // Ctrl and the wheel: the zoom, the hour under the pointer staying.
+        WheelHandler {
+            objectName: "agendaWheelZoom"
+            target: null
+            acceptedModifiers: Qt.ControlModifier
+            onWheel: event => {
+                planning.zoomBy(Math.pow(1.0015, event.angleDelta.y), hours.mapFromItem(null, point.scenePosition.x, point.scenePosition.y).y)
+                event.accepted = true
+            }
+        }
 
         Item {
             id: canvas
 
-            width: hours.width
+            width: hours.contentWidth
             height: hours.contentHeight
 
             // The hours' lines.
@@ -1852,6 +2052,8 @@ ColumnLayout {
                     height: planning.hourHeight
 
                     Label {
+                        // Days going sideways: the hours' words stay in place over them (`hoursGutter`).
+                        visible: !planning.sideways
                         width: planning.gutter - 8
                         horizontalAlignment: Text.AlignRight
                         text: (hour.clock % 24 < 10 ? "0" : "") + hour.clock % 24 + ":00"
@@ -2220,6 +2422,37 @@ ColumnLayout {
                         anchors.verticalCenter: parent.verticalCenter
                         text: (mark.minute / 60 < 10 ? "0" : "") + Math.floor(mark.minute / 60) + ":" + (mark.minute % 60 < 10 ? "0" : "") + mark.minute % 60
                         font.pixelSize: 10
+                        color: planning.theme.muted
+                    }
+                }
+            }
+
+            // Days going sideways (a phone's week): the hours' words stay at the left, over the
+            // days that pass under them.
+            Rectangle {
+                objectName: "hoursGutter"
+                visible: planning.sideways
+                x: hours.contentX
+                z: 8
+                width: planning.gutter
+                height: parent.height
+                color: planning.theme.background
+
+                Repeater {
+                    model: planning.sideways ? planning.hoursShown : 0
+
+                    delegate: Label {
+                        id: gutterHour
+
+                        required property int index
+                        readonly property int clock: planning.frame.from / 60 + gutterHour.index
+
+                        y: gutterHour.index * planning.hourHeight
+                        width: planning.gutter - 8
+                        horizontalAlignment: Text.AlignRight
+                        text: (gutterHour.clock % 24 < 10 ? "0" : "") + gutterHour.clock % 24 + ":00"
+                        textFormat: Text.PlainText
+                        font.pixelSize: 11
                         color: planning.theme.muted
                     }
                 }

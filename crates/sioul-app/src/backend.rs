@@ -2108,6 +2108,15 @@ pub mod qobject {
         #[qinvokable]
         fn set_view_flag(self: Pin<&mut Sioul>, name: &QString, value: bool);
 
+        /// A number of how a page was left on this device ("agenda-hour": the
+        /// Day's and the Week's zoom, an hour's height), kept between sessions,
+        /// never shared; 0 when none was kept.
+        #[qinvokable]
+        fn view_number(self: &Sioul, name: &QString) -> f64;
+
+        #[qinvokable]
+        fn set_view_number(self: Pin<&mut Sioul>, name: &QString, value: f64);
+
 
         /// A movement added by hand, once or recurring (JSON); returns what went wrong, else "".
         #[qinvokable]
@@ -8785,6 +8794,14 @@ impl qobject::Sioul {
 
     fn set_view_flag(self: Pin<&mut Self>, name: &QString, value: bool) {
         work::set_view_flag(&self.shared(), &name.to_string(), value);
+    }
+
+    fn view_number(&self, name: &QString) -> f64 {
+        work::view_number(&self.shared(), &name.to_string())
+    }
+
+    fn set_view_number(self: Pin<&mut Self>, name: &QString, value: f64) {
+        work::set_view_number(&self.shared(), &name.to_string(), value);
     }
 
     fn add_movement(mut self: Pin<&mut Self>, edit: &QString) -> QString {
