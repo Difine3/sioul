@@ -80,14 +80,16 @@ fn task_here(e: &Engine, uid: &str) -> Option<(Collection, std::path::PathBuf)> 
 
 /// Each task the action acts on, changed by `change` (its text and the
 /// task read from it, giving its new text and what it replaced; none: it
-/// holds already), written and recorded as `act`.
+/// holds already), written and recorded as `act`. Every task is read and
+/// changed before any is written: a refusal on one (a list you may only
+/// read) leaves them all as they were, never some written and none recorded.
 fn edit_tasks(e: &Engine, c: &mut Call, act: &str, change: &dyn Fn(&str, &Task, &jiff::Zoned) -> Result<Option<(String, String)>, &'static str>) -> Result<Vec<Doing>, &'static str> {
     let uids: Vec<String> = targets(c, links::Kind::Task).iter().map(|t| links::id_of(t)).collect();
     if uids.is_empty() {
         return Err("rules-refused-no-task");
     }
     let now = stamp(e, c);
-    let mut doings = Vec::new();
+    let mut planned = Vec::new();
     for uid in uids {
         let Some((list, path)) = task_here(e, &uid) else { continue };
         if list.read_only {
@@ -95,9 +97,13 @@ fn edit_tasks(e: &Engine, c: &mut Call, act: &str, change: &dyn Fn(&str, &Task, 
         }
         let text = crate::files::read_to_string(&path).map_err(|_| "rules-refused-no-task")?;
         let Some(task) = crate::tasks::task_of_text(&text, &e.zone) else { continue };
+        let changed = change(&text, &task, &now)?;
+        planned.push((uid, format!("{}/{}", list.account, list.id), path, text, changed));
+    }
+    let mut doings = Vec::new();
+    for (uid, list_id, path, text, changed) in planned {
         let result = links::task_uri(&uid);
-        let list_id = format!("{}/{}", list.account, list.id);
-        match change(&text, &task, &now)? {
+        match changed {
             None => doings.push(Doing { act: Act { act: act.into(), result, wrote: false, list: list_id, ..c.base.clone() }, ..Doing::default() }),
             Some((after, was)) => {
                 if c.mode != Mode::Preview {
@@ -169,6 +175,10 @@ pub fn run_move_to_list(e: &Engine<'_>, c: &mut Call<'_, '_>) -> Result<Vec<Doin
     let uids: Vec<String> = targets(c, links::Kind::Task).iter().map(|t| links::id_of(t)).collect();
     if uids.is_empty() {
         return Err("rules-refused-no-task");
+    }
+    // Every list checked before any task moves: a refusal leaves them all where they were.
+    if uids.iter().filter_map(|uid| task_here(e, uid)).any(|(from, _)| from.read_only && format!("{}/{}", from.account, from.id) != named) {
+        return Err("rules-refused-read-only");
     }
     let mut doings = Vec::new();
     for uid in uids {
@@ -348,13 +358,14 @@ pub fn back_made_event(act: &Act, u: &Undoing) -> Result<bool, String> {
 
 /// Each appointment the action acts on (the one that triggered the rule,
 /// else those tied to it), changed by `change`; refused for a meeting with
-/// guests or a calendar you may only read.
+/// guests or a calendar you may only read. Every appointment is read and
+/// changed before any is written: a refusal on one leaves them all as they were.
 fn edit_events(e: &Engine, c: &mut Call, act: &str, change: &dyn Fn(&str) -> Result<Option<(String, String)>, &'static str>) -> Result<Vec<Doing>, &'static str> {
     let uids: Vec<String> = targets(c, links::Kind::Event).iter().map(|t| links::id_of(t)).collect();
     if uids.is_empty() {
         return Err("rules-refused-no-event");
     }
-    let mut doings = Vec::new();
+    let mut planned = Vec::new();
     for uid in uids {
         let Some((cal, path)) = event_here(&uid) else { continue };
         if cal.read_only {
@@ -364,9 +375,13 @@ fn edit_events(e: &Engine, c: &mut Call, act: &str, change: &dyn Fn(&str) -> Res
         if crate::agenda::meeting_with_others(&text, &e.own) || crate::agenda::with_others(&text) {
             return Err("rules-refused-meeting");
         }
+        let changed = change(&text)?;
+        planned.push((uid, format!("{}/{}", cal.account, cal.id), path, text, changed));
+    }
+    let mut doings = Vec::new();
+    for (uid, list, path, text, changed) in planned {
         let result = links::event_uri(&uid);
-        let list = format!("{}/{}", cal.account, cal.id);
-        match change(&text)? {
+        match changed {
             None => doings.push(Doing { act: Act { act: act.into(), result, list, ..c.base.clone() }, ..Doing::default() }),
             Some((after, was)) => {
                 if c.mode != Mode::Preview {

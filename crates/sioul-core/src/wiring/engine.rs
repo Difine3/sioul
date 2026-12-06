@@ -964,7 +964,9 @@ impl<'a> Engine<'a> {
             return Err("rules-refused-no-task");
         }
         let stamp = self.stamp(c.at);
-        let mut doings = Vec::new();
+        // Every task checked and closed in memory before any is written: a refusal on one (a list you may
+        // only read, open steps) leaves them all as they were, never some written and none recorded.
+        let mut planned = Vec::new();
         for uid in tasks {
             let Some((list, path)) = (self.all_lists)().into_iter().find_map(|l| {
                 let path = l.dir.join(format!("{uid}.ics"));
@@ -985,6 +987,10 @@ impl<'a> Engine<'a> {
                 return Err("rules-refused-open-steps");
             }
             let done = crate::tasks::set_status(&text, crate::tasks::Status::Completed, &self.zone, &stamp).map_err(|_| "rules-refused-write")?;
+            planned.push((uid, list, path, text, done));
+        }
+        let mut doings = Vec::new();
+        for (uid, list, path, text, done) in planned {
             if c.mode != Mode::Preview {
                 crate::vdir::write_item(&path, &done).map_err(|_| "rules-refused-write")?;
             }

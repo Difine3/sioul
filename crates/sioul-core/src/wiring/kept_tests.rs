@@ -357,3 +357,35 @@ fn a_book_switched_on_adds_no_card() {
     assert_eq!(later.done.iter().map(|d| d.act.object.as_str()).collect::<Vec<_>>(), ["sioul:contact/c-new"]);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// An action on several tasks checks them all before writing any: one in a
+/// list you may only read refuses the act, and the other is left as it was.
+#[test]
+fn a_refusal_leaves_every_target_as_it_was() {
+    let dir = scratch("targets");
+    let admin = list(&dir, "admin", false);
+    let shared = list(&dir, "shared", true);
+    std::fs::write(admin.dir.join("t-forms.ics"), TASK).unwrap();
+    let theirs = TASK.replace("t-forms", "t-shared");
+    std::fs::write(shared.dir.join("t-shared.ics"), &theirs).unwrap();
+    crate::links::LocalLinks::add_all(
+        &dir.join("desk-links.toml"),
+        &[
+            crate::links::Edge { from: "sioul:contact/c-bob".into(), to: "sioul:task/t-forms".into(), how: "tied".into() },
+            crate::links::Edge { from: "sioul:contact/c-bob".into(), to: "sioul:task/t-shared".into(), how: "tied".into() },
+        ],
+    )
+    .unwrap();
+    let tag = rule("r-tag", "contact", "is-made", Vec::new(), ("task", "tag"), &[("tag", "Paperwork")]);
+    let tr = Translator::new("en");
+    let bob = of_contact(&crate::contacts::Contact { uid: "c-bob".into(), name: "Bob Example".into(), place: "local/people".into(), ..crate::contacts::Contact::default() });
+    let ann = of_contact(&crate::contacts::Contact { uid: "c-ann".into(), name: "Ann Example".into(), place: "local/people".into(), ..crate::contacts::Contact::default() });
+    let mut memory = Memory::load(&dir.join("memory.json"));
+    let lists = vec![admin.clone(), shared.clone()];
+    let run = |items: Vec<Item>, memory: &mut Memory| engine(&dir, "desk", vec![tag.clone()], lists.clone()).on_items(&items, &["contact"].into(), memory, &tr);
+    run(vec![ann.clone()], &mut memory);
+    let out = run(vec![ann, bob], &mut memory);
+    assert!(out.done.is_empty() && out.refused.iter().any(|r| r.why == "rules-refused-read-only"), "{:?} {:?}", out.done, out.refused);
+    assert_eq!(std::fs::read_to_string(admin.dir.join("t-forms.ics")).unwrap(), TASK, "never written without its record");
+    let _ = std::fs::remove_dir_all(&dir);
+}
