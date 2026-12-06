@@ -294,3 +294,48 @@ fn a_rule_never_steps_its_own_step() {
     assert_eq!(std::fs::read_dir(&admin.dir).unwrap().count(), 2, "the task and its one step");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// One change acts once across devices: a rule's own write, received by
+/// another device that saw the task before it, is no change there either;
+/// a removal is named from the last state seen, not from a device's clock;
+/// a note's change from its words, not from its file's time.
+#[test]
+fn a_rule_s_own_write_is_no_change_on_another_device() {
+    let dir = scratch("own");
+    let admin = list(&dir, "admin", false);
+    std::fs::write(admin.dir.join("t-forms.ics"), TASK).unwrap();
+    let tag = rule("r-tag", "task", "is-made", Vec::new(), ("task", "tag"), &[("tag", "Paperwork")]);
+    let changed = rule("r-changed", "task", "changes", Vec::new(), ("none", "tell"), &[("level", "quiet")]);
+    let tr = Translator::new("en");
+    // The phone looks first, the task untagged; the desk then tags it.
+    let mut phone_memory = Memory::load(&dir.join("phone").join("memory.json"));
+    let items = tasks_in(std::slice::from_ref(&admin));
+    assert!(engine(&dir, "phone", vec![changed.clone()], vec![admin.clone()]).on_items(&items, &kinds_of(&items), &mut phone_memory, &tr).done.is_empty());
+    let mut desk_memory = Memory::load(&dir.join("desk").join("memory.json"));
+    let desk = engine(&dir, "desk", vec![tag.clone(), changed.clone()], vec![admin.clone()]).on_items(&items, &kinds_of(&items), &mut desk_memory, &tr);
+    assert_eq!(desk.done.iter().map(|d| d.act.act.as_str()).collect::<Vec<_>>(), ["tagged"]);
+    // The tagged task and the desk's record reach the phone: no change of yours there.
+    let tagged = tasks_in(std::slice::from_ref(&admin));
+    let phone = engine(&dir, "phone", vec![tag.clone(), changed.clone()], vec![admin.clone()]).on_items(&tagged, &kinds_of(&tagged), &mut phone_memory, &tr);
+    assert!(phone.done.is_empty(), "the desk's rule wrote it: {:?}", phone.done);
+    // A change of yours afterwards is one, told once.
+    let path = admin.dir.join("t-forms.ics");
+    std::fs::write(&path, std::fs::read_to_string(&path).unwrap().replace("Send the tax forms", "Send the tax forms today")).unwrap();
+    let yours = tasks_in(std::slice::from_ref(&admin));
+    let phone = engine(&dir, "phone", vec![tag.clone(), changed.clone()], vec![admin.clone()]).on_items(&yours, &kinds_of(&yours), &mut phone_memory, &tr);
+    assert_eq!(phone.done.iter().map(|d| d.act.rule.as_str()).collect::<Vec<_>>(), ["r-changed"]);
+    let desk = engine(&dir, "desk", vec![tag, changed], vec![admin.clone()]).on_items(&yours, &kinds_of(&yours), &mut desk_memory, &tr);
+    assert!(desk.done.is_empty(), "told on the phone already: {:?}", desk.done);
+    // A removal: the same object on every device, whatever its clock.
+    let early = objects::Moment { now: at("2026-11-23T12:00"), today: noon().date(), zone: jiff::tz::TimeZone::UTC };
+    let late = objects::Moment { now: at("2026-11-23T12:07"), ..early.clone() };
+    assert_eq!(objects::deleted("sioul:task/t-forms", "abc", &early).object, objects::deleted("sioul:task/t-forms", "abc", &late).object);
+    // A note: the same words give the same object, whatever its file's time on each device.
+    let text = "# Shopping\n\n- [x] bread\n";
+    let mut here = crate::notes::read("home/shopping.md", text);
+    let mut there = here.clone();
+    (here.modified, there.modified) = (1, 2);
+    assert_eq!(objects::with_text(of_note(&here), Some(text)).digest(), objects::with_text(of_note(&there), Some(text)).digest());
+    assert_ne!(objects::with_text(of_note(&here), Some(text)).digest(), objects::with_text(of_note(&here), Some("# Shopping\n\n- [x] bread\n- [ ] milk\n")).digest());
+    let _ = std::fs::remove_dir_all(&dir);
+}

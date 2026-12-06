@@ -65,7 +65,9 @@ pub struct Act {
     pub rule: String,
     /// The object that triggered it, by its address.
     pub object: String,
-    /// What it did: "tie", "task", "topic", "tell"; "" for an undoing.
+    /// What it did: "tie", "task", "topic", "tell"; "" for an undoing, a
+    /// take-back, or the change a rule's own write made to what you keep
+    /// (`items`: that change is never acted on, on any device).
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub act: String,
     /// What it made or changed, by its address (`sioul:project/…` for a tie,

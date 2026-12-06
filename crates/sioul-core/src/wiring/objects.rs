@@ -225,7 +225,6 @@ pub fn of_note(note: &Note) -> Item {
     let mut memo = BTreeMap::new();
     memo.insert("ticked", ticked.to_string());
     memo.insert("boxes", note.checkboxes.len().to_string());
-    memo.insert("modified", note.modified.to_string());
     Item { kind: "note", address: note.uri(), title: note.title.clone(), list: folder, tags: note.tags.clone(), created: note.created.unwrap_or(0), fields, memo, ..Item::default() }
 }
 
@@ -294,10 +293,30 @@ pub fn events_here() -> Vec<Item> {
         .collect()
 }
 
-/// Every note of the notes' folder this device has; none without one.
+/// Every note of the notes' folder this device has; none without one. Each
+/// with its text's digest (`memo` "text"), the same on every device for the
+/// same words: what "it changes" compares, never its file's time, which is
+/// each device's own (a change seen on two devices is one object).
 pub fn notes_here() -> Vec<Item> {
     let Some(root) = crate::config::Config::load(&crate::config::default_path()).ok().and_then(|c| c.notes_root_path()) else { return Vec::new() };
-    crate::notes::Vault::open(&root).notes.iter().filter(|n| n.kind == crate::notes::NoteKind::Text).map(of_note).collect()
+    crate::notes::Vault::open(&root)
+        .notes
+        .iter()
+        .filter(|n| n.kind == crate::notes::NoteKind::Text)
+        .map(|n| with_text(of_note(n), crate::files::read_to_string(root.join(&n.path)).ok().as_deref()))
+        .collect()
+}
+
+/// A note as rules read it, with its text's digest (`notes_here`).
+pub fn with_text(mut item: Item, text: Option<&str>) -> Item {
+    if let Some(text) = text {
+        item.memo.insert("text", short_digest(text.as_bytes()));
+    }
+    item
+}
+
+fn short_digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes).iter().take(8).map(|b| format!("{b:02x}")).collect()
 }
 
 /// Every card of every address book this device has.
@@ -520,9 +539,12 @@ pub fn contact_happened(item: &Item, before: Option<&Mark>, moment: &Moment) -> 
     out
 }
 
-/// What the dispatcher calls for an object no longer there: removed.
-pub fn deleted(address: &str, moment: &Moment) -> Happening {
-    Happening::of("is-deleted", moment.now, moment_object(address, "is-deleted", &moment.now.to_string()))
+/// What the dispatcher calls for an object no longer there: removed. Its
+/// object is named from the last state seen of it (`digest`), the same on
+/// every device that saw it so: one removal acts once, never once per
+/// device's clock.
+pub fn deleted(address: &str, digest: &str, moment: &Moment) -> Happening {
+    Happening::of("is-deleted", moment.now, moment_object(address, "is-deleted", digest))
 }
 
 // ---------------------------------------------------------------- the memory

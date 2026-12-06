@@ -27,6 +27,7 @@
 pub use crate::wiring::objects::{Item, Memory, base_of, here, holds, of_event, of_task, worth_a_pass};
 
 use crate::i18n::Translator;
+use crate::wiring::acts::{self, Act};
 use crate::wiring::declare;
 use crate::wiring::dispatch::{Mode, Pass, Signal, Subject};
 use crate::wiring::engine::{self, Engine, Outcome};
@@ -129,7 +130,7 @@ impl Engine<'_> {
                 continue;
             }
             let Some(item) = mark.item(&address) else { continue };
-            let happening = objects::deleted(&address, &moment);
+            let happening = objects::deleted(&address, &mark.digest, &moment);
             let signal = Signal { kind: item.kind, event: happening.event, object: happening.object, at: Some(happening.at), only: None };
             let hooked = self.hooked(&signal, &rules, Mode::Arrival, &pass.work);
             if !hooked.is_empty() {
@@ -143,9 +144,24 @@ impl Engine<'_> {
         // What a rule wrote is no change for the next pass: its objects read again and remembered as they are now.
         let written: BTreeSet<String> = out.done.iter().filter(|d| d.act.wrote).flat_map(|d| [objects::base_of(&d.act.result).to_string(), objects::base_of(&d.act.object).to_string()]).collect();
         if !written.is_empty() {
+            let mut own: Vec<Act> = Vec::new();
             for item in (self.reread)(kinds).iter().filter(|i| written.contains(&i.address)) {
+                // What the write itself raised (a change, a move, a date put off, a box ticked), named from the new
+                // state as every device names it, is recorded done for each rule hooked on it: a device that
+                // receives the write and compares it with what it saw before acts on it no more than this one,
+                // whose memory takes the write in (`Act::object` alone, no act: never said, never taken back).
+                if let (Some(before), Some(happened)) = (memory.seen.get(&item.address), declare::of(item.kind).and_then(|t| t.happened)) {
+                    for happening in happened(item, Some(before), &moment).into_iter().filter(|h| h.object != item.address) {
+                        for (rule, _) in rules.iter().filter(|(r, _)| r.when.kind == item.kind && r.when.event == happening.event) {
+                            own.push(Act { at: now * 1000, rule: rule.id.clone(), object: happening.object.clone(), ..Act::default() });
+                        }
+                    }
+                }
                 memory.first.entry(item.address.clone()).or_insert(now);
                 memory.seen.insert(item.address.clone(), Mark::of(item, whole.contains(item.kind)));
+            }
+            if let Err(e) = acts::append(&self.place.log(), &own) {
+                out.problems.push(e);
             }
         }
         if let Err(e) = memory.save() {
