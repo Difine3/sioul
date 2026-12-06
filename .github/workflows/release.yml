@@ -27,6 +27,10 @@ on:
         description: 'A version tag to publish (v0.0.1), already pushed; empty: build only'
         type: string
         default: ''
+      whole_run_skipped:
+        description: 'Publish without a green whole run (decided by the publisher, said in the release)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -86,7 +90,7 @@ jobs:
       # what the change can reach). The release recipe starts it before the
       # tag is signed (docs/building.md, "The tests on GitHub").
       - name: The whole tests, green
-        if: steps.version.outputs.tag != ''
+        if: steps.version.outputs.tag != '' && !inputs.whole_run_skipped
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ steps.version.outputs.tag }}
