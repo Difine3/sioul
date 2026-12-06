@@ -253,10 +253,14 @@ Item {
                 flat: true
                 icon.name: "edit-delete"
             }
+            // A Basic button with the arrow a bare button draws for its caret (Caret.qml): the same size.
             Basic.Button {
                 id: basicBare
 
-                text: "▸  Server and folders"
+                text: "Server and folders"
+                icon.name: "go-next"
+                icon.width: bare.caretSide
+                icon.height: bare.caretSide
                 flat: true
             }
             Basic.TextField {

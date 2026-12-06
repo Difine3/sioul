@@ -193,13 +193,22 @@ ColumnLayout {
                 contentItem: ColumnLayout {
                     spacing: 2
 
-                    Label {
+                    RowLayout {
                         Layout.fillWidth: true
-                        text: (line.open ? "▾  " : "▸  ") + line.modelData.name
-                        textFormat: Text.PlainText
-                        font.weight: Font.DemiBold
-                        elide: Text.ElideRight
-                        color: setup.theme.text
+                        spacing: 6
+
+                        Caret {
+                            text: line.open ? "▾" : "▸"
+                            color: setup.theme.text
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: line.modelData.name
+                            textFormat: Text.PlainText
+                            font.weight: Font.DemiBold
+                            elide: Text.ElideRight
+                            color: setup.theme.text
+                        }
                     }
                     // Where it is kept: its icon (this device only, or a server), then its line.
                     RowLayout {

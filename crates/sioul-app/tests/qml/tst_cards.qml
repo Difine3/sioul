@@ -2133,8 +2133,9 @@ Item {
         // November 2026 with its status, Map and Directions (its place: Rue Blanche),
         // the map itself made only once pressed: 118 before them. Measured again on
         // 6 November 2026 with its participants and Invite…, and a meal's Every day
-        // and Had it: 151 and 178 before them.
-        readonly property int event: 161
+        // and Had it: 151 and 178 before them. Again on 6 December 2026, each fold's
+        // caret drawn as an icon (Caret.qml, an item more than its letter was): 179.
+        readonly property int event: 163
         readonly property int both: 204
         readonly property int phoneWithTask: 677
     }

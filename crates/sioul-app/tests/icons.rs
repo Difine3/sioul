@@ -15,6 +15,12 @@
 //! `laneIcon`); and those the Rust code hands the window (the weather's, the
 //! mail folders'). A name given any other way is not seen: give it so.
 //!
+//! And no icon drawn in colours of its own is given where icons are tinted
+//! (`tinted_colour_icons`): tinted, it becomes one solid shape. And every
+//! symbol the window writes as text (arrows, shapes, dingbats…) is in the
+//! bundled font Sioul Symbols (`symbols_lacking`): a system's fonts may lack
+//! it (Windows 7, 5 December 2026).
+//!
 //! Its own `main` (harness = false): Qt wants its application on the
 //! program's first thread, and the environment is set before anything reads
 //! it. Run it alone: `cargo test --release -p sioul-app --test icons`.
@@ -66,6 +72,8 @@ fn main() {
         }
     }
     wrong.extend(bundle_draws(crate_dir));
+    wrong.extend(tinted_colour_icons(crate_dir));
+    wrong.extend(symbols_lacking(crate_dir));
     let _ = std::fs::remove_dir_all(&empty);
 
     if wrong.is_empty() {
@@ -258,6 +266,157 @@ fn shaped(name: &str) -> bool {
     !name.is_empty()
         && name.starts_with(|c: char| c.is_ascii_lowercase())
         && name.split('-').all(|part| !part.is_empty() && part.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()))
+}
+
+/// No icon drawn in colours of its own where icons are tinted: Qt's tint makes
+/// such a drawing one solid shape (Supplies' box, a plain square in the menu
+/// on Android, 5 December 2026). Tinted: the places' buttons (`RailButton`,
+/// their names from PlaceOrder.qml's table), and an `IconImage` given a
+/// `color`. The colour icons are Theme.qml's `ownColourIcons`, which
+/// tools/bundle-icons.py writes.
+fn tinted_colour_icons(crate_dir: &Path) -> Vec<String> {
+    let qml = crate_dir.join("qml");
+    let theme = std::fs::read_to_string(qml.join("Theme.qml")).expect("qml/Theme.qml");
+    let colours: BTreeSet<String> = theme.split("ownColourIcons:").nth(1).and_then(|rest| rest.split_once(']')).map(|(list, _)| literals_in(list).into_iter().collect()).unwrap_or_default();
+    assert!(colours.contains("package-x-generic"), "Theme.qml's ownColourIcons read: {colours:?}");
+    let mut wrong = Vec::new();
+    let mut flag = |file: &str, line: usize, name: &str, place: &str| {
+        if colours.contains(name) {
+            wrong.push(format!("{file}:{line} gives \"{name}\", drawn in its own colours, to {place}, which tints it into one solid shape: give it a line icon"));
+        }
+    };
+    // The menu's places: drawn by RailButton, tinted.
+    let order = std::fs::read_to_string(qml.join("PlaceOrder.qml")).expect("qml/PlaceOrder.qml");
+    for (index, raw) in order.lines().enumerate() {
+        for value in after_keys(code_of(raw), "iconName").into_iter().map(value_of) {
+            for name in literals_in(value) {
+                flag("qml/PlaceOrder.qml", index + 1, &name, "the menu (RailButton)");
+            }
+        }
+    }
+    // Every RailButton, and every IconImage with a colour, by the names written in it.
+    let mut files = Vec::new();
+    for folder in ["qml", "qml-desktop"] {
+        files_in(&crate_dir.join(folder), "qml", &mut files);
+    }
+    files.sort();
+    for file in &files {
+        let text = std::fs::read_to_string(file).expect("a QML file of the window");
+        let shown = file.strip_prefix(crate_dir).unwrap_or(file).display().to_string();
+        let lines: Vec<&str> = text.lines().map(code_of).collect();
+        let mut at = 0;
+        while at < lines.len() {
+            let line = lines[at];
+            let rail = line.trim_start().starts_with("RailButton {") || line.contains(": RailButton {");
+            if !(rail || opens_icon_image(line)) {
+                at += 1;
+                continue;
+            }
+            // The block, to its closing bracket.
+            let mut depth = depth_change(line);
+            let mut end = at + 1;
+            while end < lines.len() && depth > 0 {
+                depth += depth_change(lines[end]);
+                end += 1;
+            }
+            let block = &lines[at..end];
+            let tinted = rail || block.iter().any(|l| !after_keys(l, "color").is_empty());
+            if tinted {
+                for (offset, l) in block.iter().enumerate() {
+                    for key in ["name", "iconName", "icon.name"] {
+                        for value in after_keys(l, key).into_iter().map(value_of) {
+                            for name in literals_in(value) {
+                                flag(&shown, at + offset + 1, &name, if rail { "a RailButton" } else { "an IconImage with a colour" });
+                            }
+                        }
+                    }
+                }
+            }
+            at += 1;
+        }
+    }
+    wrong
+}
+
+/// The blocks of symbols Sioul Symbols holds (tools/make-symbols-font.py's `BLOCKS`).
+const SYMBOL_BLOCKS: [(u32, u32); 8] = [(0x2190, 0x21FF), (0x2200, 0x22FF), (0x2300, 0x23FF), (0x25A0, 0x25FF), (0x2600, 0x26FF), (0x2700, 0x27BF), (0x2800, 0x28FF), (0x2B00, 0x2BFF)];
+
+/// Every symbol of those blocks that the window writes (its QML, its
+/// JavaScript, the Rust and the words of every crate) is drawn by the bundled
+/// font (fonts/SioulSymbols.ttf): run tools/make-symbols-font.py after
+/// writing a new one. Carets are drawn from icons (Caret.qml) but kept in the
+/// font all the same.
+fn symbols_lacking(crate_dir: &Path) -> Vec<String> {
+    let font = std::fs::read(crate_dir.join("fonts").join("SioulSymbols.ttf")).expect("fonts/SioulSymbols.ttf");
+    let drawn = cmap(&font);
+    assert!(drawn.contains(&('▸' as u32)), "the font's characters read: {} of them", drawn.len());
+    let root = crate_dir.parent().and_then(Path::parent).expect("the repository");
+    let mut files = Vec::new();
+    files_in(&crate_dir.join("qml"), "qml", &mut files);
+    files_in(&crate_dir.join("qml-desktop"), "qml", &mut files);
+    files_in(&crate_dir.join("src"), "js", &mut files);
+    for krate in ["sioul-core", "sioul-sync", "sioul-app", "sioul-cli", "sioul-learn"] {
+        files_in(&root.join("crates").join(krate).join("src"), "rs", &mut files);
+        files_in(&root.join("crates").join(krate).join("locales"), "ftl", &mut files);
+    }
+    files.sort();
+    let mut lacking: BTreeMap<char, String> = BTreeMap::new();
+    for file in &files {
+        let Ok(text) = std::fs::read_to_string(file) else { continue };
+        for (index, line) in text.lines().enumerate() {
+            for c in line.chars() {
+                let code = c as u32;
+                if SYMBOL_BLOCKS.iter().any(|(a, b)| (*a..=*b).contains(&code)) && !drawn.contains(&code) {
+                    lacking.entry(c).or_insert_with(|| format!("{}:{}", file.strip_prefix(root).unwrap_or(file).display(), index + 1));
+                }
+            }
+        }
+    }
+    lacking.into_iter().map(|(c, at)| format!("Sioul Symbols lacks \"{c}\" (U+{:04X}, written at {at}): tools/make-symbols-font.py adds it", c as u32)).collect()
+}
+
+/// The characters a TrueType font draws, from its `cmap` (formats 4 and 12).
+fn cmap(font: &[u8]) -> BTreeSet<u32> {
+    let u16_at = |at: usize| font.get(at..at + 2).map_or(0, |b| u16::from_be_bytes([b[0], b[1]])) as usize;
+    let u32_at = |at: usize| font.get(at..at + 4).map_or(0, |b| u32::from_be_bytes([b[0], b[1], b[2], b[3]])) as usize;
+    let mut drawn = BTreeSet::new();
+    let tables = u16_at(4);
+    let Some(cmap) = (0..tables).map(|i| 12 + 16 * i).find(|at| font.get(*at..*at + 4) == Some(b"cmap")).map(|at| u32_at(at + 8)) else { return drawn };
+    for i in 0..u16_at(cmap + 2) {
+        let sub = cmap + u32_at(cmap + 4 + 8 * i + 4);
+        match u16_at(sub) {
+            4 => {
+                let segments = u16_at(sub + 6) / 2;
+                let (ends, starts) = (sub + 14, sub + 16 + 2 * segments);
+                let (deltas, offsets) = (starts + 2 * segments, starts + 4 * segments);
+                for s in 0..segments {
+                    let (start, end) = (u16_at(starts + 2 * s), u16_at(ends + 2 * s));
+                    for code in start..=end.min(0xFFFE) {
+                        let range = u16_at(offsets + 2 * s);
+                        let glyph = if range == 0 {
+                            (code + u16_at(deltas + 2 * s)) & 0xFFFF
+                        } else {
+                            let found = u16_at(offsets + 2 * s + range + 2 * (code - start));
+                            if found == 0 { 0 } else { (found + u16_at(deltas + 2 * s)) & 0xFFFF }
+                        };
+                        if glyph != 0 {
+                            drawn.insert(code as u32);
+                        }
+                    }
+                }
+            }
+            12 => {
+                for g in 0..u32_at(sub + 12) {
+                    let group = sub + 16 + 12 * g;
+                    for code in u32_at(group)..=u32_at(group + 4) {
+                        drawn.insert(code as u32);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    drawn
 }
 
 /// Every icon of the bundle (icons.qrc) is a file of icons/ and draws

@@ -1082,10 +1082,9 @@ Item {
                     contentItem: RowLayout {
                         spacing: 6
 
-                        Label {
+                        Caret {
                             visible: row.folder
                             text: row.modelData.open ? "▾" : "▸"
-                            textFormat: Text.PlainText
                             color: page.theme.muted
                         }
                         Icon {

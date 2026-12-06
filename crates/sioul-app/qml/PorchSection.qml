@@ -94,7 +94,7 @@ ColumnLayout {
                     elide: Text.ElideRight
                     color: section.theme.text
                 }
-                Label {
+                Caret {
                     text: section.folded ? "▸" : "▾"
                     color: section.theme.muted
                 }

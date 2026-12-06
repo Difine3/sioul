@@ -718,13 +718,25 @@ ColumnLayout {
                 font.weight: tab.sortKey === head.modelData.id ? Font.DemiBold : Font.Normal
                 text: tab.sioul.text(head.modelData.text) + (tab.sortKey === head.modelData.id ? (tab.sortUp ? "  ▲" : "  ▼") : "")
                 Accessible.name: tab.sioul.text(head.modelData.text) + ", " + tab.sioul.text("rules-sort-by")
-                contentItem: Label {
-                    text: head.text
-                    textFormat: Text.PlainText
-                    font: head.font
-                    elide: Text.ElideRight
-                    horizontalAlignment: Text.AlignLeft
-                    color: tab.theme.muted
+                // The sort's arrow drawn from Sioul's arrows (Caret.qml), never a font.
+                contentItem: RowLayout {
+                    spacing: 6
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: tab.sioul.text(head.modelData.text)
+                        textFormat: Text.PlainText
+                        font: head.font
+                        elide: Text.ElideRight
+                        horizontalAlignment: Text.AlignLeft
+                        color: tab.theme.muted
+                    }
+                    Caret {
+                        visible: tab.sortKey === head.modelData.id
+                        text: tab.sortUp ? "▲" : "▼"
+                        font: head.font
+                        color: tab.theme.muted
+                    }
                 }
                 onClicked: tab.sortBy(head.modelData.id)
                 Keys.onReturnPressed: tab.sortBy(head.modelData.id)

@@ -39,6 +39,21 @@ T.ToolButton {
     readonly property bool choice: control.autoExclusive || (control.checkable && control.T.ButtonGroup.group !== null)
     // Its icon in its own colours: a colour icon would become a solid shape under a tint.
     readonly property bool ownColours: control.sioulTheme !== undefined && control.sioulTheme.ownColours(control.icon.name)
+    // A caret written at the start or the end of the words (▾ ▸ ▴ ◂, ▼ ▶ ▲ ◀), when the
+    // button has no icon of its own: drawn as Sioul's bundled arrow beside the rest of the
+    // words, never from a font (Windows 7 drew a box: a report of 5 December 2026;
+    // Caret.qml). `text` stays as written, for tests and screen readers. {name, rest, after}; null none.
+    readonly property var caret: {
+        if (control.icon.name !== "" || control.icon.source.toString() !== "")
+            return null
+        const icons = { "▾": "go-down", "▼": "go-down", "▸": "go-next", "▶": "go-next", "▴": "go-up", "▲": "go-up", "◂": "go-previous", "◀": "go-previous" }
+        const before = /^\s*([▾▼▸▶▴▲◂◀])\s*([\s\S]*)$/.exec(control.text)
+        if (before)
+            return { name: icons[before[1]], rest: before[2], after: false }
+        const after = /^([\s\S]*?)\s*([▾▼▸▶▴▲◂◀])\s*$/.exec(control.text)
+        return after ? { name: icons[after[2]], rest: after[1], after: true } : null
+    }
+    readonly property int caretSide: Math.max(10, Math.round((control.font.pixelSize > 0 ? control.font.pixelSize : 14) * 0.9))
     // Its words selected: bold, in the family and size the page gave.
     readonly property font boldFont: Qt.font(control.font.pixelSize > 0
         ? { family: control.font.family, pixelSize: control.font.pixelSize, italic: control.font.italic, capitalization: control.font.capitalization, weight: Font.DemiBold }
@@ -79,18 +94,18 @@ T.ToolButton {
 
             anchors.fill: parent
             spacing: control.spacing
-            mirrored: control.mirrored
-            display: control.display
+            mirrored: control.caret !== null && control.caret.after ? !control.mirrored : control.mirrored
+            display: control.caret !== null && control.caret.rest === "" ? T.AbstractButton.IconOnly : control.display
 
-            icon.name: control.icon.name
+            icon.name: control.caret !== null ? control.caret.name : control.icon.name
             icon.source: control.icon.source
-            icon.width: control.icon.width
-            icon.height: control.icon.height
+            icon.width: control.caret !== null ? control.caretSide : control.icon.width
+            icon.height: control.caret !== null ? control.caretSide : control.icon.height
             icon.cache: control.icon.cache
             // A colour icon in its own colours, whatever the page asks; a symbolic one as asked,
             // but in the words' colour on the selected tint and the accent's fill, and when disabled.
-            icon.color: control.ownColours ? "transparent" : control.enabled && !control.selected && !control.mainAction ? control.icon.color : control.ink
-            text: control.selected && control.choice && control.hasWords ? "✓  " + control.text : control.text
+            icon.color: control.caret !== null ? control.ink : control.ownColours ? "transparent" : control.enabled && !control.selected && !control.mainAction ? control.icon.color : control.ink
+            text: control.selected && control.choice && control.hasWords ? "✓  " + (control.caret !== null ? control.caret.rest : control.text) : (control.caret !== null ? control.caret.rest : control.text)
             font: control.selected ? control.boldFont : control.font
             color: control.ink
         }

@@ -1057,7 +1057,7 @@ Item {
                             contentItem: RowLayout {
                                 spacing: 6
 
-                                Label {
+                                Caret {
                                     text: accountBlock.open ? "▾" : "▸"
                                     color: page.theme.muted
                                 }

@@ -272,6 +272,8 @@ Open-Meteo (weather), OpenStreetMap's Nominatim and map tiles, keys.openpgp.org 
 | Scans read | Tesseract and Poppler (not in the Flatpak) | Tesseract and Poppler | Homebrew's | not read |
 | Sites | inside (on Ubuntu 24.04 and later, the AppImage runs them without Chromium's sandbox) | inside | inside | the system's browser |
 
+**Windows 7** runs Sioul without support: Qt 6 states Windows 10 as its least, and nothing is tested there by CI; a person runs it there. What was done for it (5–6 December 2026, after a report that the mail view's caret showed as a box): the carets written as text (▾ ▸ ▴ ◂, ▼ ▶ ▲ ◀) are drawn from the bundled arrows (go-down, go-next, go-up, go-previous), never from a font: in the buttons' own drawing (BareButton.qml, style/StyleButton.qml, style/StyleToolButton.qml: a caret at the start or the end of the words, when the button has no icon of its own) and by `Caret.qml` elsewhere; the words keep the caret for tests and screen readers (`tst_caret.qml`, run with the system's fonts hidden too). Every other symbol the window writes (✓ ⋯ ⚙ ★ ⠿…) is in the bundled font Sioul Symbols (tools/make-symbols-font.py, now reading qml-desktop and the JavaScript too, with Braille and the miscellaneous arrows), which `cpp/warmup.cpp` gives Qt as a fallback (Qt's Latin runs read the Common script's fallbacks); the icons test fails on a symbol the font lacks. Whether Windows 7's font engine takes an application font from memory is not known here: should a symbol still show as a box there, the next step is to draw it as an icon too.
+
 **Not supported**: iPhone and iPad (the sharing's format is documented for one: [database.md](database.md), "Not built"), 32-bit systems, Linux on ARM as a package.
 
 ## Tested, and where it is recorded

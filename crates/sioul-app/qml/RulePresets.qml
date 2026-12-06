@@ -124,12 +124,24 @@ ColumnLayout {
                 font.weight: presets.sortKey === head.modelData.id ? Font.DemiBold : Font.Normal
                 text: presets.sioul.text(head.modelData.text) + (presets.sortKey === head.modelData.id ? (presets.sortUp ? "  ▲" : "  ▼") : "")
                 Accessible.name: presets.sioul.text(head.modelData.text) + ", " + presets.sioul.text("rules-sort-by")
-                contentItem: Label {
-                    text: head.text
-                    textFormat: Text.PlainText
-                    font: head.font
-                    elide: Text.ElideRight
-                    color: presets.theme.muted
+                // The sort's arrow drawn from Sioul's arrows (Caret.qml), never a font.
+                contentItem: RowLayout {
+                    spacing: 6
+
+                    Label {
+                        Layout.fillWidth: true
+                        text: presets.sioul.text(head.modelData.text)
+                        textFormat: Text.PlainText
+                        font: head.font
+                        elide: Text.ElideRight
+                        color: presets.theme.muted
+                    }
+                    Caret {
+                        visible: presets.sortKey === head.modelData.id
+                        text: presets.sortUp ? "▲" : "▼"
+                        font: head.font
+                        color: presets.theme.muted
+                    }
                 }
                 onClicked: presets.sortBy(head.modelData.id)
                 Keys.onReturnPressed: presets.sortBy(head.modelData.id)

@@ -29,9 +29,12 @@ APP = ROOT / "crates" / "sioul-app"
 OUT = APP / "fonts"
 SOURCE = Path("/usr/share/fonts/dejavu-sans-fonts/DejaVuSans.ttf")
 LICENCE = Path("/usr/share/licenses/dejavu-sans-fonts/LICENSE")
-SOURCES = list((APP / "qml").rglob("*.qml")) + list(ROOT.glob("crates/*/src/**/*.rs")) + list(ROOT.glob("crates/*/locales/*/*.ftl"))
-# Arrows, mathematical operators, technical signs, geometric shapes, symbols, dingbats.
-BLOCKS = [(0x2190, 0x21FF), (0x2200, 0x22FF), (0x2300, 0x23FF), (0x25A0, 0x25FF), (0x2600, 0x26FF), (0x2700, 0x27BF)]
+SOURCES = list((APP / "qml").rglob("*.qml")) + list((APP / "qml-desktop").rglob("*.qml")) + list((APP / "src").rglob("*.js")) + list(ROOT.glob("crates/*/src/**/*.rs")) + list(ROOT.glob("crates/*/locales/*/*.ftl"))
+# Arrows, mathematical operators, technical signs, geometric shapes, symbols, dingbats, Braille
+# (a drag's handle, ⠿), miscellaneous symbols and arrows. The test of the bundled icons
+# (crates/sioul-app/tests/icons.rs) fails on a symbol of these blocks the window writes and
+# this font lacks. Carets (▾ ▸ ▴ ◂) are drawn from the bundled arrows, never this font (Caret.qml).
+BLOCKS = [(0x2190, 0x21FF), (0x2200, 0x22FF), (0x2300, 0x23FF), (0x25A0, 0x25FF), (0x2600, 0x26FF), (0x2700, 0x27BF), (0x2800, 0x28FF), (0x2B00, 0x2BFF)]
 FAMILY = "Sioul Symbols"
 
 if not SOURCE.is_file():

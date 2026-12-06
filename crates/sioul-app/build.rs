@@ -35,6 +35,7 @@ fn main() {
         "qml/WaysBack.qml",
         "qml/StoreCard.qml",
         "qml/Icon.qml",
+        "qml/Caret.qml",
         "qml/ActionButton.qml",
         "qml/ActionFolds.qml",
         "qml/BackFrame.qml",

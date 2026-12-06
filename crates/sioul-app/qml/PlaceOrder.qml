@@ -28,7 +28,7 @@ QtObject {
     readonly property var all: [
         { page: 0, name: "ui-porch", iconName: "mail-folder-inbox" },
         { page: 10, name: "ui-health", iconName: "love" },
-        { page: 7, name: "ui-projects", iconName: "folder" },
+        { page: 7, name: "ui-projects", iconName: "folder-symbolic" },
         { page: 2, name: "ui-mail", iconName: "mail-message" },
         { page: 14, name: "texts-page-title", iconName: "sioul-texts" },
         { page: 4, name: "ui-agenda", iconName: "view-calendar" },
@@ -41,7 +41,7 @@ QtObject {
         { page: 15, name: "ui-letters", iconName: "mail-read" },
         { page: 8, name: "ui-time", iconName: "clock" },
         { page: 9, name: "ui-budgets", iconName: "wallet-open" },
-        { page: 17, name: "ui-supplies", iconName: "package-x-generic" }
+        { page: 17, name: "ui-supplies", iconName: "sioul-supplies" }
         // Clients here, last, once they have a page of their own (today a
         // client's profile is on their contact's page or their project's).
     ]

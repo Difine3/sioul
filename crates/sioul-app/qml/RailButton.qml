@@ -136,11 +136,24 @@ Button {
             width: Math.max(0, rail.width - x - 6)
             anchors.verticalCenter: parent.verticalCenter
             visible: rail.named
-            text: rail.named ? rail.name + rail.after : ""
+            // A caret after the name ("  ▾") drawn from Sioul's arrows beside it (`afterCaret`), never a font.
+            text: rail.named ? rail.name + (afterCaret.text !== "" ? "" : rail.after) : ""
             textFormat: Text.PlainText
             elide: Text.ElideRight
             font.pixelSize: 16
             color: rail.filled ? rail.theme.accentText : !rail.enabled ? rail.theme.muted : rail.theme.text
+        }
+        Caret {
+            id: afterCaret
+
+            readonly property string written: rail.after.trim()
+
+            x: Math.min(label.x + label.contentWidth + 6, label.x + label.width - width)
+            anchors.verticalCenter: parent.verticalCenter
+            visible: rail.named && afterCaret.text !== ""
+            text: afterCaret.written.length === 1 && "▾▼▸▶▴▲◂◀".indexOf(afterCaret.written) >= 0 ? afterCaret.written : ""
+            font.pixelSize: 16
+            color: label.color
         }
     }
 }

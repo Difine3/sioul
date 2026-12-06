@@ -117,7 +117,7 @@ ColumnLayout {
                 elide: Text.ElideRight
                 color: cell.theme ? cell.theme.text : "black"
             }
-            Label {
+            Caret {
                 text: "▾"
                 color: cell.theme ? cell.theme.muted : "gray"
             }

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
+  <!-- A box with its lid and its hand hold: Sioul's Supplies place, a line drawing to be tinted as the menu tints its icons (Breeze's own "package-x-generic" is drawn in colours, and tinted it became a plain square: 5 December 2026). Drawn for Sioul in Breeze's line style (LGPL-3.0-or-later, as the Breeze icons beside it). -->
+  <g fill="none" stroke="#fcfcfc" stroke-width="1">
+    <rect x="5.5" y="12.5" width="21" height="15"/>
+    <rect x="3.5" y="6.5" width="25" height="6"/>
+    <path d="M12 16.5H20"/>
+  </g>
+</svg>

@@ -122,7 +122,8 @@ ColumnLayout {
         contentItem: RowLayout {
             spacing: 0
 
-            Label {
+            // Drawn from Sioul's arrows, never a font (Caret.qml); the words keep it for screen readers.
+            Caret {
                 Layout.preferredWidth: fold.theme.indent - foldLine.leftPadding
                 Layout.alignment: Qt.AlignTop
                 text: fold.open ? "▾" : "▸"
