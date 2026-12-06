@@ -186,7 +186,8 @@ Item {
             visible: howButton.visible && supplies !== null && (supplies.used.length > 0 || (supplies.keeps && supplies.done && supplies.planned.length === 0))
             theme: line.theme
             compact: line.compact
-            icon.name: "package-x-generic"
+            // A line icon: the line's buttons tint theirs, and a colour box tinted is a plain square.
+            icon.name: "sioul-supplies"
             text: supplies !== null && supplies.used.length > 0 ? line.sioul.text("supplies-change") : line.sioul.text("supplies-used-button")
             onChosen: line.window.suppliesAsk(line.window.lastDone, "used")
         }

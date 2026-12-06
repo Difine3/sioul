@@ -271,8 +271,8 @@ fn shaped(name: &str) -> bool {
 /// No icon drawn in colours of its own where icons are tinted: Qt's tint makes
 /// such a drawing one solid shape (Supplies' box, a plain square in the menu
 /// on Android, 5 December 2026). Tinted: the places' buttons (`RailButton`,
-/// their names from PlaceOrder.qml's table), and an `IconImage` given a
-/// `color`. The colour icons are Theme.qml's `ownColourIcons`, which
+/// their names from PlaceOrder.qml's table), the status line's buttons placed
+/// in a page (`LineButton`), and an `IconImage` given a `color`. The colour icons are Theme.qml's `ownColourIcons`, which
 /// tools/bundle-icons.py writes.
 fn tinted_colour_icons(crate_dir: &Path) -> Vec<String> {
     let qml = crate_dir.join("qml");
@@ -308,7 +308,10 @@ fn tinted_colour_icons(crate_dir: &Path) -> Vec<String> {
         while at < lines.len() {
             let line = lines[at];
             let rail = line.trim_start().starts_with("RailButton {") || line.contains(": RailButton {");
-            if !(rail || opens_icon_image(line)) {
+            // A status line's button placed in a page (LineButton.qml tints its icon with
+            // `icon.color`: Supplies' box was a plain square there too, review of 6 December 2026).
+            let line_button = line.starts_with(char::is_whitespace) && (line.trim_start().starts_with("LineButton {") || line.contains(": LineButton {"));
+            if !(rail || line_button || opens_icon_image(line)) {
                 at += 1;
                 continue;
             }
@@ -320,13 +323,13 @@ fn tinted_colour_icons(crate_dir: &Path) -> Vec<String> {
                 end += 1;
             }
             let block = &lines[at..end];
-            let tinted = rail || block.iter().any(|l| !after_keys(l, "color").is_empty());
+            let tinted = rail || line_button || block.iter().any(|l| !after_keys(l, "color").is_empty());
             if tinted {
                 for (offset, l) in block.iter().enumerate() {
                     for key in ["name", "iconName", "icon.name"] {
                         for value in after_keys(l, key).into_iter().map(value_of) {
                             for name in literals_in(value) {
-                                flag(&shown, at + offset + 1, &name, if rail { "a RailButton" } else { "an IconImage with a colour" });
+                                flag(&shown, at + offset + 1, &name, if rail { "a RailButton" } else if line_button { "a LineButton" } else { "an IconImage with a colour" });
                             }
                         }
                     }
