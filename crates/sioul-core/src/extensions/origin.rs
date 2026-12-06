@@ -168,8 +168,10 @@ mod tests {
         assert_eq!(origin.allows("https://raw.githubusercontent.com/x"), Err(Refusal::Elsewhere("raw.githubusercontent.com".into())));
         assert_eq!(of("http://lists.example.org/manifest.toml", "http://lists.example.org/manifest.toml"), Err(Refusal::NotHttps));
         // A file on this device, trusted the same way; it is read from the disk, never sent on.
-        assert_eq!(of("/home/x/manifest.toml", ""), Err(Refusal::NotTrusted));
-        assert_eq!(of("/home/x/manifest.toml", "/home/x/manifest.toml"), Ok(Origin::Device));
+        // An absolute path in the system's own form: `/home/…` is not one on Windows.
+        let here = if cfg!(windows) { r"C:\x\manifest.toml" } else { "/home/x/manifest.toml" };
+        assert_eq!(of(here, ""), Err(Refusal::NotTrusted));
+        assert_eq!(of(here, here), Ok(Origin::Device));
         assert_eq!(of("file:///home/x/manifest.toml", "file:///home/x/manifest.toml"), Ok(Origin::Device));
         assert!(Origin::Device.allows("https://raw.githubusercontent.com/x").is_err());
     }
