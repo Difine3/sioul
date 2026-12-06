@@ -439,6 +439,10 @@ jobs:
     name: Whole tests
     needs: version
     if: needs.version.outputs.tag != '' && !inputs.whole_run_skipped
+    # What build.yml's jobs ask for (its scope job reads the runs: actions: read).
+    permissions:
+      contents: read
+      actions: read
     uses: ./.github/workflows/build.yml
     with:
       whole: true
