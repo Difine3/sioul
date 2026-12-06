@@ -35,6 +35,14 @@ on:
   schedule:
     # The whole sequence once a week (decided on 5 December 2026).
     - cron: '17 3 * * 1'
+  # Called by release.yml on a version's tag: the whole sequence, every test
+  # and the wide sweep, before the version is published (no step on a computer).
+  workflow_call:
+    inputs:
+      whole:
+        description: 'Every test, whatever changed'
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       bundle:
@@ -117,7 +125,7 @@ jobs:
         id: scope
         env:
           GH_TOKEN: ${{ github.token }}
-          EVENT: ${{ github.event_name }}
+          EVENT: ${{ inputs.whole && 'whole' || github.event_name }}
         run: |
           base=
           if [ "$EVENT" = push ]; then
@@ -438,7 +446,7 @@ jobs:
       - name: Tests (core, sync, command line)
         shell: bash
         env:
-          SIOUL_SWEEP: ${{ (runner.os == 'Linux' && github.event_name != 'push') && 'wide' || '' }}
+          SIOUL_SWEEP: ${{ (runner.os == 'Linux' && (github.event_name != 'push' || inputs.whole)) && 'wide' || '' }}
           BASE: ${{ needs.scope.outputs.base }}
         run: |
           py=python3; [ "$RUNNER_OS" = Windows ] && py=python
