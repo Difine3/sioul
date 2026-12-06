@@ -29,8 +29,8 @@
 //!   length from its first two digits, the fields of a predefined length
 //!   (01, 17, 11–19, 20, 31nn–36nn, 41n…) without a separator, the others up
 //!   to the next separator. A code that does not say it holds GS1 data is read
-//!   so only when it starts with a GTIN (01 and 14 digits, its check digit
-//!   right): a French medicine box printed without its FNC1.
+//!   so only when it is a Data Matrix starting with a GTIN (01 and 14 digits,
+//!   its check digit right): a French medicine box printed without its FNC1.
 //!
 //! Sources, read 4 December 2026: the GS1 syntax dictionary
 //! (github.com/gs1/gs1-syntax-dictionary, c63d8a1), GS1 Digital Link URI
@@ -138,7 +138,7 @@ pub fn read(text: &str, raw: &str, symbology: &str, format: &str, gs1: bool, tod
         return first;
     }
     let source = if raw.trim().is_empty() { text } else { raw };
-    match element_string(source, symbology, gs1) {
+    match element_string(source, symbology, format, gs1) {
         Some(pairs) => {
             let found = of_pairs(&pairs, today, String::new());
             if found.kind == Kind::Gs1 { found } else { first }
@@ -153,9 +153,9 @@ pub fn is_medicine(gtin: &str) -> bool {
 }
 
 /// The `(ai, value)` pairs of a GS1 element string as read (`read`): none when it
-/// is not one (a code that does not say it holds GS1 data and starts with no GTIN,
-/// a character outside ASCII, an identifier that is no digits).
-fn element_string(source: &str, symbology: &str, flagged: bool) -> Option<Vec<(String, String)>> {
+/// is not one (a code that does not say it holds GS1 data and is not a Data Matrix
+/// starting with a GTIN, a character outside ASCII, an identifier that is no digits).
+fn element_string(source: &str, symbology: &str, format: &str, flagged: bool) -> Option<Vec<(String, String)>> {
     const GS: char = '\u{1d}';
     let mut text = source.trim().replace("<GS>", "\u{1d}").replace("<FNC1>", "\u{1d}");
     let mut sure = flagged || matches!(symbology, "]d2" | "]C1" | "]e0" | "]Q3" | "]J1");
@@ -169,7 +169,11 @@ fn element_string(source: &str, symbology: &str, flagged: bool) -> Option<Vec<(S
     if !text.is_ascii() || text.is_empty() {
         return None;
     }
-    if !sure && !(text.len() >= 16 && text.starts_with("01") && gtin(&text[2..16]).is_some()) {
+    // Not flagged: only a Data Matrix (a French medicine box printed without its FNC1, the
+    // one case seen) whose content starts with 01 and a GTIN of 14 plain digits. A QR code or a
+    // Code 128 holding a number of 16 digits (a ticket, a reference) stays a text.
+    let matrix = format.to_ascii_lowercase().replace(['-', ' ', '_'], "") == "datamatrix";
+    if !sure && !(matrix && text.len() >= 16 && text.starts_with("01") && text[2..16].bytes().all(|b| b.is_ascii_digit()) && gtin(&text[2..16]).is_some()) {
         return None;
     }
     let mut pairs = Vec::new();
@@ -520,6 +524,16 @@ mod tests {
         assert_eq!(r.kind, Kind::Text);
         let r = read("Lot 12 exp 2028", "", "", "QRCode", false, today());
         assert_eq!(r.kind, Kind::Text);
+        // Starting with 01 and a right GTIN, but not a Data Matrix, or with spaces in it: never
+        // guessed as GS1 (a ticket's number in a QR code, a reference in a Code 128).
+        for (text, format) in [("0103400930000120172803311", "QRCode"), ("0103400930000120", "Code128"), ("01 3400 9300 0012 017280331", "DataMatrix")] {
+            let r = read(text, text, "", format, false, today());
+            assert_ne!(r.kind, Kind::Gs1, "{text:?} ({format})");
+            assert!(r.expiry.is_empty(), "{text:?} ({format})");
+        }
+        // Flagged GS1, any format: read (a GS1-128 printed with its FNC1).
+        let r = read("x", "01034009300001201728033110AB12", "]C1", "Code128", true, today());
+        assert_eq!((r.kind, r.expiry.as_str(), r.batch.as_str()), (Kind::Gs1, "2028-03-31", "AB12"));
         // A plain EAN stays a product's number, whatever its raw content.
         let r = read("3760123456784", "3760123456784", "]E0", "EAN-13", false, today());
         assert_eq!((r.kind, r.expiry.as_str()), (Kind::Product, ""));
