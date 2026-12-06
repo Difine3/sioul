@@ -339,3 +339,21 @@ fn a_rule_s_own_write_is_no_change_on_another_device() {
     assert_ne!(objects::with_text(of_note(&here), Some(text)).digest(), objects::with_text(of_note(&here), Some("# Shopping\n\n- [x] bread\n- [ ] milk\n")).digest());
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// An address book switched on holds cards made long before: none is
+/// "added" now; a card added afterwards to a book already seen is.
+#[test]
+fn a_book_switched_on_adds_no_card() {
+    let dir = scratch("book");
+    let added = rule("r-added", "contact", "is-made", Vec::new(), ("none", "tell"), &[("level", "quiet")]);
+    let tr = Translator::new("en");
+    let card = |uid: &str, book: &str| of_contact(&crate::contacts::Contact { uid: uid.into(), name: format!("{uid} Example"), place: book.into(), ..crate::contacts::Contact::default() });
+    let mut memory = Memory::load(&dir.join("memory.json"));
+    let run = |items: Vec<Item>, memory: &mut Memory| engine(&dir, "desk", vec![added.clone()], Vec::new()).on_items(&items, &["contact"].into(), memory, &tr);
+    assert!(run(vec![card("c-ann", "local/people")], &mut memory).done.is_empty(), "the first look");
+    let switched_on = run(vec![card("c-ann", "local/people"), card("c-old", "work/team"), card("c-older", "work/team")], &mut memory);
+    assert!(switched_on.done.is_empty(), "a book switched on: {:?}", switched_on.done);
+    let later = run(vec![card("c-ann", "local/people"), card("c-old", "work/team"), card("c-older", "work/team"), card("c-new", "work/team")], &mut memory);
+    assert_eq!(later.done.iter().map(|d| d.act.object.as_str()).collect::<Vec<_>>(), ["sioul:contact/c-new"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}

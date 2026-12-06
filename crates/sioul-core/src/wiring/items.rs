@@ -82,6 +82,11 @@ impl Engine<'_> {
         let baselines: BTreeSet<&'static str> = kinds.iter().copied().filter(|k| baseline(k)).collect();
         // A rule about removals keeps each object's fields: what its conditions read once the object is gone.
         let whole: BTreeSet<String> = rules.iter().filter(|(r, _)| r.when.event == "is-deleted").map(|(r, _)| r.when.kind.clone()).collect();
+        // The lists, calendars and address books this device saw things in. A thing in one it never saw (an
+        // account or an address book switched on, a calendar shared with you) was there before: never "made"
+        // now, unless it says when it was made, as a list switched off is no removal of each thing. A note's
+        // folder is yours: a note in a new one is made.
+        let known: BTreeSet<(String, String)> = memory.seen.values().filter(|m| !m.digest.is_empty()).map(|m| (m.kind.clone(), m.list.clone())).collect();
         let mut pass = Pass::new(&self.place);
         let mut present: BTreeSet<String> = BTreeSet::new();
         let mut places: BTreeSet<(&'static str, String)> = BTreeSet::new();
@@ -89,7 +94,8 @@ impl Engine<'_> {
             present.insert(item.address.clone());
             places.insert((item.kind, item.list.clone()));
             let first_look = baselines.contains(item.kind);
-            let first = *memory.first.entry(item.address.clone()).or_insert(if first_look { 0 } else { now });
+            let new_place = item.kind != "note" && !known.contains(&(item.kind.to_string(), item.list.clone()));
+            let first = *memory.first.entry(item.address.clone()).or_insert(if first_look || new_place { 0 } else { now });
             let before = memory.seen.get(&item.address).cloned();
             memory.seen.insert(item.address.clone(), Mark::of(item, whole.contains(item.kind)));
             if rules.is_empty() {
