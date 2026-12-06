@@ -363,7 +363,16 @@ jobs:
           curl -fsSLO https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           curl -fsSLO https://github.com/linuxdeploy/linuxdeploy-plugin-qt/releases/download/continuous/linuxdeploy-plugin-qt-x86_64.AppImage
           chmod +x linuxdeploy-*.AppImage
-          ./linuxdeploy-x86_64.AppImage --appdir AppDir --executable AppDir/usr/bin/sioul-app --desktop-file AppDir/usr/share/applications/com.aurelienpierre.Sioul.desktop --icon-file data/icons/hicolor/256x256/apps/com.aurelienpierre.Sioul.png --plugin qt --output appimage
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir --executable AppDir/usr/bin/sioul-app --desktop-file AppDir/usr/share/applications/com.aurelienpierre.Sioul.desktop --icon-file data/icons/hicolor/256x256/apps/com.aurelienpierre.Sioul.png --plugin qt
+          # Wayland's GPU drawing plugins: linuxdeploy's Qt plugin adds them only for a
+          # platform plugin named libqwayland-egl.so, which recent Qt calls libqwayland.so;
+          # without them the window aborts on Wayland ("Failed to load client buffer
+          # integration: wayland-egl", reported on 0.2.0). Copied, then their libraries.
+          for dir in wayland-graphics-integration-client wayland-decoration-client wayland-shell-integration; do
+            test -d "$QT_ROOT_DIR/plugins/$dir" && mkdir -p AppDir/usr/plugins && cp -rn "$QT_ROOT_DIR/plugins/$dir" AppDir/usr/plugins/
+          done
+          test -f AppDir/usr/plugins/wayland-graphics-integration-client/libqt-plugin-wayland-egl.so || { echo "the wayland-egl client plugin is missing" >&2; exit 1; }
+          ./linuxdeploy-x86_64.AppImage --appdir AppDir --deploy-deps-only AppDir/usr/plugins/wayland-graphics-integration-client --output appimage
           for plugin in iconengines/libqsvgicon.so imageformats/libqsvg.so; do
             test -f "AppDir/usr/plugins/$plugin" || { echo "linuxdeploy left out $plugin" >&2; exit 1; }
           done
@@ -482,4 +491,12 @@ jobs:
           sed "s/<version>/${version}/g" packaging/release-notes.md >> notes.md
           # An ordinary release, the latest: the site's and the README's links go to
           # releases/latest, which skips a pre-release (it answered 404 until 0.0.12).
+          # Fixed names beside the versioned ones, so that the site links
+          # releases/latest/download/<name> and never names a version.
+          for f in dist/*; do
+            b=$(basename "$f")
+            n=$(printf '%s' "$b" | sed -e "s/-${version}//" -e 's/^sioul-setup\.exe$/Sioul-windows-setup.exe/')
+            [ "$n" != "$b" ] && cp "$f" "dist/$n"
+          done
+          ls -la dist
           gh release create "$tag" dist/* --title "Sioul ${version}" --notes-file notes.md --latest --verify-tag

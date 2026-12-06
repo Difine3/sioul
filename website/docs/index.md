@@ -11,7 +11,16 @@ description: "Sioul is a personal administrative environment, trauma-informed an
 
 Modern admin assumes someone always available and always at full strength. Sioul starts instead from what you can give today, your attention, your energy, your health and your rest, and fits work, institutions and money around it.
 
-<p class="sioul-quiet" markdown>[Try Sioul, version 0.1.0](guide/install.md): Linux, Windows, macOS and Android; what each system lacks is said in [Works with](guide/compatibility.md#systems). It is young and changes often. [Source code on GitHub](https://github.com/aurelienpierre/sioul).</p>
+<div class="sioul-download" markdown>
+**Download Sioul**, the latest version:
+<a class="md-button md-button--primary" href="https://github.com/aurelienpierre/sioul/releases/latest/download/Sioul-windows-setup.exe">Windows</a>
+<a class="md-button md-button--primary" href="https://github.com/aurelienpierre/sioul/releases/latest/download/Sioul-macos-universal.dmg">macOS</a>
+<a class="md-button md-button--primary" href="https://github.com/aurelienpierre/sioul/releases/latest/download/Sioul-x86_64.AppImage">Linux (AppImage)</a>
+<a class="md-button" href="https://github.com/aurelienpierre/sioul/releases/latest/download/Sioul.flatpak">Linux (Flatpak)</a>
+<a class="md-button md-button--primary" href="https://github.com/aurelienpierre/sioul/releases/latest/download/Sioul-android-arm64.apk">Android</a>
+
+[How to install](guide/install.md) · [what each system lacks](guide/compatibility.md#systems) · [every version and its notes](https://github.com/aurelienpierre/sioul/releases) · [source code on GitHub](https://github.com/aurelienpierre/sioul). It is young and changes often.
+</div>
 
 A letter from the tax office, the task it asks for, the appointment, the document, the person who sent it and the payment all belong to one matter. You do not have to keep their relationships in your head: Sioul keeps them.
 
@@ -70,7 +79,7 @@ All of them, with what each does: [Sioul's words](guide/glossary.md).
 
 ## Where it stands
 
-Sioul is young (version 0.1.0) and changes often; it is used every day. This guide describes the version being developed, ahead of 0.1.0: [what is built, what is in 0.1.0, and how far each part was tried](guide/status.md). Packages for Windows, macOS (Apple silicon and Intel), Linux (AppImage and Flatpak) and Android (64-bit phones and tablets, Android 9 and later) are on [the releases page](https://github.com/aurelienpierre/sioul/releases/latest) ([Install](guide/install.md)): built and tested by GitHub, used daily on Linux and on an Android phone, little tried elsewhere yet.
+Sioul is young and changes often; it is used every day. This guide describes the version being developed, ahead of the latest release: [what is built, what the latest release holds, and how far each part was tried](guide/status.md). Packages for Windows, macOS (Apple silicon and Intel), Linux (AppImage and Flatpak) and Android (64-bit phones and tablets, Android 9 and later) are on [the releases page](https://github.com/aurelienpierre/sioul/releases/latest) ([Install](guide/install.md)): built and tested by GitHub, used daily on Linux and on an Android phone, little tried elsewhere yet.
 
 It is made by one person, in the open: no support is promised. Questions and reports are welcome in [GitHub issues](https://github.com/aurelienpierre/sioul/issues).
 

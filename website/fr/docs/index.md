@@ -11,7 +11,16 @@ description: "Sioul est un environnement administratif personnel, sensible au tr
 
 La vie administrative moderne suppose quelqu’un de toujours disponible et toujours en pleine forme. Sioul part au contraire de ce que vous pouvez donner aujourd’hui, votre attention, votre énergie, votre santé et votre repos, et y ajuste le travail, les institutions et l’argent.
 
-<p class="sioul-quiet" markdown>[Essayer Sioul, version 0.1.0](guide/install.md) : Linux, Windows, macOS et Android ; ce qui manque sur chaque système est dit dans [Fonctionne avec](guide/compatibility.md#systems). Il est jeune et change souvent. [Le code source sur GitHub](https://github.com/aurelienpierre/sioul).</p>
+<div class="sioul-download" markdown>
+**Télécharger Sioul**, la dernière version :
+<a class="md-button md-button--primary" href="https://github.com/aurelienpierre/sioul/releases/latest/download/Sioul-windows-setup.exe">Windows</a>
+<a class="md-button md-button--primary" href="https://github.com/aurelienpierre/sioul/releases/latest/download/Sioul-macos-universal.dmg">macOS</a>
+<a class="md-button md-button--primary" href="https://github.com/aurelienpierre/sioul/releases/latest/download/Sioul-x86_64.AppImage">Linux (AppImage)</a>
+<a class="md-button" href="https://github.com/aurelienpierre/sioul/releases/latest/download/Sioul.flatpak">Linux (Flatpak)</a>
+<a class="md-button md-button--primary" href="https://github.com/aurelienpierre/sioul/releases/latest/download/Sioul-android-arm64.apk">Android</a>
+
+[Installer](guide/install.md) · [ce qui manque sur chaque système](guide/compatibility.md#systems) · [toutes les versions et leurs notes](https://github.com/aurelienpierre/sioul/releases) · [le code source sur GitHub](https://github.com/aurelienpierre/sioul). Il est jeune et change souvent.
+</div>
 
 Une lettre des impôts, la tâche qu’elle demande, le rendez-vous, le document, la personne qui l’a envoyée et le paiement forment une seule affaire. Vous n’avez pas à garder en tête ce qui les relie : Sioul le garde pour vous.
 
@@ -70,7 +79,7 @@ Tous, avec ce que chacun fait : [Les mots de Sioul](guide/glossary.md).
 
 ## Où il en est {#where-it-stands}
 
-Sioul est jeune (version 0.1.0) et change souvent ; il sert tous les jours. Ce guide décrit la version en développement, en avance sur la 0.1.0 : [ce qui est construit, ce qui est dans la 0.1.0, et jusqu’où chaque partie a été essayée](guide/status.md). Des paquets pour Windows, macOS (puces Apple et Intel), Linux (AppImage et Flatpak) et Android (téléphones et tablettes 64 bits, Android 9 et suivants) sont sur [la page des versions](https://github.com/aurelienpierre/sioul/releases/latest) ([Installer](guide/install.md)) : construits et testés par GitHub, utilisés chaque jour sur Linux et sur un téléphone Android, encore peu essayés ailleurs.
+Sioul est jeune et change souvent ; il sert tous les jours. Ce guide décrit la version en développement, en avance sur la dernière version publiée : [ce qui est construit, ce que contient la dernière version, et jusqu’où chaque partie a été essayée](guide/status.md). Des paquets pour Windows, macOS (puces Apple et Intel), Linux (AppImage et Flatpak) et Android (téléphones et tablettes 64 bits, Android 9 et suivants) sont sur [la page des versions](https://github.com/aurelienpierre/sioul/releases/latest) ([Installer](guide/install.md)) : construits et testés par GitHub, utilisés chaque jour sur Linux et sur un téléphone Android, encore peu essayés ailleurs.
 
 Il est fait par une seule personne, au grand jour : aucune assistance n’est promise. Les questions et les signalements sont les bienvenus dans les [tickets GitHub](https://github.com/aurelienpierre/sioul/issues).
 

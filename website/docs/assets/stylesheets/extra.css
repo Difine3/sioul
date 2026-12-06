@@ -290,3 +290,8 @@
     scroll-behavior: auto !important;
   }
 }
+
+/* The homepage download block: one button per system, wrapping on a phone. */
+.md-typeset .sioul-download .md-button {
+  margin: 0 0.4rem 0.5rem 0;
+}
