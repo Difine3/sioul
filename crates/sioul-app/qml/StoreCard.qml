@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright © 2026 Aurélien Pierre
 
-// "What Sioul keeps here" (docs/store.md, "Ways back"), in Settings ▸ Your
-// folder and sharing: whether what Sioul keeps on this device is sealed, how
+// "What Sioul keeps here" (docs/store.md, "Ways back"), in Settings ▸ Devices,
+// on this device's own card (DevicesTab.qml; it left Sharing on 6 December
+// 2026: it is about this device, not about sharing): whether what Sioul keeps on this device is sealed, how
 // many earlier versions of each file it keeps (n), and the ways back to it
 // (WaysBack.qml), each an option. On a profile in clear without a keyring,
 // it says so and offers nothing. On a phone, the sealing is the person's
 // choice, offered here with what it does, and so is the way back in clear
-// (phonestore.rs): each runs away from the window, its progress shown.
+// (phonestore.rs): each runs away from the window, its progress shown, and
+// when the sealing is not offered a line says why (`why`): never an empty card.
 
 pragma ComponentBehavior: Bound
 
@@ -17,6 +19,8 @@ import QtQuick.Layouts
 
 ColumnLayout {
     id: card
+
+    objectName: "storeCard"
 
     required property var sioul
     required property var theme
@@ -60,7 +64,7 @@ ColumnLayout {
         wrapMode: Text.WordWrap
         color: card.theme.text
     }
-    // A phone: the offer, its progress, what it said, the way back in clear.
+    // A phone: the offer, why it is not there, its progress, what it said, the way back in clear.
     Label {
         objectName: "storeHereOffer"
         visible: card.here.offer === true
@@ -79,6 +83,17 @@ ColumnLayout {
             card.sioul.sealStoreHere();
             card.look();
         }
+    }
+    // The sealing not offered, and nothing else here says why: a store already here that did not
+    // open in this window, or starting again under way.
+    Label {
+        objectName: "storeHereWhy"
+        visible: (card.here.why || "") !== ""
+        Layout.fillWidth: true
+        text: card.here.why || ""
+        textFormat: Text.PlainText
+        wrapMode: Text.WordWrap
+        color: card.theme.text
     }
     // A phone whose store's key is gone (the app's data moved to another phone): said, and
     // starting again offered, since a phone has no screen before the window to type a way back.

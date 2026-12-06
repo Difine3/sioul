@@ -2,9 +2,9 @@
 // Copyright © 2026 Aurélien Pierre
 
 //! What Sioul keeps on a phone, sealed when the person chooses it
-//! (docs/store.md, "On a phone"): offered in Settings ▸ Sharing ▸ "What Sioul
-//! keeps here" (StoreCard.qml), never made by itself at a start, as a
-//! computer's is. The sealing and the way back in clear run on a thread of
+//! (docs/store.md, "On a phone"): offered in Settings ▸ Devices, on this
+//! device's own card, under "What Sioul keeps here" (StoreCard.qml), never
+//! made by itself at a start, as a computer's is. The sealing and the way back in clear run on a thread of
 //! the window's process, never on the window's thread and never in the
 //! background step; the card shows their progress (`state_json`).
 //!
@@ -68,10 +68,14 @@ fn key_lost() -> bool {
     asked_here() && !sealed() && has_store() && matches!(sioul_sync::storekey::root_key(&sioul_core::sealed::Folders::of_profile()), Err(sioul_sync::storekey::KeyError::Missing))
 }
 
-/// What the card needs: {line, offer, lost, unseal, busy, done, of, said, closing}.
+/// What the card needs: {line, offer, why, lost, unseal, busy, done, of, said, closing}.
+/// `why` says why the sealing is not offered when nothing else on the card
+/// says it (the person's word of 6 December 2026: never an empty card): a store
+/// already here that did not open in this window, or a start again under way.
 pub(crate) fn state_json() -> serde_json::Value {
     let state = state().clone();
     let lost = state.busy.is_empty() && !state.closing && key_lost();
+    let why = why_not_offered(asked_here(), state.busy, state.closing, sealed(), lost, asked_here() && has_store());
     // The progress in the person's words: "Sealing: 120 of 8000 files."
     let line = match state.busy {
         "sealing" => crate::backend::say("store-phone-sealing", &[("done", state.done.to_string()), ("of", state.of.to_string())]),
@@ -81,6 +85,7 @@ pub(crate) fn state_json() -> serde_json::Value {
     serde_json::json!({
         "line": line,
         "offer": asked_here() && !sealed() && !has_store() && state.busy.is_empty() && !state.closing,
+        "why": why,
         "lost": lost,
         "unseal": asked_here() && sealed() && state.busy.is_empty() && !state.closing,
         "busy": state.busy,
@@ -89,6 +94,21 @@ pub(crate) fn state_json() -> serde_json::Value {
         "said": state.said,
         "closing": state.closing,
     })
+}
+
+/// Why the sealing is not offered, in the person's words, when no other
+/// line of the card says it; "" when it is offered or already explained
+/// (sealed, sealing or back in clear under way with its progress, closing
+/// with what was said, a key gone with its own paragraph).
+fn why_not_offered(asked: bool, busy: &str, closing: bool, sealed: bool, lost: bool, has_store: bool) -> String {
+    if !asked || closing || sealed || lost {
+        return String::new();
+    }
+    match busy {
+        "starting" => crate::backend::tr().text("store-phone-why-starting", None),
+        "" if has_store => crate::backend::tr().text("store-phone-why-waiting", None),
+        _ => String::new(),
+    }
 }
 
 fn begin(busy: &'static str) -> bool {
@@ -218,4 +238,28 @@ pub(crate) fn unseal() -> bool {
         }
     });
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use super::why_not_offered;
+    use crate::backend::tr;
+
+    /// The card never stands empty on a phone: when the sealing is not
+    /// offered, a line says why, unless another line of the card says it.
+    #[test]
+    fn the_card_says_why_the_sealing_is_not_offered() {
+        let waiting = tr().text("store-phone-why-waiting", None);
+        let starting = tr().text("store-phone-why-starting", None);
+        assert_eq!(why_not_offered(true, "", false, false, false, true), waiting, "a store here that did not open");
+        assert_eq!(why_not_offered(true, "starting", false, false, false, true), starting, "starting again");
+        // Said elsewhere on the card, or offered: no second line.
+        assert_eq!(why_not_offered(true, "", false, false, false, false), "", "offered");
+        assert_eq!(why_not_offered(true, "", false, true, false, true), "", "sealed: the card says so");
+        assert_eq!(why_not_offered(true, "sealing", false, false, false, true), "", "its progress is shown");
+        assert_eq!(why_not_offered(true, "", false, false, true, true), "", "the key gone has its own paragraph");
+        assert_eq!(why_not_offered(true, "", true, false, false, true), "", "closing: what was said is shown");
+        // A computer seals by itself: nothing is offered, nothing to explain.
+        assert_eq!(why_not_offered(false, "", false, false, false, true), "");
+    }
 }

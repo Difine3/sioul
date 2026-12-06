@@ -12228,6 +12228,9 @@ store-phone-lost = What Sioul keeps on this phone is sealed, and Android no long
 store-phone-start-again = Start again from your servers and your other devices
 store-phone-started-again = What was sealed here is set aside. Sioul closes now: open it again, and join your sharing with its passphrase.
 store-phone-not-started-again = Nothing was set aside ({ $why }).
+store-phone-why-waiting = What Sioul keeps on this phone is sealed already, but it did not open in this window: Android has not given its key yet. Nothing needs sealing. Close Sioul and open it again.
+store-phone-why-starting = Setting aside what was sealed here. Sioul closes in a moment.
+share-store-link = What Sioul keeps here: on this device's card in Devices
 store-left-plain = { $count ->
     [one] A file could not be sealed and stays in clear where it is, read as before: the next start tries again.
    *[other] { $count } files could not be sealed and stay in clear where they are, read as before: the next start tries again.

@@ -197,6 +197,13 @@ Item {
         }
     }
 
+    SignalSpy {
+        id: storeSpy
+
+        target: panel
+        signalName: "storeAsked"
+    }
+
     TestCase {
         name: "SharePanel"
         when: windowShown
@@ -249,6 +256,18 @@ Item {
         // Folders of the notes that never travel: a field leaves one out by its path, each
         // one a row with a word to let it travel again; what was sealed of one before is
         // said in its own words, with "Take them out everywhere".
+        // What Sioul keeps here is about this device, not about sharing: Sharing keeps one
+        // flat link to its card in Devices, never the card itself (6 December 2026).
+        function test_what_sioul_keeps_here_is_one_link_to_devices() {
+            verify(walk(panel, i => i.objectName === "storeCard", []).length === 0, "no card here")
+            const link = walk(panel, i => i.objectName === "shareStoreLink", [])[0]
+            verify(link && link.visible)
+            compare(link.text, mock.text("share-store-link"))
+            storeSpy.clear()
+            link.clicked()
+            compare(storeSpy.count, 1)
+        }
+
         function test_folders_that_never_travel() {
             panel.reload()
             wait(50)

@@ -23,8 +23,8 @@
 //! that it holds no key, never while it is merely locked, and only once the
 //! person confirmed what it sets aside (G4).
 //!
-//! The same ways back, in Settings: the card "What Sioul keeps here"
-//! (StoreCard.qml), through the backend's functions of the same names, which
+//! The same ways back, in Settings ▸ Devices, on this device's card: "What
+//! Sioul keeps here" (StoreCard.qml), through the backend's functions of the same names, which
 //! call `ways_json`, `keep_passphrase`, `new_code`, `keep_cards`, `forget`
 //! here.
 

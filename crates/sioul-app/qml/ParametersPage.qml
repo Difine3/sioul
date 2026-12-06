@@ -230,7 +230,8 @@ Item {
         // What the tab "This phone" held is this device's card in Devices ("phone"); who rings
         // when, each phone's section Calls ("calls"); each app by time, a phone's card ("apps").
         // What this device is: that card too, its one place (no tab draws its row: section "device").
-        const older = { "notify": "attention.own", "dnd": "attention.dnd", "dnd.button": "attention.dnd", "dnd.focus": "attention.dnd", "dnd.pauses": "attention.dnd", "dnd.sleep": "attention.dnd", "dnd.people": "attention.circles", "phone": "devices.here", "calls": "devices.calls", "apps": "devices.apps", "device_kind": "devices.here" }
+        // What Sioul keeps here ("store", once in Sharing): this device's card, in its Details ("devices.store").
+        const older = { "notify": "attention.own", "dnd": "attention.dnd", "dnd.button": "attention.dnd", "dnd.focus": "attention.dnd", "dnd.pauses": "attention.dnd", "dnd.sleep": "attention.dnd", "dnd.people": "attention.circles", "phone": "devices.here", "calls": "devices.calls", "apps": "devices.apps", "device_kind": "devices.here", "store": "devices.store" }
         key = older[key] || key
         if (key === "attention" || key.startsWith("attention.")) {
             page.showReaches(key)
@@ -272,7 +273,7 @@ Item {
             // A door into a device's card: its Details opened, its section unfolded, brought into
             // view by the tab once laid out (DevicesTab.reveal, `shown`); else the tab.
             const devices = devicesLoader.item as DevicesTab
-            if (devices && (["devices.here", "devices.calls", "devices.apps"].includes(toSetting.key) || toSetting.key.startsWith("devices.calls/"))) {
+            if (devices && (["devices.here", "devices.calls", "devices.apps", "devices.store"].includes(toSetting.key) || toSetting.key.startsWith("devices.calls/"))) {
                 devices.reveal(toSetting.key.slice("devices.".length))
                 return
             }
@@ -591,6 +592,7 @@ Item {
                         SharePanel {
                             sioul: page.sioul
                             theme: page.theme
+                            onStoreAsked: page.showSetting("devices.store")
                         }
                     }
                 }

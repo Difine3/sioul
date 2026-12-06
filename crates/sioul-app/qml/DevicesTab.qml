@@ -71,6 +71,8 @@ ColumnLayout {
     // phone's own ("here", "allow"), on a phone alone.
     readonly property string callsDoor: tab.doorOf(id => tab.calls[id] !== undefined)
     readonly property string appsDoor: tab.doorOf(id => tab.calls[id] !== undefined && (tab.own.phone === true ? tab.rows.some(r => r.id === id && r.here === true) : tab.lists > 0))
+    // This device's card, whatever it is: what Sioul keeps here lives in its Details ("devices.store").
+    readonly property string storeDoor: (tab.rows.find(r => r.here === true) || {}).id || ""
     readonly property string hereDoor: tab.own.phone === true ? ((tab.rows.find(r => r.here === true) || {}).id || "") : ""
     // How many apps, conversations and sites have times of their own (`appNotesSetup`).
     property int lists: 0
@@ -155,8 +157,14 @@ ColumnLayout {
         const part = pieces[0]
         const phone = pieces.length > 1 && tab.calls[pieces[1]] !== undefined ? pieces[1] : ""
         const target = pieces.length > 2 ? pieces.slice(2).join("/") : ""
-        const id = part === "calls" ? (phone || tab.callsDoor) : part === "apps" ? tab.appsDoor : part === "here" || part === "allow" ? tab.hereDoor : ""
+        const id = part === "calls" ? (phone || tab.callsDoor) : part === "apps" ? tab.appsDoor : part === "here" || part === "allow" ? tab.hereDoor : part === "store" ? tab.storeDoor : ""
         const device = id === "" ? null : tab.detailsOf(id)
+        // What Sioul keeps here: on this device's card, in its Details, made once they open.
+        if (part === "store") {
+            if (device)
+                storeReveal.ask(device)
+            return device
+        }
         const card = device ? tab.cardOf(device, id) : null
         const found = !card ? null : part === "here" ? card : card.reveal(part, target)
         // No card to land in: one line says why, at the tab's top (review of `phones`, L17).
@@ -263,6 +271,48 @@ ColumnLayout {
         onTriggered: {
             const item = revealer.item
             revealer.item = null
+            if (item)
+                tab.shown(item)
+        }
+    }
+
+    // "devices.store": this device's Details opened, then its card "What Sioul keeps here" once
+    // made (a Loader inside the Details), brought into view; the device's card if it is not made yet.
+    Timer {
+        id: storeReveal
+
+        property var device: null
+        property int tries: 0
+
+        function ask(device) {
+            storeReveal.device = device
+            storeReveal.tries = 0
+            storeReveal.restart()
+        }
+
+        function named(item, name) {
+            if (!item)
+                return null
+            if (item.objectName === name)
+                return item
+            const kids = item.children || []
+            for (let i = 0; i < kids.length; i++) {
+                const found = storeReveal.named(kids[i], name)
+                if (found)
+                    return found
+            }
+            return null
+        }
+
+        interval: 150
+        onTriggered: {
+            const found = storeReveal.named(storeReveal.device, "storeCard")
+            if (!found && storeReveal.tries++ < 5) {
+                storeReveal.restart()
+                return
+            }
+            const item = found || storeReveal.device
+            storeReveal.device = null
             if (item)
                 tab.shown(item)
         }
@@ -761,6 +811,20 @@ ColumnLayout {
                                         host: tab
                                         title: "devices-col-sealed"
                                         value: device.row.sealed_words || ""
+                                    }
+                                }
+                                // What Sioul keeps here (StoreCard.qml), on this device's card alone: sealed or
+                                // in clear, its earlier versions, the ways back, and a phone's sealing. It
+                                // left Settings ▸ Sharing on 6 December 2026: it is about this device.
+                                Loader {
+                                    objectName: "deviceStore"
+                                    active: device.row.here === true
+                                    visible: active
+                                    Layout.fillWidth: true
+
+                                    sourceComponent: StoreCard {
+                                        sioul: tab.sioul
+                                        theme: tab.theme
                                     }
                                 }
                                 // This device's parts are switched where its sharing is set up.

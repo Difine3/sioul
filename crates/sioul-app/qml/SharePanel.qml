@@ -28,6 +28,9 @@ ColumnLayout {
     required property var sioul
     required property var theme
 
+    // "What Sioul keeps here" asked for: this device's card in Settings ▸ Devices.
+    signal storeAsked
+
     property var status: ({ on: false, folder: "", sealed: false, lines: [], problems: [], parts: [], vanished: [], withheld: [], gone_devices: [], backup: {} })
     // The other devices' files fetched from the server too: {shown, line, on, given, found}.
     readonly property var backup: panel.status.backup || ({})
@@ -180,11 +183,15 @@ ColumnLayout {
         font.pixelSize: 13
         color: panel.theme.muted
     }
-    // What Sioul keeps here: sealed or not, its earlier versions, the ways back to it (StoreCard.qml).
-    StoreCard {
-        Layout.fillWidth: true
-        sioul: panel.sioul
-        theme: panel.theme
+    // What Sioul keeps here (StoreCard.qml) is about this device, not about sharing: it lives on
+    // this device's card in Settings ▸ Devices since 6 December 2026; one flat link to it here.
+    Button {
+        objectName: "shareStoreLink"
+        flat: true
+        text: panel.sioul.text("share-store-link")
+        icon.name: "go-next"
+        icon.color: panel.theme.text
+        onClicked: panel.storeAsked()
     }
     // The notes folder, where notes and papers travel from: said here, set on the Notes page alone.
     Label {

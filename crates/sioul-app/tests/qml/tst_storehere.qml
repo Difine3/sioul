@@ -6,7 +6,8 @@
 // does; pressed, the progress shown while it runs, then what it said and the
 // card read again as sealed; sealed, the way back in clear, its progress,
 // and nothing more offered while Sioul closes; a store whose key is gone,
-// said, and starting again offered instead of the sealing.
+// said, and starting again offered instead of the sealing; a store already
+// here that did not open, the sealing not offered and a line saying why.
 // Run by tools/qml-test.sh.
 
 import QtQuick
@@ -32,6 +33,8 @@ Item {
         property string said: ""
         property bool closing: false
         property bool lost: false
+        // A store here that did not open in this window: the sealing not offered, a line says why.
+        property bool waiting: false
         property int startedAgain: 0
         property int seals: 0
         property int unseals: 0
@@ -46,7 +49,7 @@ Item {
             return JSON.stringify({ sealed: mock.sealed, ways: [], stale: [], passphrase: "", sharing: false, versions: 2 })
         }
         function storeHere() {
-            return JSON.stringify({ line: mock.busy === "" ? "" : mock.busy + " 3 of 8", offer: !mock.sealed && !mock.lost && mock.busy === "", lost: mock.lost && mock.busy === "" && !mock.closing, unseal: mock.sealed && mock.busy === "" && !mock.closing, busy: mock.busy, said: mock.said, closing: mock.closing })
+            return JSON.stringify({ line: mock.busy === "" ? "" : mock.busy + " 3 of 8", offer: !mock.sealed && !mock.lost && !mock.waiting && mock.busy === "", why: mock.waiting && mock.busy === "" ? "store-phone-why-waiting" : mock.busy === "starting" ? "store-phone-why-starting" : "", lost: mock.lost && mock.busy === "" && !mock.closing, unseal: mock.sealed && mock.busy === "" && !mock.closing, busy: mock.busy, said: mock.said, closing: mock.closing })
         }
         function sealStoreHere() {
             mock.seals++
@@ -113,6 +116,7 @@ Item {
             mock.said = ""
             mock.closing = false
             mock.lost = false
+            mock.waiting = false
             mock.startedAgain = 0
             mock.seals = 0
             mock.unseals = 0
@@ -154,6 +158,19 @@ Item {
             mock.said = "store-phone-started-again"
             tryCompare(find(card, "storeHereSaid"), "text", "store-phone-started-again", 3000)
             verify(!find(card, "storeHereStartAgain").visible && !find(card, "storeHereSeal").visible, "nothing more while Sioul closes")
+        }
+
+        // Never an empty card: the sealing not offered over a store already here, and a line says why.
+        function test_the_card_says_why_the_sealing_is_not_offered() {
+            mock.waiting = true
+            const card = createTemporaryObject(cardMaker, root)
+            verify(!find(card, "storeHereSeal").visible, "nothing to seal")
+            verify(find(card, "storeHereWhy").visible)
+            compare(find(card, "storeHereWhy").text, "store-phone-why-waiting")
+            mock.waiting = false
+            card.look()
+            verify(!find(card, "storeHereWhy").visible, "offered: no line of why")
+            verify(find(card, "storeHereSeal").visible)
         }
 
         function test_back_in_clear_then_nothing_while_sioul_closes() {

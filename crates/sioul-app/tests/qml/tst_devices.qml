@@ -656,6 +656,19 @@ Item {
             compare(sharingSpy.count, 1)
         }
 
+        // What Sioul keeps here (StoreCard.qml) lives on this device's card alone, in its
+        // Details (it left Settings ▸ Sharing on 6 December 2026); the door "devices.store"
+        // opens those Details and lands on it.
+        function test_what_sioul_keeps_here_is_on_this_device_s_card() {
+            openDetails("phone")
+            verify(named(card("phone"), "storeCard") === null, "never on another device's card")
+            details("desk").open = false
+            const landed = tab.reveal("store")
+            compare(landed, card("desk"), "the door lands on this device")
+            verify(details("desk").open, "its Details opened")
+            tryVerify(() => named(card("desk"), "storeCard") !== null && showing(named(card("desk"), "storeCard")), 2000, "the card shown there")
+        }
+
         // Under the devices, in a wide window: one matrix, devices by times, each
         // cell in words; a cell ticked is said for its device and its time; a
         // changed cell is framed and goes back with "As its areas say"; a

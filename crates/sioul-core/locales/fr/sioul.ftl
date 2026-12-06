@@ -12668,6 +12668,9 @@ store-phone-lost = Ce que Sioul garde sur ce téléphone est scellé, et Android
 store-phone-start-again = Repartir de vos serveurs et de vos autres appareils
 store-phone-started-again = Ce qui était scellé ici est mis de côté. Sioul se ferme maintenant : rouvrez-le, et rejoignez votre partage avec sa phrase de passe.
 store-phone-not-started-again = Rien n’a été mis de côté ({ $why }).
+store-phone-why-waiting = Ce que Sioul garde sur ce téléphone est déjà scellé, mais il ne s’est pas ouvert dans cette fenêtre : Android n’a pas encore donné sa clé. Il n’y a rien à sceller. Fermez Sioul et ouvrez-le de nouveau.
+store-phone-why-starting = Ce qui était scellé ici est mis de côté. Sioul se ferme dans un instant.
+share-store-link = Ce que Sioul garde ici : sur la carte de cet appareil dans Appareils
 store-left-plain = { $count ->
     [one] Un fichier n’a pas pu être scellé et reste en clair là où il est, lu comme avant : le prochain démarrage réessaie.
    *[other] { $count } fichiers n’ont pas pu être scellés et restent en clair là où ils sont, lus comme avant : le prochain démarrage réessaie.
