@@ -121,7 +121,7 @@ jobs:
       - name: Zensical, as the tag had it
         if: steps.kept.outputs.done != 'yes'
         run: |
-          pinned="$(grep -ho 'zensical==[0-9.]*' tag/.github/workflows/pages.yml | head -n 1)"
+          pinned="$(grep -ho 'zensical==[0-9][0-9.]*' tag/.github/workflows/pages.yml | head -n 1)"
           pip install "${pinned:-zensical==0.0.67}"
 
       - name: The tag's guide, frozen
