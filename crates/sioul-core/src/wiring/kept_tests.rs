@@ -404,3 +404,26 @@ fn health_s_errands_are_no_rule_s() {
     assert!(objects::errand_event(&visit, &health));
     assert!(!objects::errand_event(&crate::agenda::event_ref(MEETING, "/cal/e-board.ics", &zone).unwrap(), &health));
 }
+
+/// Undo of a change inside a task's file, pressed on another device, puts
+/// it back there alone: the file travels, and the device that wrote it never
+/// writes it a second time.
+#[test]
+fn undo_of_a_file_that_travels_is_written_once() {
+    let dir = scratch("travels");
+    let admin = list(&dir, "admin", false);
+    std::fs::write(admin.dir.join("t-forms.ics"), TASK).unwrap();
+    let tag = rule("r-tag", "task", "is-made", Vec::new(), ("task", "tag"), &[("tag", "Paperwork")]);
+    let tr = Translator::new("en");
+    let items = tasks_in(std::slice::from_ref(&admin));
+    let out = engine(&dir, "desk", vec![tag], vec![admin.clone()]).on_items(&items, &kinds_of(&items), &mut Memory::load(&dir.join("memory.json")), &tr);
+    let act = out.done[0].act.clone();
+    let phone = Place { device: "phone".into(), acts: dir.join("acts"), ties: dir.join("phone-links.toml"), topics: dir.join("topics") };
+    let find = admin.clone();
+    let find_list = move |id: &str| (id == "local/admin").then(|| find.clone());
+    assert!(crate::wiring::engine::undo(&act, &phone, None, &find_list, noon().timestamp().as_millisecond()).unwrap().put_back);
+    assert!(!std::fs::read_to_string(admin.dir.join("t-forms.ics")).unwrap().contains("Paperwork"));
+    let record = Acts::read(&dir.join("acts"));
+    assert!(record.undone("r-tag", &act.object) && record.to_take_back("desk").is_empty(), "the desk writes it no second time");
+    let _ = std::fs::remove_dir_all(&dir);
+}

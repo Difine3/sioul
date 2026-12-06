@@ -1486,6 +1486,11 @@ pub(crate) fn task_file(uid: &str, list: &str, find_list: &dyn Fn(&str) -> Optio
     find_list(list).map(|l| l.dir.join(&name)).filter(|p| p.present()).or_else(|| all_lists().into_iter().map(|l| l.dir.join(&name)).find(|p| p.present()))
 }
 
+/// The acts whose change lives in a file that travels by itself (CalDAV,
+/// CardDAV, the notes' folder): put back on the device where Undo is
+/// pressed, never a second time by the device that wrote it (`undo`).
+pub const TRAVELS: &[&str] = &["done", "closed", "dated", "tagged", "aside", "listed", "shifted", "categorised", "grouped", "note-tag", "note-tie"];
+
 /// An act put back while it is as the rule left it (`put_back`), and the
 /// rule never does it again for that object either way. Put back (or gone
 /// already), the line says `back` with its result: every device that wrote
@@ -1498,8 +1503,10 @@ pub fn undo(act: &Act, place: &Place, places: Option<&Places>, find_list: &dyn F
     let put = dispatch::put_back(act, &Undoing { place, places, find_list, all_lists: &crate::tasks::lists, now_ms })?;
     let mark = Act { at: now_ms, rule: act.rule.clone(), object: act.object.clone(), result: act.result.clone(), ..Act::default() };
     // A task a call closed, opened again here, travels as the task itself (CalDAV): no other
-    // device opens it a second time (two writes of one task, a conflict on its server).
-    let back = put && act.act != "done" && act.act != "closed";
+    // device opens it a second time (two writes of one task, a conflict on its server). The same
+    // for every change a rule made inside a file that travels by itself (a task's date, tag, list or
+    // status, an appointment moved or its category, a card's group, a note's header).
+    let back = put && !TRAVELS.contains(&act.act.as_str());
     let mut lines = vec![Act { undone: true, back, ..mark.clone() }];
     if back {
         lines.push(Act { taken: true, ..mark });
