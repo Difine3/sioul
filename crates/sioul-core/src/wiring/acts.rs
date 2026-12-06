@@ -137,6 +137,10 @@ pub struct Act {
 /// was replaced.
 pub const MARK_OFF: &str = "mark-off";
 
+/// The acts that make a new object, whose result a rule made: a task (from a
+/// model, a call's), a step of a task, an appointment (`Acts::making`).
+pub const MAKES: &[&str] = &["task", "step", "event"];
+
 /// How long a pending act is tried again (milliseconds): a week.
 pub const PENDING_MS: i64 = 7 * 86_400_000;
 
@@ -263,8 +267,11 @@ impl Acts {
 
     /// The acts whose result is `object`: what made it, if a rule did, its
     /// act undone since or not (what a rule made counts for a chain either way).
+    /// Every act that makes a new object counts (`MAKES`): a task from a
+    /// model, a step, an appointment; a rule never acts on its own step or
+    /// appointment, and a chain of them stops at `declare::CHAIN`.
     pub fn making(&self, object: &str) -> impl Iterator<Item = &Act> {
-        self.all.iter().filter(move |a| !a.undone && !a.result.is_empty() && a.result == object && matches!(a.act.as_str(), "task"))
+        self.all.iter().filter(move |a| !a.undone && !a.result.is_empty() && a.result == object && MAKES.contains(&a.act.as_str()))
     }
 
     /// How many steps of rules `object` is from something no rule made: 0
@@ -320,6 +327,12 @@ mod tests {
         let kept = Acts::of(vec![made.clone(), Act { at: 5, rule: "r2".into(), object: "sioul:task/t1".into(), act: "tie".into(), result: "sioul:project/p".into(), wrote: true, depth: 2, ..Act::default() }]);
         assert_eq!(kept.depth_of("sioul:task/t1"), 1);
         assert!(kept.made_by("sioul:task/t1", "r1") && !kept.made_by("sioul:task/t1", "r2"));
+        // A step and an appointment a rule made are its own too: never acted on by it, counted in a chain.
+        let step = Act { at: 6, rule: "r5".into(), object: "sioul:task/t1".into(), act: "step".into(), result: "sioul:task/s1".into(), wrote: true, depth: 2, ..Act::default() };
+        let event = Act { at: 7, rule: "r6".into(), object: "sioul:task/s1".into(), act: "event".into(), result: "sioul:event/e1".into(), wrote: true, depth: 3, ..Act::default() };
+        let made = Acts::of(vec![made.clone(), step, event]);
+        assert!(made.made_by("sioul:task/s1", "r5") && made.made_by("sioul:event/e1", "r6"));
+        assert_eq!((made.depth_of("sioul:task/s1"), made.depth_of("sioul:event/e1")), (2, 3));
         assert_eq!(kept.lately("r1", 5).len(), 1);
         // A refusal that may pass waits, does not count as done, and is tried for a week.
         let waiting = Acts::of(vec![Act { at: 10, rule: "r3".into(), object: "mid:c@example.org".into(), act: "task".into(), pending: "rules-refused-write".into(), ..Act::default() }]);

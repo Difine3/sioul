@@ -273,3 +273,24 @@ fn a_note_s_tag_in_its_front_matter_and_back() {
     assert_eq!(crate::notes::add_front_item(&back, "tags", "errands"), written);
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A rule never acts on what it made: "when a task is made, add a step"
+/// adds one step to the task and none to that step, however many passes
+/// follow (a step and an appointment a rule made count as its own, and in
+/// a chain).
+#[test]
+fn a_rule_never_steps_its_own_step() {
+    let dir = scratch("step");
+    let admin = list(&dir, "admin", false);
+    std::fs::write(admin.dir.join("t-forms.ics"), TASK).unwrap();
+    let step = rule("r-step", "task", "is-made", Vec::new(), ("task", "add-step"), &[("title", "Find the form")]);
+    let tr = Translator::new("en");
+    let mut memory = Memory::load(&dir.join("memory.json"));
+    for _ in 0..3 {
+        let items = tasks_in(std::slice::from_ref(&admin));
+        let out = engine(&dir, "desk", vec![step.clone()], vec![admin.clone()]).on_items(&items, &kinds_of(&items), &mut memory, &tr);
+        assert!(out.problems.is_empty(), "{:?}", out.problems);
+    }
+    assert_eq!(std::fs::read_dir(&admin.dir).unwrap().count(), 2, "the task and its one step");
+    let _ = std::fs::remove_dir_all(&dir);
+}
