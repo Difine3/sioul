@@ -547,7 +547,8 @@ Item {
 
         // A code fills only what it holds: the box's plain EAN read after its medicine code keeps the
         // first item's expiry and batch; another product's code starts it afresh (review of the
-        // interface batch, S1).
+        // interface batch, S1). "Use it and look it up" on a product holding another EAN looks
+        // nothing up: the card's EAN is not the code's (S2).
         function test_a_plain_ean_keeps_the_lot_its_code_filled() {
             page.startNew()
             const card = page.card.item
@@ -559,6 +560,13 @@ Item {
             card.fromCode(code("4006381333931"), false)
             compare([card.freshItem.expiry, card.freshItem.batch].join("|"), "|", "another product: afresh")
             card.close()
+            page.open("envelopes")
+            const kept = page.card.item
+            tryVerify(() => kept.opened)
+            mock.calls = []
+            kept.fromCode(code("9520123456788"), true)
+            compare(mock.calls.filter(c => c.what === "supplyLookUp").length, 0, "another product's EAN: nothing looked up")
+            kept.close()
         }
 
         // What a task done used: a line changed, one added, one taken off, then saved.

@@ -155,7 +155,8 @@ SafeDialog {
             card.change("ean", r.gtin)
             card.saidFilled(["supplies-code-filled-ean"], { ean: "" })
         }
-        if (lookUp === true && read.can_look_up && card.ean !== "")
+        // The lookup sends the card's EAN: only when it is the code's (a product's card may hold another).
+        if (lookUp === true && read.can_look_up && card.sameGtin(card.ean, r.gtin))
             card.lookUp()
     }
 
