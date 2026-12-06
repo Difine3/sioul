@@ -1205,7 +1205,7 @@ fn saved<T: serde::Serialize + serde::de::DeserializeOwned>(path: &Path, read: &
         let written = files::while_plain(path, |path| {
             let temporary = path.with_file_name(format!(".{}.sioul.tmp", path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()));
             std::fs::write(&temporary, &text)?;
-            std::fs::rename(&temporary, path)
+            rename_over(&temporary, path)
         })
         .map_err(fail)?;
         let done = match written {

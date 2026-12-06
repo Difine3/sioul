@@ -461,7 +461,6 @@ sioul-core/src/filelock.rs	copy_whole	1	std::fs::OpenOptions::new()
 sioul-core/src/filelock.rs	take	1	std::fs::OpenOptions::new()
 # `set_aside`: what a save would have written, beside a file that does not read (never an event: the lists and settings `save_merged` writes).
 sioul-core/src/filelock.rs	set_aside	1	files::write(&copy, &text)
-sioul-core/src/filelock.rs	saved	1	std::fs::rename(&temporary, path)
 sioul-core/src/filelock.rs	saved	1	std::fs::write(&temporary, &text)
 # `move_broken`: a state file of Sioul's own that will never parse, moved aside whole (`save_state_merged`: the Porch's mark, today's choices, the pauses; never an event).
 sioul-core/src/filelock.rs	move_broken	1	files::rename(path, &copy)
