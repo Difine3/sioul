@@ -1780,7 +1780,7 @@ mod tests {
 
     /// The messages of a meeting in Mail's Drafts and in this device's outbox.
     fn drafts_of_uid(uid: &str) -> Vec<Draft> {
-        Draft::all().into_iter().chain(Draft::outbox_all()).filter(|d| d.calendar.as_deref().is_some_and(|ics| ics.contains(&format!("UID:{uid}")))).collect()
+        Draft::all().into_iter().chain(Draft::outbox_all()).filter(|d| d.calendar.as_deref().is_some_and(|ics| ics.lines().any(|line| line.trim_end() == format!("UID:{uid}")))).collect()
     }
 
     /// The guests' lines of a file with a server's word on each (`SCHEDULE-STATUS`), as sabre writes it.
