@@ -119,6 +119,11 @@ Once what happens is chosen, the card is the rule's, with one condition on that 
 - **When**: what is watched and what happens to it (a message arrives, or one you wrote is sent; a task is made, done or comes due; an event is made, moves or is over; a call comes in, is missed, is answered, or leaves a voicemail), then its conditions. Each condition is what it reads (its sender's domain, its subject, what Sioul recognises in it, its project…), how it compares (is, contains, has the words…) and a value, whose field follows what it is: words separated by commas, a domain, a project, a topic, a kind of attachment, days, a time. With two conditions or more, **Every condition holds** or **One of them is enough**.
 - **Then**: what it does, listed under four headings: **To this thing**, **Make from it**, **Tie it**, **Tell me**. For a message: tie the message to a project, make a task from a model, give it a topic, tell you, keep its attachments in Papers, fold a site's notice into its site's row, file a sign-in notice with its code, say a delivery report on the message you sent; after a message you sent from a task, mark that task done; after a call, call them back. Only what can follow the "when" is offered. Each detail is either chosen here or taken from the message ("its subject", "its project"); left unset, a line says what happens without it ("Unless you choose: its PDFs"). What comes in a later version is in the lists, greyed, with "(later)". Keeping attachments in Papers asks which (its PDFs come first), the paper's type, its name, where `{sender}`, `{month}`, `{year}`, `{subject}` or `{file}` stand for the message's own, and whom it is for; each file is kept once and tied to its message. Where an antivirus can be asked, it reads the file first, and a file it refuses is taken out; on a phone, or a computer without one, the paper says "Not checked by an antivirus" until a device with one reads it.
 
+<figure markdown="span">
+  [![A new rule's card on a computer, filled in: When a message arrives, its sender's domain is tax-office.example.org and its subject contains “notice”; Then tie it to the project Income tax 2026; above, the rule as one sentence; below, what it would have done in the last 30 days.](../assets/screens/rules-editor-example.png){ loading=lazy }](../assets/screens/rules-editor-example.png "Open the picture at full size")
+  <figcaption>A rule made in the card: the tax office's notices join their project.</figcaption>
+</figure>
+
 Above the two parts, the rule reads as one sentence as you change it, the same sentence the table and the status line will say. Under them, **What it would have done in the last 30 days**: how many messages, the first few by their day, sender and subject, and what it would have done with each. **Also for these messages, once each** is unticked: tick it, and saving does it for them too. **Save** keeps the rule; it acts from then on.
 
 ## What Sioul recognises in a message {#kinds}
@@ -142,6 +147,11 @@ What can follow:
 - **On a contact**: add it to a group.
 - **Tie it to…**, after anything: the thing that triggered the rule tied to a project or a contact, the one you name, or the one found from it (its project, its sender's card, its contact). A note's tie is written in its header, as one you write yourself.
 - **Tell me**, or **make a task from a model**, after anything ("When an appointment with the dentist is over: make a task 'Book the next one'").
+
+<figure markdown="span">
+  [![What a rule can do after a note's box is ticked, under four headings: To this thing (give it a tag, then what can be done to a task or an appointment tied to it), Make from it (a task from a model, a step, an appointment), Tie it (tie it to…), Tell me; what comes later greyed.](../assets/screens/rules-then-groups.png){ loading=lazy }](../assets/screens/rules-then-groups.png "Open the picture at full size")
+  <figcaption>After a note's box is ticked: what can follow, under its four headings.</figcaption>
+</figure>
 
 Each acts once on each thing, on whichever device sees it first. A move, a change, a ticked box is one of its own, so the next one acts again. A rule never acts on what it changed itself: its own tag on a task is not "a change". The first time a rule looks at notes or contacts, it only notes what is there. A repeating task is never "done" (it moves to its next turn), and a repeating event is read by its first time. A meeting with other guests is never moved or changed, a list, calendar or address book you may only read is never written, and a contact is never made, renamed or removed by a rule: the rule says why, once, and waits.
 

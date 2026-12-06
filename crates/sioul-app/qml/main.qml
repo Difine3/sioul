@@ -6338,6 +6338,25 @@ SioulWindow {
                     if (action)
                         action.popup.close()
                 },
+                // The card filled with a real example: a message from the tax office with "notice" (« avis »)
+                // in its subject, tied to its project.
+                () => {
+                    const fr = sioul.text("qt-locale").indexOf("fr") === 0
+                    const form = grabber.rulesEditor()
+                    form.draft = form.blank()
+                    form.chooseWhen("message", "arrives")
+                    form.setField(0, "sender-domain")
+                    form.setValue(0, [fr ? "impots.example.org" : "tax-office.example.org"])
+                    form.addCondition()
+                    form.setField(1, "subject")
+                    form.setTest(1, "contains")
+                    form.setValue(1, [fr ? "avis" : "notice"])
+                    form.setAction("message", "tie-to-project")
+                    form.setParam("project", "taxes-2026")
+                },
+                () => {},
+                () => {},
+                () => grabber.saveWindow("rules-editor-example"),
                 () => grabber.rulesEditor().close(),
                 // "Add a rule…": the new rule's card, its starts found off the window's thread; a message
                 // chosen as what happens, so that its own start (a message of the last 30 days) shows.
