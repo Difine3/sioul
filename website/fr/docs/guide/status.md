@@ -98,7 +98,7 @@ Sur un téléphone, des parties de Sioul manquent ou diffèrent : les sites ne
 | Bitwarden ouvert avec une clé de sécurité sur un téléphone | non | non | — | — |
 | Les [signets](bookmarks.md), pages et listes capturées, sur un ordinateur | oui | non | inconnu | les tests |
 | [Un agent d’IA](ai-agent.md) (`sioul mcp`) | oui | oui | dans Claude Code (10 novembre 2026) ; pas encore dans Claude Desktop | — |
-| Les tickets et les pull requests de [GitHub](for-developers.md) comme tâches, par son extension | oui | forme antérieure (un connecteur intégré à Sioul) | pas avec GitHub lui-même ; l’extension pas encore proposée dans la liste signée | un GitHub en mémoire, avec le vrai fichier de l’extension |
+| Les tickets et les pull requests de [GitHub](for-developers.md) comme tâches, par son extension | oui | forme antérieure (un connecteur intégré à Sioul) | pas avec GitHub lui-même ; l’extension pas encore proposée dans la liste | un GitHub en mémoire, avec le vrai fichier de l’extension |
 
 ## Les extensions {#extensions}
 
@@ -106,7 +106,7 @@ Les extensions sont indépendantes et non officielles : ni Planity ni aucune p
 
 | Partie | Dans main | Dans la 0.1.0 | Essayé pour de vrai | Doublures seulement |
 |---|---|---|---|---|
-| Les extensions, offertes par une liste que leur éditeur signe | oui | oui | la liste lue et sa signature vérifiée, sur un ordinateur et un téléphone | — |
+| Les extensions, offertes par une liste reconnue à sa provenance, le dépôt des extensions sur GitHub (signée à la main jusqu’en décembre 2026) | oui | la liste signée | la liste signée lue et vérifiée, sur un ordinateur et un téléphone ; la liste reconnue à sa provenance : inconnu | la provenance, les redirections, les empreintes et les numéros, face à un web simulé |
 | Les rendez-vous et les clients de Planity (Planity 0.2.1) | oui | oui (Planity 0.2.0) | un vrai compte Planity Pro, sous Linux, Windows et Android, chaque jour depuis le 26 novembre 2026, sans problème signalé | des réponses enregistrées |
 | Un rendez-vous Planity lié à la fiche de sa cliente ou de son client | oui | non | inconnu | — |
 | L’emploi du temps Skolengo (Skolengo 0.1.0) | oui | oui | une vraie plateforme scolaire, sous Android et Windows, décembre 2026, sans problème signalé | des réponses enregistrées |

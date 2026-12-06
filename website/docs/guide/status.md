@@ -98,7 +98,7 @@ On a phone, some parts of Sioul are missing or different: sites gather no notifi
 | Bitwarden unlocked with a security key on a phone | no | no | — | — |
 | [Bookmarks](bookmarks.md), pages and lists captured, on a computer | yes | no | unknown | the tests |
 | [An AI agent](ai-agent.md) (`sioul mcp`) | yes | yes | inside Claude Code (10 November 2026); not yet inside Claude Desktop | — |
-| [GitHub](for-developers.md)'s issues and pull requests as tasks, through its extension | yes | earlier form (a connector built into Sioul) | not with GitHub itself; the extension not yet offered in the signed list | a GitHub in memory, with the extension's real file |
+| [GitHub](for-developers.md)'s issues and pull requests as tasks, through its extension | yes | earlier form (a connector built into Sioul) | not with GitHub itself; the extension not yet offered in the list | a GitHub in memory, with the extension's real file |
 
 ## Extensions {#extensions}
 
@@ -106,7 +106,7 @@ Extensions are independent and unofficial: neither Planity nor any school platfo
 
 | Part | In main | In 0.1.0 | Tried for real | Stand-ins only |
 |---|---|---|---|---|
-| Extensions, offered by a list their publisher signs | yes | yes | the list read and its signature checked, on a computer and a phone | — |
+| Extensions, offered by a list trusted by its origin, the extensions' repository on GitHub (signed by hand until December 2026) | yes | the signed list | the signed list read and checked, on a computer and a phone; the list by its origin: unknown | the origin, redirects, hashes and serials against a stand-in of the web |
 | Planity appointments and clients (Planity 0.2.1) | yes | yes (Planity 0.2.0) | a real Planity Pro account, on Linux, Windows and Android, daily since 26 November 2026, no problem reported | recorded answers |
 | A Planity appointment tied to its client's card | yes | no | unknown | — |
 | Skolengo timetable (Skolengo 0.1.0) | yes | yes | a real school platform, on Android and Windows, December 2026, no problem reported | recorded answers |
