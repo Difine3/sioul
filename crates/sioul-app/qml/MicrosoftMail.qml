@@ -138,11 +138,24 @@ ColumnLayout {
             Layout.fillWidth: true
             flat: true
             text: (form.adminShown ? "▾  " : "▸  ") + form.sioul.text("ui-microsoft-admin")
-            contentItem: Label {
-                text: adminButton.text
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                color: form.theme.text
+            // The arrow drawn from Sioul's arrows, never a font (Caret.qml); `text` keeps it.
+            contentItem: RowLayout {
+                spacing: 6
+
+                Caret {
+                    visible: adminButton.caret !== null
+                    Layout.alignment: Qt.AlignTop
+                    text: adminButton.caret !== null ? (form.adminShown ? "▾" : "▸") : ""
+                    font: adminButton.font
+                    color: form.theme.text
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: adminButton.caret !== null ? adminButton.caret.rest : adminButton.text
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: form.theme.text
+                }
             }
             onClicked: form.adminShown = !form.adminShown
         }
@@ -209,11 +222,24 @@ ColumnLayout {
         Layout.fillWidth: true
         flat: true
         text: (form.stepsShown ? "▾  " : "▸  ") + form.sioul.text("ui-microsoft-steps")
-        contentItem: Label {
-            text: stepsButton.text
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            color: form.theme.text
+        // The arrow drawn from Sioul's arrows, never a font (Caret.qml); `text` keeps it.
+        contentItem: RowLayout {
+            spacing: 6
+
+            Caret {
+                visible: stepsButton.caret !== null
+                Layout.alignment: Qt.AlignTop
+                text: stepsButton.caret !== null ? (form.stepsShown ? "▾" : "▸") : ""
+                font: stepsButton.font
+                color: form.theme.text
+            }
+            Label {
+                Layout.fillWidth: true
+                text: stepsButton.caret !== null ? stepsButton.caret.rest : stepsButton.text
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: form.theme.text
+            }
         }
         onClicked: form.stepsShown = !form.stepsShown
     }

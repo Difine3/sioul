@@ -1187,11 +1187,24 @@ Item {
                                         Layout.fillWidth: true
                                         flat: true
                                         text: (page.googleStepsShown ? "▾  " : "▸  ") + page.sioul.text("ui-google-steps")
-                                        contentItem: Label {
-                                            text: googleStepsButton.text
-                                            textFormat: Text.PlainText
-                                            wrapMode: Text.Wrap
-                                            color: page.theme.text
+                                        // The arrow drawn from Sioul's arrows, never a font (Caret.qml); `text` keeps it.
+                                        contentItem: RowLayout {
+                                            spacing: 6
+
+                                            Caret {
+                                                visible: googleStepsButton.caret !== null
+                                                Layout.alignment: Qt.AlignTop
+                                                text: googleStepsButton.caret !== null ? (page.googleStepsShown ? "▾" : "▸") : ""
+                                                font: googleStepsButton.font
+                                                color: page.theme.text
+                                            }
+                                            Label {
+                                                Layout.fillWidth: true
+                                                text: googleStepsButton.caret !== null ? googleStepsButton.caret.rest : googleStepsButton.text
+                                                textFormat: Text.PlainText
+                                                wrapMode: Text.Wrap
+                                                color: page.theme.text
+                                            }
                                         }
                                         onClicked: page.googleStepsShown = !page.googleStepsShown
                                     }

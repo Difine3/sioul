@@ -306,6 +306,31 @@ ColumnLayout {
             ToolTip.visible: list.narrow && hovered
             ToolTip.text: list.sioul.text("site-presets")
             onClicked: list.showPresets()
+
+            // Its icon, its words and the menu's arrow drawn from Sioul's arrows, never a font
+            // (Caret.qml: Windows 7 drew a box); `text` keeps the arrow for tests and screen readers.
+            contentItem: RowLayout {
+                spacing: presetsButton.spacing
+
+                Icon {
+                    iconName: presetsButton.icon.name
+                    size: presetsButton.icon.width
+                    color: list.theme.text
+                }
+                Label {
+                    visible: !list.narrow
+                    text: list.sioul.text("site-presets")
+                    textFormat: Text.PlainText
+                    font: presetsButton.font
+                    color: list.theme.text
+                }
+                Caret {
+                    visible: !list.narrow
+                    text: "▾"
+                    font: presetsButton.font
+                    color: list.theme.text
+                }
+            }
         }
         Loader {
             id: sitesSettings

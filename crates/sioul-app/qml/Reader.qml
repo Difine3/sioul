@@ -959,12 +959,18 @@ Panel {
                             contentItem: RowLayout {
                                 spacing: 8
 
+                                // The arrow drawn from Sioul's arrows, never a font (Caret.qml); `text` keeps it.
+                                Caret {
+                                    text: reader.attachmentsShown ? "▾" : "▸"
+                                    font: attachmentsTitle.font
+                                    color: reader.theme.text
+                                }
                                 Icon {
                                     iconName: "mail-attachment"
                                 }
                                 Label {
                                     Layout.fillWidth: true
-                                    text: attachmentsTitle.text
+                                    text: attachmentsTitle.caret !== null ? attachmentsTitle.caret.rest : attachmentsTitle.text
                                     textFormat: Text.PlainText
                                     font.weight: Font.DemiBold
                                     elide: Text.ElideRight

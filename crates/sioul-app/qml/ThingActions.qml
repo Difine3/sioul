@@ -50,6 +50,29 @@ Flow {
         icon.name: "list-add"
         icon.color: actions.theme.text
         onClicked: addMenu.now().popup(addButton, 0, addButton.height)
+
+        // Its icon, its words, and the menu's arrow drawn from Sioul's arrows, never a font
+        // (Caret.qml: Windows 7 drew a box); `text` keeps the arrow for tests and screen readers.
+        contentItem: RowLayout {
+            spacing: addButton.spacing
+
+            Icon {
+                iconName: addButton.icon.name
+                size: addButton.icon.width
+                color: addButton.enabled ? addButton.icon.color : actions.theme.muted
+            }
+            Label {
+                text: actions.sioul.text("ui-add-new")
+                textFormat: Text.PlainText
+                font: addButton.font
+                color: addButton.enabled ? actions.theme.text : actions.theme.muted
+            }
+            Caret {
+                text: "▾"
+                font: addButton.font
+                color: addButton.enabled ? actions.theme.text : actions.theme.muted
+            }
+        }
     }
     Button {
         objectName: "thingLink"

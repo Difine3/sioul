@@ -206,11 +206,24 @@ ColumnLayout {
             Layout.fillWidth: true
             flat: true
             text: (form.stepsShown ? "▾  " : "▸  ") + form.sioul.text("ui-google-steps")
-            contentItem: Label {
-                text: stepsButton.text
-                textFormat: Text.PlainText
-                wrapMode: Text.Wrap
-                color: form.theme.text
+            // The arrow drawn from Sioul's arrows, never a font (Caret.qml); `text` keeps it.
+            contentItem: RowLayout {
+                spacing: 6
+
+                Caret {
+                    visible: stepsButton.caret !== null
+                    Layout.alignment: Qt.AlignTop
+                    text: stepsButton.caret !== null ? (form.stepsShown ? "▾" : "▸") : ""
+                    font: stepsButton.font
+                    color: form.theme.text
+                }
+                Label {
+                    Layout.fillWidth: true
+                    text: stepsButton.caret !== null ? stepsButton.caret.rest : stepsButton.text
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: form.theme.text
+                }
             }
             onClicked: form.stepsShown = !form.stepsShown
         }

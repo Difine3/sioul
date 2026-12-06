@@ -321,11 +321,24 @@ ColumnLayout {
                     Accessible.name: listRow.modelData.label
                     onClicked: line.openRow = listRow.opened ? "" : listRow.modelData.id
 
-                    contentItem: Label {
-                        text: rowLine.text
-                        textFormat: Text.PlainText
-                        wrapMode: Text.Wrap
-                        color: line.theme.text
+                    // The arrow drawn from Sioul's arrows, never a font (Caret.qml); `text` keeps it.
+                    contentItem: RowLayout {
+                        spacing: 6
+
+                        Caret {
+                            visible: rowLine.caret !== null
+                            Layout.alignment: Qt.AlignTop
+                            text: rowLine.caret !== null ? (listRow.opened ? "▾" : "▸") : ""
+                            font: rowLine.font
+                            color: line.theme.text
+                        }
+                        Label {
+                            Layout.fillWidth: true
+                            text: rowLine.caret !== null ? rowLine.caret.rest : rowLine.text
+                            textFormat: Text.PlainText
+                            wrapMode: Text.Wrap
+                            color: line.theme.text
+                        }
                     }
                 }
                 Button {
@@ -447,11 +460,24 @@ ColumnLayout {
         Accessible.role: Accessible.Button
         onClicked: line.more = !line.more
 
-        contentItem: Label {
-            text: moreLine.text
-            textFormat: Text.PlainText
-            wrapMode: Text.Wrap
-            color: line.theme.accent
+        // The arrow drawn from Sioul's arrows, never a font (Caret.qml); `text` keeps it.
+        contentItem: RowLayout {
+            spacing: 6
+
+            Caret {
+                visible: moreLine.caret !== null
+                Layout.alignment: Qt.AlignTop
+                text: moreLine.caret !== null ? (line.more ? "▾" : "▸") : ""
+                font: moreLine.font
+                color: line.theme.accent
+            }
+            Label {
+                Layout.fillWidth: true
+                text: moreLine.caret !== null ? moreLine.caret.rest : moreLine.text
+                textFormat: Text.PlainText
+                wrapMode: Text.Wrap
+                color: line.theme.accent
+            }
         }
     }
 
