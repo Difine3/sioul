@@ -185,7 +185,7 @@ pub struct Config {
     /// What an AI agent connected to `sioul mcp` may use (`[mcp]`, docs/mcp.md).
     #[serde(default)]
     pub mcp: McpSettings,
-    /// Where the extensions' signed list is read (`[extensions]`, docs/extensions.md).
+    /// Where the extensions' list is read (`[extensions]`, docs/extensions.md).
     #[serde(default)]
     pub extensions: ExtensionSettings,
     /// Clients' files: their templates and the options that protect
@@ -1181,12 +1181,13 @@ fn yes() -> bool {
     true
 }
 
-/// Where the extensions' signed list is read (`[extensions]`, docs/extensions.md).
+/// Where the extensions' list is read (`[extensions]`, docs/extensions.md).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 pub struct ExtensionSettings {
     /// The manifest's address: `https://…`, or a file on this device (a path
-    /// or `file://…`) for trials before the repository is public; its
-    /// signature is checked all the same. None: the repository's.
+    /// or `file://…`), for trials. Read only once the person said on this
+    /// device that they trust it (`extensions::state::State::source`), and
+    /// from its own host alone (`extensions::origin`). None: the repository's.
     /// This device's own (`CONFIG_LOCAL`).
     #[serde(default)]
     pub manifest: Option<String>,

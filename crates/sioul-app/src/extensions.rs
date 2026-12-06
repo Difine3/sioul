@@ -4,7 +4,7 @@
 //! Extensions in the window (docs/extensions.md): Settings ▸ Extensions,
 //! each extension's runs, and the sign-in page it asks for.
 //!
-//! - **The page** (`page`): what the signed manifest offers, each with what
+//! - **The page** (`page`): what the manifest offers, each with what
 //!   it brings, the sites it talks to and whether it keeps a sign-in, before
 //!   anything is enabled; then Enable, Sign in…, its state and last problem
 //!   in one sentence, Disable, Remove (keeping its agendas or not). Opening
@@ -49,13 +49,12 @@ use cxx_qt_lib::QString;
 use serde_json::{Value, json};
 use sioul_core::extensions::manifest::{CredField, FieldWords, Manifest, Offer};
 use sioul_core::extensions::tasks as listed_tasks;
-use sioul_core::extensions::{cards, door};
+use sioul_core::extensions::{cards, door, origin};
 use sioul_core::extensions::reply::{self, AgendaReply, ContactSet, ProblemKind, RefreshReply, SignInReply};
 use sioul_core::extensions::state::{self, Brought, BroughtSet, BroughtTasks, Installed, State};
 use sioul_sync::extensions::{self as store, Call, Real, SignInPage, engine::Outcome};
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Mutex;
-use std::time::SystemTime;
 
 /// Every three hours.
 const EVERY: i64 = 3 * 3600;
@@ -664,7 +663,7 @@ static KEYRING_UNANSWERED: std::sync::atomic::AtomicBool = std::sync::atomic::At
 /// Whether the move waits for this device: the GitHub extension not enabled
 /// here, and Sioul's own connector on here (the shared switch, or this
 /// device's keyring still keeping its token: the move is each device's own,
-/// since each kept its token in its own keyring), once the signed list
+/// since each kept its token in its own keyring), once the list
 /// offers the extension. A keyring that does not answer (a locked one) is
 /// never taken for an empty one, nor asked again in this session. Reads the
 /// keyring, the record and the settings: never on the window's thread.
@@ -703,7 +702,7 @@ fn invite_now() -> Option<bool> {
 
 /// The Porch's line that invites, where Sioul's own GitHub connector was on
 /// here and the GitHub extension is not enabled on this device, once the
-/// signed list offers it; "" otherwise. What it needs (the keyring, the
+/// list offers it; "" otherwise. What it needs (the keyring, the
 /// record, the list) is read off the window's thread at each look, for the
 /// next one: this look shows what the last one found.
 pub(crate) fn github_invite() -> String {
@@ -960,9 +959,9 @@ fn version_line(offer: &Offer, installed: Option<&Installed>) -> String {
 }
 
 /// The list in use on this device, in one sentence: its number, when it was
-/// read, and that its signature was checked (only a list whose signature held
-/// is ever taken: `store::read_manifest`, `State::accept`); where from is the
-/// line under it.
+/// read, and that it came from its origin over a checked connection (only a
+/// list read from there is ever taken: `store::read_manifest`,
+/// `State::accept`); where from is the line under it.
 fn list_line(state: &State) -> String {
     if state.serial == 0 || state.manifest.is_empty() {
         return say("extensions-list-none", &[]);
@@ -971,12 +970,15 @@ fn list_line(state: &State) -> String {
 }
 
 /// The sentence of a list that did not read, in Sioul's language alone (P3):
-/// its signature refused, an older list than the one accepted here, or a
-/// list that could not be fetched or read. The detail, in English, goes to the
-/// terminal only (`read_list`).
+/// an address this device was not told to trust, one that sent Sioul
+/// elsewhere, an older list than the one accepted here, or a list that could
+/// not be fetched or read. The detail, in English, goes to the terminal only
+/// (`read_list`).
 fn list_problem(detail: &str) -> &'static str {
-    if detail.starts_with("the manifest's signature") {
-        "extensions-list-signature"
+    if detail == origin::Refusal::NotTrusted.to_string() {
+        "extensions-list-untrusted"
+    } else if detail.starts_with("the list's origin") {
+        "extensions-list-origin"
     } else if detail.starts_with("an older manifest") || detail.starts_with("another manifest under serial") {
         "extensions-list-older"
     } else {
@@ -1007,6 +1009,9 @@ fn page_json() -> String {
         offers.push(offer_json(&installed.offer, Some(installed), running.contains(&installed.offer.id), &calendars, &books, &lists));
     }
     let address = listed.map(|l| l.address.clone()).unwrap_or_else(|| load_config().extensions.manifest_address().to_string());
+    // An address other than the repository's, set on this device and not yet trusted here: asked once.
+    let set = load_config().extensions.manifest_address().trim().to_string();
+    let untrusted = !origin::is_repository(&set) && set != state.source.trim();
     // The updates offered here, for "Update all" (two at least), and what those that ask for more ask.
     let manifest = listed.and_then(|l| l.manifest.as_ref());
     let updates: Vec<(Offer, bool)> = state.extensions.iter().filter(|i| !i.leaving).filter_map(|i| update_of(i, manifest.and_then(|m| m.offers.iter().find(|o| o.id == i.offer.id)))).collect();
@@ -1014,6 +1019,8 @@ fn page_json() -> String {
     json!({
         "reading": READING.lock().map(|r| *r).unwrap_or(false),
         "where": say("extensions-where", &[("address", address)]),
+        "trust": if untrusted { say("extensions-trust-ask", &[("address", set.clone())]) } else { String::new() },
+        "trustAddress": if untrusted { set } else { String::new() },
         "list": list_line(&state),
         "updates": updates.len(),
         "updateAll": say("extensions-update-all", &[("count", updates.len().to_string())]),
@@ -1324,6 +1331,25 @@ pub(crate) fn read_again(qt: &QtThread) {
     read_list(Some(qt.clone()), true);
 }
 
+/// Trust this address: the list's address set on this device
+/// (`[extensions] manifest`), other than the repository's, trusted here from
+/// now on (`State::source`), then the list read from there at once. Only the
+/// address the page showed is trusted: one changed since is asked again.
+pub(crate) fn trust_source(qt: &QtThread, shown: &str) {
+    let set = load_config().extensions.manifest_address().trim().to_string();
+    if shown.trim() != set || origin::is_repository(&set) {
+        show(qt);
+        return;
+    }
+    if let Err(problem) = state::change(&state::path(), |state| state.source = set.clone()) {
+        eprintln!("sioul: extensions: the list's address could not be noted as trusted: {problem}");
+        crate::backend::set_status(qt, say("extensions-trust-not-kept", &[]));
+        show(qt);
+        return;
+    }
+    read_list(Some(qt.clone()), true);
+}
+
 /// What reading the manifest found, in one sentence (`read_again`): its
 /// number, then what changed here (extensions updated, updates waiting for
 /// the person's yes), or why it was not read.
@@ -1380,7 +1406,8 @@ fn read_list_now(qt: Option<&QtThread>, said: bool) {
 fn listed_now(qt: Option<&QtThread>, said: bool) {
     {
         let address = load_config().extensions.manifest_address().to_string();
-        let read = store::read_manifest(&address, SystemTime::now()).and_then(|manifest| apply(&manifest, &address).map(|applied| (manifest, applied)));
+        let trusted = state::load(&state::path()).source;
+        let read = store::read_manifest(&address, &trusted).and_then(|manifest| apply(&manifest, &address).map(|applied| (manifest, applied)));
         if said && let Some(qt) = &qt {
             crate::backend::set_status(qt, read_line(&read.as_ref().map(|(m, a)| (m.serial, *a)).map_err(String::clone)));
         }
@@ -1411,7 +1438,7 @@ fn listed_now(qt: Option<&QtThread>, said: bool) {
     }
 }
 
-/// What a manifest whose signature held changes in this device's record.
+/// What a manifest read from its origin changes in this device's record.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Plan {
     /// Installed here and no longer listed: they stop, and say so.
@@ -1499,7 +1526,7 @@ struct Applied {
     waiting: usize,
 }
 
-/// A manifest whose signature held taken in this device's state: its serial
+/// A manifest read from its origin taken in this device's state: its serial
 /// first (never lower than the last accepted here, or the whole manifest is
 /// refused), then `plan`'s changes: withdrawn extensions stopped, what each
 /// is given narrowed at once, a newer version taken when it asks for no
@@ -1587,7 +1614,7 @@ fn offered(id: &str) -> Option<(Offer, String)> {
 
 // ---------------------------------------------------------------- the person's acts
 
-/// Enable: the file downloaded, checked against the signed manifest and
+/// Enable: the file downloaded, checked against the manifest and
 /// kept; then a sign-in asked for, or a first refresh.
 pub(crate) fn enable(qt: &QtThread, id: &str) {
     let (qt, id) = (qt.clone(), id.to_string());
@@ -2118,7 +2145,7 @@ fn take_over(state: &mut State, id: &str, from: &str, offer: &Offer) -> Result<O
 }
 
 /// The update offered to `id` taken: its file downloaded and checked against
-/// the signed manifest, then made the version in use, the file before
+/// the manifest, then made the version in use, the file before
 /// discarded (until then the version before runs, as before); `waiting` for
 /// the one that asked for more, said yes to. The sentence to say, `Err` when
 /// it could not be taken; none when nothing is offered.
@@ -2763,7 +2790,7 @@ fn form_shown() -> bool {
 }
 
 /// The form's fields as the window shows them: each kind's label, the
-/// publisher's when the signed manifest gives one that fits
+/// publisher's when the manifest gives one that fits
 /// (`FieldWords::label_in`), else Sioul's own word for the kind; the
 /// publisher's line of help under it, when given; whether it is masked.
 fn form_fields(fields: &[CredField], words: &BTreeMap<String, FieldWords>, french: bool) -> Vec<Value> {
@@ -2832,13 +2859,13 @@ fn tidy(values: Vec<(CredField, String)>) -> (Vec<(CredField, String)>, String) 
 /// here, `FORM_WAIT` at most: leaving Sioul for another app does not end it
 /// (on a phone, only the system ending Sioul's window does, the form and its
 /// wait with it). Framed entirely by Sioul: no text comes from the extension
-/// itself; beside Sioul's own words, only the signed manifest's show: the
+/// itself; beside Sioul's own words, only the manifest's show: the
 /// extension's name, and a field's label and line of help where its
 /// publisher gave them (`Offer::fields`, `FieldWords::label_in`, each bounded
 /// and on one line), else Sioul's fixed word for that kind. The values are
 /// returned to the caller and kept nowhere else. A token's field may come
 /// with a button that opens where the service makes one (`make_token`, from
-/// the signed list alone).
+/// the list alone).
 fn show_cred_form(qt: &QtThread, id: &str, name: &str, fields: &[CredField], words: &BTreeMap<String, FieldWords>, make_token: Option<&str>) -> Form {
     let (said, answer) = std::sync::mpsc::channel();
     {
@@ -2856,7 +2883,7 @@ fn show_cred_form(qt: &QtThread, id: &str, name: &str, fields: &[CredField], wor
         }
     };
     let shown = form_fields(fields, words, french());
-    // Where to make a token, from the signed list alone (`manifest::make_token_named`): the button's words are Sioul's, with the site's name.
+    // Where to make a token, from the list alone (`manifest::make_token_named`): the button's words are Sioul's, with the site's name.
     let make = make_token.filter(|_| fields.contains(&CredField::Token)).map(|url| json!({ "url": url, "label": say("extension-make-token", &[("site", sioul_core::extensions::manifest::make_token_site(url))]) }));
     let asked = json!({ "id": id, "name": name, "fields": shown, "french": french(), "make": make }).to_string();
     let _ = qt.queue(move |mut sioul| sioul.as_mut().set_extension_sign_in_form(QString::from(&asked)));
@@ -3272,7 +3299,7 @@ mod tests {
         sioul_core::extensions::manifest::parse(&text).unwrap()
     }
 
-    /// M1: a newer signed manifest takes away as well as it adds. An
+    /// M1: a newer manifest takes away as well as it adds. An
     /// extension it no longer lists stops; a narrower list of hosts, or no
     /// sign-in, applies at once, its file unchanged, without asking; more
     /// still waits for the person's yes.
@@ -3516,10 +3543,10 @@ mod tests {
         assert_eq!(nothing, say("extensions-list-read", &[("serial", "2".into()), ("what", say("extensions-list-nothing", &[]))]));
         let both = read_line(&Ok((3, Applied { taken: 1, waiting: 2 })));
         assert!(both.contains(&say("extensions-list-taken", &[("count", "1".into())])) && both.contains(&say("extensions-list-waiting", &[("count", "2".into())])), "{both}");
-        assert_eq!(read_line(&Err("the manifest's signature: signed by another key".into())), say("extensions-list-signature", &[]));
+        assert_eq!(read_line(&Err(origin::Refusal::Elsewhere("example.org".into()).to_string())), say("extensions-list-origin", &[]));
         for lang in ["en", "fr"] {
             let words = sioul_core::i18n::Translator::new(lang);
-            for key in ["extension-version-runs", "extension-version-offered", "extension-version-new", "extension-update", "extension-update-failed", "extensions-list-in-use", "extensions-list-none", "extensions-read-list", "extensions-list-read", "extensions-list-nothing", "extensions-list-taken", "extensions-list-waiting", "extensions-list-both", "extensions-update-all", "extensions-update-all-title", "extensions-update-all-asks", "extensions-update-all-now", "extensions-updated-all"] {
+            for key in ["extension-version-runs", "extension-version-offered", "extension-version-new", "extension-update", "extension-update-failed", "extensions-list-in-use", "extensions-list-none", "extensions-read-list", "extensions-list-read", "extensions-list-nothing", "extensions-list-taken", "extensions-list-waiting", "extensions-list-both", "extensions-update-all", "extensions-update-all-title", "extensions-update-all-asks", "extensions-update-all-now", "extensions-updated-all", "extensions-list-untrusted", "extensions-list-origin", "extensions-trust-ask", "extensions-trust", "extensions-trust-not-kept"] {
                 assert!(words.own(key).is_some_and(|l| !l.is_empty()), "{key} in {lang}");
             }
         }
@@ -3544,7 +3571,12 @@ mod tests {
     /// P3: the list's problem said in one of Sioul's sentences, never with the English detail.
     #[test]
     fn a_list_that_does_not_read_is_said_in_sioul_s_words() {
-        assert_eq!(list_problem("the manifest's signature: signed by another key"), "extensions-list-signature");
+        assert_eq!(list_problem(&origin::Refusal::NotTrusted.to_string()), "extensions-list-untrusted");
+        assert_eq!(list_problem(&origin::Refusal::Elsewhere("example.org".into()).to_string()), "extensions-list-origin");
+        assert_eq!(list_problem(&origin::Refusal::NotHttps.to_string()), "extensions-list-origin");
+        assert_eq!(list_problem(&origin::Refusal::TooManyHops.to_string()), "extensions-list-origin");
+        // An older list's signature is never read: no sentence of its own any more.
+        assert_eq!(list_problem("the manifest's signature: signed by another key"), "extensions-list-unread");
         assert_eq!(list_problem("an older manifest (serial 3, 5 at least)"), "extensions-list-older");
         assert_eq!(list_problem("another manifest under serial 5"), "extensions-list-older");
         assert_eq!(list_problem("https://example.org/manifest.toml: the server answered 404"), "extensions-list-unread");
@@ -3671,7 +3703,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&root);
     }
 
-    /// A field the signed manifest words (Planity's link: "iCal private link"
+    /// A field the manifest words (Planity's link: "iCal private link"
     /// and where Planity Pro shows it) shows its publisher's label and help,
     /// in the language asked; every other field, Sioul's own word and no help.
     #[test]

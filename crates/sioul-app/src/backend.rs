@@ -3328,6 +3328,10 @@ pub mod qobject {
         #[qinvokable]
         fn extensions_read_list(self: Pin<&mut Sioul>);
 
+        /// Trust this address: the list's address set on this device, shown on the page, trusted here from now on; the list read from it at once.
+        #[qinvokable]
+        fn extensions_trust_source(self: Pin<&mut Sioul>, address: &QString);
+
         /// Update to version …: the newer version the manifest offers an extension, which asks for no more than the one in use.
         #[qinvokable]
         fn extension_update(self: Pin<&mut Sioul>, id: &QString);
@@ -9675,6 +9679,10 @@ impl qobject::Sioul {
 
     fn extensions_read_list(self: Pin<&mut Self>) {
         crate::extensions::read_again(&self.qt_thread());
+    }
+
+    fn extensions_trust_source(self: Pin<&mut Self>, address: &QString) {
+        crate::extensions::trust_source(&self.qt_thread(), &address.to_string());
     }
 
     fn extension_update(self: Pin<&mut Self>, id: &QString) {

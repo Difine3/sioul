@@ -26,6 +26,14 @@ pub struct State {
     /// When the manifest was last read (seconds since 1970).
     #[serde(default)]
     pub checked: i64,
+    /// The one address other than the extensions' repository's that the
+    /// person said, on this device, they trust to give the list
+    /// (`[extensions] manifest`, asked once on Settings ▸ Extensions:
+    /// `origin::of`). Empty: none, the repository's alone. A Sioul before it
+    /// passes the key over (it reads the repository's list, or the address
+    /// set, by its signature).
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub source: String,
     /// Each read apart (`readable_entries`): one this Sioul cannot read is
     /// passed over alone, never the whole record.
     #[serde(default, rename = "extension", deserialize_with = "readable_entries")]
@@ -225,8 +233,8 @@ impl State {
     /// when its serial is lower than the last accepted here or than the
     /// lowest this release of Sioul accepts (`LOWEST_SERIAL`, so that a
     /// fresh device, or one whose record was lost, cannot be served an older
-    /// signed manifest either), and when it is another manifest under the
-    /// serial accepted last (two manifests signed with one number cannot be
+    /// manifest either), and when it is another manifest under the serial
+    /// accepted last (two manifests published under one number cannot be
     /// alternated). The same manifest read again is taken.
     pub fn accept(&mut self, serial: u64, sha256: &str) -> Result<(), String> {
         let lowest = self.serial.max(super::LOWEST_SERIAL);

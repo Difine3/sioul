@@ -3,7 +3,7 @@
 
 //! The manifest of the extensions' repository (docs/extensions.md, "The
 //! manifest"): what is offered, each extension's hosts, sign-in and file
-//! with its hash. Read only once its signature held ([`super::signature`]).
+//! with its hash. Read only from its origin ([`super::origin`]).
 //! Everything an extension will be given is read from here, never from the
 //! extension itself: its hosts, whether it signs in and what it watches for.
 
@@ -17,7 +17,7 @@ const MOST_HOSTS: usize = 64;
 
 /// A fixed kind of credential field an extension may ask for through Sioul's
 /// own form (never free text): its label and framing are Sioul's, the kind
-/// alone comes from the signed manifest. The set is closed: an offer asking
+/// alone comes from the manifest. The set is closed: an offer asking
 /// for an unknown kind is left out (`parse`), the rest of the list kept.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -208,7 +208,7 @@ impl Grants {
 /// A manifest read and checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Manifest {
-    /// Grows with each manifest signed (`state::State::serial`).
+    /// Grows with each manifest published (`state::State::serial`).
     pub serial: u64,
     /// The SHA-256 of its exact bytes, hexadecimal: two manifests under one serial differ by it.
     pub sha256: String,

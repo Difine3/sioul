@@ -4120,13 +4120,17 @@ settings-about-invoices = Who issues your invoices, their numbers, VAT, bank and
 settings-about-extensions = Programs apart from Sioul that bring an agenda from a service it does not speak, such as a school's timetable.
 settings-about-ai = What AI agents may use: what is in no project, texts, the spam filter.
 # Settings ▸ Extensions (docs/extensions.md): programs apart from Sioul, run in a sandbox, that bring an agenda.
-extensions-intro = An extension brings data from a service Sioul does not speak to itself, such as a pupil's timetable from a school's platform. Each runs apart, given only what its list says, and writes into a calendar or an address book of yours that you choose, what it writes marked as its own. Its list is signed: Sioul refuses one that is not.
+extensions-intro = An extension brings data from a service Sioul does not speak to itself, such as a pupil's timetable from a school's platform. Each runs apart, given only what its list says, and writes into a calendar or an address book of yours that you choose, what it writes marked as its own. Its list comes only from Sioul's extensions repository, over a connection whose certificate is checked, and each file must match it: Sioul refuses anything else.
 extensions-reading = Reading the list of extensions…
 extensions-none = No extension is offered yet.
 extensions-where = The list is read from { $address }, when this page opens and once a day while an extension is enabled.
-extensions-list-signature = The list of extensions was not read: its signature does not hold.
 extensions-list-older = The list of extensions was not read: it is older than the one this device took before.
 extensions-list-unread = The list of extensions could not be read.
+extensions-list-untrusted = The list of extensions was not read: this device is set to read it from another address than Sioul's repository, which you have not trusted yet.
+extensions-list-origin = The list of extensions was not read: its address sent Sioul to another site.
+extensions-trust-ask = This device is set to read the list of extensions from { $address }, not from Sioul's repository. Nothing is taken from there until you trust it: whoever controls that address decides which extensions are offered here, and their files.
+extensions-trust = Trust this address
+extensions-trust-not-kept = The address could not be noted as trusted on this device. Nothing was read from it.
 extension-brings-agenda = It brings an agenda: its events go into a calendar of yours that you choose, where you can share them.
 extension-sites = { $count ->
         [one] It talks to one site: { $sites }.
@@ -4220,7 +4224,7 @@ extension-version-new = Version { $version } is offered.
 extension-update = Update to version { $version }
 extension-update-failed = { $name } could not be updated: its new file could not be downloaded, or is not the one its list names. The version in use stays.
 # The list of extensions in use on this device, read again on demand, and every update taken at once.
-extensions-list-in-use = The list in use is number { $serial }, read { $when }; its signature was checked against its publisher's key before anything in it was taken.
+extensions-list-in-use = The list in use is number { $serial }, read { $when }, from the address below over a checked connection; each extension's file is checked against it before it runs.
 extensions-list-none = No list of extensions has been taken on this device yet.
 extensions-read-list = Read the list again
 extensions-list-read = The list was read again (number { $serial }): { $what }.

@@ -505,7 +505,7 @@ fn a_module_that_loops_grows_traps_or_says_nonsense_ends_calmly() {
 }
 
 #[test]
-fn a_file_runs_only_with_the_hash_the_manifest_signed() {
+fn a_file_runs_only_with_the_hash_the_manifest_names() {
     let folder = std::env::temp_dir().join(format!("sioul-extensions-store-{}", std::process::id()));
     std::fs::create_dir_all(&folder).unwrap();
     let file = module(&["now", "answer", "reply"], &["{}"], &echo("now"));
@@ -516,21 +516,19 @@ fn a_file_runs_only_with_the_hash_the_manifest_signed() {
     );
     let manifest_path = folder.join("manifest.toml");
     std::fs::write(&manifest_path, &manifest_text).unwrap();
-    let now = SystemTime::UNIX_EPOCH + Duration::from_secs(1_794_996_000);
     let address = manifest_path.display().to_string();
-    let tests_key = &signature::TEST_SIGNER;
-    // Unsigned, or signed by another key: refused.
-    assert!(read_manifest_with(&address, now, tests_key).is_err());
-    let other = signature::test_signature_by(&[9; 32], manifest_text.as_bytes(), sequoia_openpgp::types::SignatureType::Binary, now - Duration::from_secs(60));
-    std::fs::write(folder.join("manifest.toml.sig"), &other).unwrap();
-    assert!(read_manifest_with(&address, now, tests_key).unwrap_err().contains("signed by another key"));
-    // Signed with the tests' key: read, from a folder or a file:// address alike.
-    let signed = signature::test_signature(manifest_text.as_bytes(), sequoia_openpgp::types::SignatureType::Binary, now - Duration::from_secs(60));
-    std::fs::write(folder.join("manifest.toml.sig"), &signed).unwrap();
-    // S3: the product's own path trusts the publisher's key alone, in a test build too.
-    assert!(read_manifest(&address, now).unwrap_err().contains("signed by another key"));
-    let manifest = read_manifest_with(&format!("file://{address}"), now, tests_key).unwrap();
+    // A file on this device: read only once the person trusts that very address.
+    assert!(read_manifest(&address, "").unwrap_err().contains("not been told to trust"));
+    assert!(read_manifest(&address, "/elsewhere/manifest.toml").is_err());
+    // No signature beside it, and none asked: read, from a path or a file:// address alike.
+    assert!(!folder.join("manifest.toml.sig").exists());
+    assert_eq!(read_manifest(&address, &address).unwrap().serial, 3);
+    let file_address = format!("file://{address}");
+    let manifest = read_manifest(&file_address, &file_address).unwrap();
     assert_eq!(manifest.serial, 3);
+    // A signature left beside an older list changes nothing: it is never read.
+    std::fs::write(folder.join("manifest.toml.sig"), b"not a signature at all").unwrap();
+    assert_eq!(read_manifest(&address, &address).unwrap(), manifest);
     let offer = manifest.offers[0].clone();
     // Installed and run (the data folder is the tests' own: cargo-apart.sh's XDG folders).
     let kept = install(&address, &offer).unwrap();

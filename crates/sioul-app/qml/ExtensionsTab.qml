@@ -146,6 +146,23 @@ Item {
             wrapMode: Text.Wrap
             color: tab.theme.warm
         }
+        // The list's address set on this device, other than the repository's: asked once, nothing read before.
+        Label {
+            objectName: "extensionsTrust"
+            Layout.fillWidth: true
+            visible: text !== ""
+            text: tab.view.trust || ""
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: tab.theme.text
+        }
+        Button {
+            objectName: "extensionsTrustSource"
+            visible: (tab.view.trust || "") !== ""
+            enabled: !tab.view.reading
+            text: tab.sioul.text("extensions-trust")
+            onClicked: tab.sioul.extensionsTrustSource(tab.view.trustAddress || "")
+        }
         Label {
             Layout.fillWidth: true
             visible: !tab.view.reading && tab.view.offers.length === 0
@@ -624,7 +641,7 @@ Item {
             }
         }
 
-        // The list in use: its number, when it was read, its signature checked; where it is read
+        // The list in use: its number, when it was read, where it came from; where it is read
         // from; and a reading now, whatever the daily rhythm.
         Label {
             objectName: "extensionsList"

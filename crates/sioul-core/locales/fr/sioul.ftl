@@ -4151,13 +4151,17 @@ settings-about-invoices = Qui émet vos factures, leurs numéros, la TVA, la ban
 settings-about-extensions = Des programmes à part de Sioul qui apportent un agenda d’un service qu’il ne parle pas lui-même, comme l’emploi du temps d’une école.
 settings-about-ai = Ce que les agents d’IA peuvent utiliser : ce qui n’est dans aucun projet, les SMS, le filtre à indésirables.
 # Paramètres ▸ Extensions (docs/extensions.md) : des programmes à part de Sioul, isolés, qui apportent un agenda.
-extensions-intro = Une extension apporte des données d’un service que Sioul ne parle pas lui-même, comme l’emploi du temps d’un élève sur la plateforme d’un établissement. Chacune tourne à part, avec seulement ce que sa liste lui donne, et écrit dans un de vos calendriers ou carnets d’adresses, que vous choisissez, ce qu’elle écrit marqué comme le sien. Sa liste est signée : Sioul refuse une liste qui ne l’est pas.
+extensions-intro = Une extension apporte des données d’un service que Sioul ne parle pas lui-même, comme l’emploi du temps d’un élève sur la plateforme d’un établissement. Chacune tourne à part, avec seulement ce que sa liste lui donne, et écrit dans un de vos calendriers ou carnets d’adresses, que vous choisissez, ce qu’elle écrit marqué comme le sien. Sa liste ne vient que du dépôt des extensions de Sioul, par une connexion dont le certificat est vérifié, et chaque fichier doit lui correspondre : Sioul refuse tout le reste.
 extensions-reading = Lecture de la liste des extensions…
 extensions-none = Aucune extension n’est proposée pour l’instant.
 extensions-where = La liste est lue depuis { $address }, à l’ouverture de cette page et une fois par jour tant qu’une extension est activée.
-extensions-list-signature = La liste des extensions n’a pas été lue : sa signature ne tient pas.
 extensions-list-older = La liste des extensions n’a pas été lue : elle est plus ancienne que celle que cet appareil a prise avant.
 extensions-list-unread = La liste des extensions n’a pas pu être lue.
+extensions-list-untrusted = La liste des extensions n’a pas été lue : cet appareil est réglé pour la lire à une autre adresse que le dépôt de Sioul, à laquelle vous n’avez pas encore fait confiance.
+extensions-list-origin = La liste des extensions n’a pas été lue : son adresse a envoyé Sioul vers un autre site.
+extensions-trust-ask = Cet appareil est réglé pour lire la liste des extensions à { $address }, et non dans le dépôt de Sioul. Rien n’en est pris tant que vous ne lui faites pas confiance : qui contrôle cette adresse décide des extensions proposées ici, et de leurs fichiers.
+extensions-trust = Faire confiance à cette adresse
+extensions-trust-not-kept = L’adresse n’a pas pu être notée comme sûre sur cet appareil. Rien n’y a été lu.
 extension-brings-agenda = Elle apporte un agenda : ses évènements vont dans un de vos calendriers, que vous choisissez et pouvez partager.
 extension-sites = { $count ->
         [one] Elle parle à un site : { $sites }.
@@ -4251,7 +4255,7 @@ extension-version-new = La version { $version } est proposée.
 extension-update = Mettre à jour vers la version { $version }
 extension-update-failed = { $name } n’a pas pu être mise à jour : son nouveau fichier n’a pas pu être téléchargé, ou n’est pas celui que nomme sa liste. La version en service reste.
 # La liste des extensions en service sur cet appareil, relue à la demande, et toutes les mises à jour prises d’un coup.
-extensions-list-in-use = La liste en service est la numéro { $serial }, lue { $when } ; sa signature a été vérifiée avec la clé de son éditeur avant que rien n’en soit pris.
+extensions-list-in-use = La liste en service est la numéro { $serial }, lue { $when }, depuis l’adresse ci-dessous par une connexion vérifiée ; le fichier de chaque extension est vérifié d’après elle avant de tourner.
 extensions-list-none = Aucune liste d’extensions n’a encore été prise sur cet appareil.
 extensions-read-list = Relire la liste
 extensions-list-read = La liste a été relue (numéro { $serial }) : { $what }.

@@ -5,9 +5,9 @@
 //! bring data from a service Sioul does not speak to itself (docs/extensions.md,
 //! the interface's reference). This crate holds what needs no network:
 //!
-//! - [`manifest`]: the signed list of what is offered, read and checked;
-//! - [`signature`]: the manifest's detached OpenPGP signature, checked
-//!   against the one key compiled in;
+//! - [`manifest`]: the list of what is offered, read and checked;
+//! - [`origin`]: where that list may come from, the list trusted by its
+//!   origin (the extensions' repository, or an address the person trusts);
 //! - [`reply`]: an extension's replies read, an agenda written again from
 //!   what was parsed, through an allow-list;
 //! - [`door`]: an agenda written into a calendar of the person's own, through
@@ -26,8 +26,8 @@
 pub mod cards;
 pub mod door;
 pub mod manifest;
+pub mod origin;
 pub mod reply;
-pub mod signature;
 pub mod state;
 pub mod tasks;
 
@@ -35,11 +35,10 @@ pub mod tasks;
 pub const INTERFACE: u32 = 1;
 
 /// The lowest serial of a manifest this release of Sioul accepts, on any
-/// device, its record lost or new (docs/extensions.md, "The signature"):
+/// device, its record lost or new (docs/extensions.md, "The origin"):
 /// raised at each release of Sioul to the serial of the manifest published
-/// then, so that an older signed manifest cannot be served again to a fresh
-/// device. No expiry is asked of a signature (the publisher would have to
-/// sign again on a timer): what this leaves open is said in the docs.
+/// then, so that an older manifest cannot be served again to a fresh device
+/// (a stale mirror or cache). What this leaves open is said in the docs.
 pub const LOWEST_SERIAL: u64 = 1;
 
 /// The most an extension's secret holds: what every system's keyring keeps
@@ -91,7 +90,7 @@ pub fn agenda_key(extension: &str, agenda: &str) -> String {
 /// agenda and the lesson as hashes of the extension's id, the agenda's and
 /// the event's own UID, so that it is the same at every refresh and on every
 /// device, and holds nothing those ids hold (a separator, a dot, a dash
-/// first). The extension's id is the signed manifest's (`valid_id`). Its
+/// first). The extension's id is the manifest's (`valid_id`). Its
 /// form is the mark Sioul knows the extension's events by (`uid_mark`).
 pub fn event_uid(extension: &str, agenda: &str, lesson: &str) -> String {
     format!("{extension}.{}.{}@{UID_DOMAIN}", agenda_key(extension, agenda), &digest(&["lesson", extension, agenda, lesson])[..32])

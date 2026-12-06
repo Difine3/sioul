@@ -10,27 +10,28 @@
 //!   redirect followed, its answer's status, 4 MiB once unpacked, 30
 //!   seconds), its own secret in the system keyring, a sign-in page shown by
 //!   the window (on a computer or a phone), the time;
-//! - **the store**: the manifest and its signature read ([`read_manifest`]),
-//!   a file downloaded and kept only once its SHA-256 matched the signed
-//!   manifest ([`install`]), and checked again before each run
-//!   ([`checked_file`]).
+//! - **the store**: the manifest read from its origin alone
+//!   ([`read_manifest`]: the extensions' repository on GitHub, or the one
+//!   address the person trusts), a file downloaded and kept only once its
+//!   SHA-256 matched the manifest ([`install`]), and checked again before
+//!   each run ([`checked_file`]).
 
 pub mod engine;
 
 use engine::{Limits, Outcome, Services, WebAnswer, WebRequest};
 use sioul_core::extensions::manifest::{self, Manifest, Offer};
-use sioul_core::extensions::{signature, state};
+use sioul_core::extensions::origin::{self, Origin, Refusal};
+use sioul_core::extensions::state;
 use std::io::Read;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, SystemTime};
+use std::time::Duration;
 
 /// What Sioul calls itself to the hosts an extension asks, unless the
 /// extension says otherwise (W1): its name and version, nothing of the device
 /// or the person; an extension of the repository names itself the same way.
 const AGENT: &str = concat!("Sioul/", env!("CARGO_PKG_VERSION"));
-/// The most a manifest, its signature and an extension's file weigh.
+/// The most a manifest and an extension's file weigh.
 const MANIFEST_BYTES: usize = 1 << 20;
-const SIGNATURE_BYTES: usize = 64 << 10;
 const FILE_BYTES: usize = 8 << 20;
 
 // ---------------------------------------------------------------- what an extension may ask
@@ -281,25 +282,27 @@ fn local_path(address: &str) -> Option<PathBuf> {
     path.is_absolute().then(|| path.to_path_buf())
 }
 
-/// What an address holds, `most` bytes at most: a file on this device, or
-/// an `https` address (public addresses only, five redirects within https,
-/// a minute).
-fn fetch(address: &str, most: usize) -> Result<Vec<u8>, String> {
-    if let Some(path) = local_path(address) {
-        let size = crate::files::metadata(&path).map_err(|e| format!("{}: {e}", path.display()))?.len();
-        if size > most as u64 {
-            return Err(format!("{}: larger than {most} bytes", path.display()));
-        }
-        return crate::files::read(&path).map_err(|e| format!("{}: {e}", path.display()));
-    }
-    if !address.starts_with("https://") {
-        return Err("not an https address".into());
-    }
-    let config = ureq::Agent::config_builder().https_only(true).max_redirects(5).http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).user_agent(AGENT).proxy(None).build();
-    let mut answer = crate::stalls::public_agent(config).get(address).call().map_err(|e| format!("{address}: {e}"))?;
-    if answer.status().as_u16() != 200 {
-        return Err(format!("{address}: the server answered {}", answer.status().as_u16()));
-    }
+/// How the store's connections check a server's certificate: the system's
+/// certificates, as Sioul's mail does (`imap::tls_config`), else Mozilla's
+/// (a system without a certificate store, such as a bare container).
+fn store_tls() -> ureq::tls::TlsConfig {
+    static ROOTS: std::sync::OnceLock<ureq::tls::RootCerts> = std::sync::OnceLock::new();
+    let roots = ROOTS.get_or_init(|| {
+        let found: Vec<ureq::tls::Certificate<'static>> = rustls_native_certs::load_native_certs().certs.iter().map(|der| ureq::tls::Certificate::from_der(der.as_ref()).to_owned()).collect();
+        if found.is_empty() { ureq::tls::RootCerts::WebPki } else { ureq::tls::RootCerts::new_with_certs(&found) }
+    });
+    ureq::tls::TlsConfig::builder().root_certs(roots.clone()).build()
+}
+
+/// The store's agent: `https` only, public addresses only, a minute, no
+/// proxy, `redirects` followed (each within `https`).
+fn store_agent(redirects: u32) -> ureq::Agent {
+    let config = ureq::Agent::config_builder().https_only(true).max_redirects(redirects).http_status_as_error(false).timeout_global(Some(Duration::from_secs(60))).user_agent(AGENT).proxy(None).tls_config(store_tls()).build();
+    crate::stalls::public_agent(config)
+}
+
+/// A body read, `most` bytes at most.
+fn body_of(answer: &mut ureq::http::Response<ureq::Body>, address: &str, most: usize) -> Result<Vec<u8>, String> {
     let mut bytes = Vec::new();
     let most = most as u64;
     answer.body_mut().with_config().limit(most + 1).reader().take(most + 1).read_to_end(&mut bytes).map_err(|e| format!("{address}: {e}"))?;
@@ -309,20 +312,92 @@ fn fetch(address: &str, most: usize) -> Result<Vec<u8>, String> {
     Ok(bytes)
 }
 
-/// The manifest at `address` and its signature beside it (`.sig`), read
-/// only when the signature holds with the publisher's key compiled in. The
-/// serial is the caller's to check against what this device accepted
-/// (`state::State::accept`).
-pub fn read_manifest(address: &str, now: SystemTime) -> Result<Manifest, String> {
-    read_manifest_with(address, now, signature::signer())
+/// A file on this device, `most` bytes at most.
+fn local_file(path: &Path, most: usize) -> Result<Vec<u8>, String> {
+    let size = crate::files::metadata(path).map_err(|e| format!("{}: {e}", path.display()))?.len();
+    if size > most as u64 {
+        return Err(format!("{}: larger than {most} bytes", path.display()));
+    }
+    crate::files::read(path).map_err(|e| format!("{}: {e}", path.display()))
 }
 
-/// The same with `signer`'s key: the tests pass their own; the product's
-/// paths call `read_manifest`, which trusts the publisher's alone.
-pub fn read_manifest_with(address: &str, now: SystemTime, signer: &signature::Signer) -> Result<Manifest, String> {
-    let text = fetch(address, MANIFEST_BYTES)?;
-    let sig = fetch(&format!("{address}.sig"), SIGNATURE_BYTES)?;
-    signature::verify(&text, &sig, signer, now).map_err(|refusal| format!("the manifest's signature: {refusal}"))?;
+/// What an extension's file address holds, `most` bytes at most: a file on
+/// this device beside a manifest read from there, or an `https` address
+/// (public addresses only, five redirects within https, a minute). Its
+/// SHA-256 is the caller's to check against the manifest (`install`), so
+/// that where it is served from changes nothing of what runs.
+fn fetch(address: &str, most: usize) -> Result<Vec<u8>, String> {
+    if let Some(path) = local_path(address) {
+        return local_file(&path, most);
+    }
+    if !address.starts_with("https://") {
+        return Err("not an https address".into());
+    }
+    let mut answer = store_agent(5).get(address).call().map_err(|e| format!("{address}: {e}"))?;
+    if answer.status().as_u16() != 200 {
+        return Err(format!("{address}: the server answered {}", answer.status().as_u16()));
+    }
+    body_of(&mut answer, address, most)
+}
+
+/// One answer to an `https` request of the list: its body, or the address it
+/// sends Sioul on to (`Location`, as given).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Answer {
+    Body(Vec<u8>),
+    SendsTo(String),
+}
+
+/// One request of the list, no redirect followed: a 200's body, or a
+/// redirect's `Location`; any other status refused.
+fn ask_once(address: &str) -> Result<Answer, String> {
+    let mut answer = store_agent(0).get(address).call().map_err(|e| format!("{address}: {e}"))?;
+    let status = answer.status().as_u16();
+    if matches!(status, 301 | 302 | 303 | 307 | 308) {
+        let to = answer.headers().get("location").and_then(|v| v.to_str().ok()).ok_or_else(|| format!("{address}: the server answered {status} without saying where"))?;
+        return Ok(Answer::SendsTo(to.to_string()));
+    }
+    if status != 200 {
+        return Err(format!("{address}: the server answered {status}"));
+    }
+    body_of(&mut answer, address, MANIFEST_BYTES).map(Answer::Body)
+}
+
+/// The list's bytes, from its origin alone: a file on this device the
+/// person trusts, read from the disk; else each `https` address on the way,
+/// the first and every one an answer sends Sioul on to, checked against the
+/// origin before it is asked (`Origin::allows`), `origin::MOST_HOPS` at
+/// most. `ask` makes one request (`ask_once`; the tests give their own).
+pub fn fetch_list(address: &str, trusted: &str, ask: &mut dyn FnMut(&str) -> Result<Answer, String>) -> Result<Vec<u8>, String> {
+    let address = address.trim();
+    let origin = origin::of(address, trusted).map_err(|r| r.to_string())?;
+    if origin == Origin::Device {
+        let path = local_path(address).ok_or_else(|| Refusal::NotHttps.to_string())?;
+        return local_file(&path, MANIFEST_BYTES);
+    }
+    let mut at = address.to_string();
+    for _ in 0..=origin::MOST_HOPS {
+        origin.allows(&at).map_err(|r| r.to_string())?;
+        match ask(&at)? {
+            Answer::Body(bytes) => return Ok(bytes),
+            Answer::SendsTo(to) => at = origin::sent_to(&at, &to).ok_or_else(|| Refusal::Elsewhere(to.chars().take(200).collect()).to_string())?,
+        }
+    }
+    Err(Refusal::TooManyHops.to_string())
+}
+
+/// The manifest at `address`, read from its origin alone (`fetch_list`):
+/// the extensions' repository, or the one address this device trusts
+/// (`trusted`, `state::State::source`). No signature is asked or fetched; a
+/// `.sig` beside an older manifest is passed over. The serial is the
+/// caller's to check against what this device accepted (`state::State::accept`).
+pub fn read_manifest(address: &str, trusted: &str) -> Result<Manifest, String> {
+    read_manifest_by(address, trusted, &mut ask_once)
+}
+
+/// The same, each request made by `ask`: the tests give their own server.
+pub fn read_manifest_by(address: &str, trusted: &str, ask: &mut dyn FnMut(&str) -> Result<Answer, String>) -> Result<Manifest, String> {
+    let text = fetch_list(address, trusted, ask)?;
     let text = std::str::from_utf8(&text).map_err(|_| "the manifest is not UTF-8".to_string())?;
     manifest::parse(text)
 }
@@ -334,7 +409,7 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
 }
 
 /// An extension's file downloaded, kept in Sioul's private data only once
-/// its SHA-256 is the signed manifest's; where it is kept.
+/// its SHA-256 is the manifest's; where it is kept.
 pub fn install(manifest_address: &str, offer: &Offer) -> Result<PathBuf, String> {
     let bytes = fetch(&manifest::file_address(manifest_address, &offer.file), FILE_BYTES)?;
     if sha256_hex(&bytes) != offer.sha256 {
