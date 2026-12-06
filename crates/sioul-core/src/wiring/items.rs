@@ -143,6 +143,23 @@ impl Engine<'_> {
                 self.dispatch(&signal, &Subject::Item(&item), &hooked, Mode::Arrival, &mut pass, tr);
             }
         }
+        // What waits on a moment of one of these things (a change, a move, a box ticked: raised once), a notice in a
+        // pause or a list you could not write then: tried again at each pass for a week while the thing is here, as
+        // mail's are (`Engine::retry`). What a state says (made, done, due) is raised again by itself.
+        for act in self.acts.pending(now * 1000) {
+            let base = objects::base_of(&act.object);
+            if base == act.object {
+                continue;
+            }
+            let Some((rule, same)) = rules.iter().find(|(r, _)| r.id == act.rule) else { continue };
+            let Some(item) = items.iter().find(|i| i.address == base && kinds.contains(i.kind)) else { continue };
+            let Some(event) = declare::of(item.kind).and_then(|t| t.event(&rule.when.event)).map(|e| e.id) else { continue };
+            let signal = Signal { kind: item.kind, event, object: act.object.clone(), at: Some(act.at / 1000), only: None };
+            let hooked = self.hooked(&signal, &[(*rule, same.clone())], Mode::Retry, &pass.work);
+            if !hooked.is_empty() {
+                self.dispatch(&signal, &Subject::Item(item), &hooked, Mode::Retry, &mut pass, tr);
+            }
+        }
         for kind in kinds {
             memory.looked.insert((*kind).to_string(), now);
         }

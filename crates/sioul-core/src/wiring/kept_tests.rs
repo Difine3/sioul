@@ -427,3 +427,30 @@ fn undo_of_a_file_that_travels_is_written_once() {
     assert!(record.undone("r-tag", &act.object) && record.to_take_back("desk").is_empty(), "the desk writes it no second time");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+/// A notice that waits on a change (raised once, in a pause) is told at a
+/// later pass, once the moment allows it, and only once.
+#[test]
+fn a_notice_on_a_change_waits_and_comes() {
+    let dir = scratch("waits");
+    let admin = list(&dir, "admin", false);
+    let path = admin.dir.join("t-forms.ics");
+    std::fs::write(&path, TASK).unwrap();
+    let changed = rule("r-changed", "task", "changes", Vec::new(), ("none", "tell"), &[("level", "now")]);
+    let tr = Translator::new("en");
+    let mut memory = Memory::load(&dir.join("memory.json"));
+    let run = |memory: &mut Memory, free: bool| {
+        let mut engine = engine(&dir, "desk", vec![changed.clone()], vec![admin.clone()]);
+        engine.moment = Box::new(move |_| free);
+        let items = tasks_in(std::slice::from_ref(&admin));
+        engine.on_items(&items, &kinds_of(&items), memory, &tr)
+    };
+    assert!(run(&mut memory, true).done.is_empty(), "the first look");
+    std::fs::write(&path, TASK.replace("Send the tax forms", "Send the tax forms today")).unwrap();
+    let paused = run(&mut memory, false);
+    assert!(paused.done.is_empty() && paused.refused.iter().any(|r| r.why == "rules-refused-moment" && r.waits), "{:?}", paused.refused);
+    let later = run(&mut memory, true);
+    assert_eq!(later.done.iter().map(|d| d.act.act.as_str()).collect::<Vec<_>>(), ["tell"], "told once the pause is over");
+    assert!(run(&mut memory, true).done.is_empty(), "and once");
+    let _ = std::fs::remove_dir_all(&dir);
+}
