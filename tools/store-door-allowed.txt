@@ -7,5 +7,5 @@ crates/sioul-cli/src/mcp/transport.rs	std::fs	2
 crates/sioul-core/src/filelock.rs	exists	1
 crates/sioul-core/src/filelock.rs	is_dir	3
 crates/sioul-core/src/filelock.rs	is_file	4
-crates/sioul-core/src/filelock.rs	std::fs	62
+crates/sioul-core/src/filelock.rs	std::fs	59
 crates/sioul-sync/src/secret.rs	std::fs	1
