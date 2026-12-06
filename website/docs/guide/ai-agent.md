@@ -19,6 +19,10 @@ Some things are kept from it whatever happens ([below](#what-does-not-move)): pa
 
 Sioul serves agents through the Model Context Protocol (MCP), with the command `sioul mcp`. It needs the command line `sioul`, which comes with Sioul on a computer: the agent connects to Sioul on that computer. A phone or a tablet has no command line, and no agent connects to it. Where `sioul` is, and how to call it, depends on how Sioul was installed ([Install, the command line](install.md#the-command-line)): with the Flatpak, `flatpak run --command=sioul com.aurelienpierre.Sioul` stands in for `sioul` in what follows.
 
+**These are two separate programs.** Sioul is your local organizer and MCP server; Claude Desktop (or another compatible AI agent) is the chat application and model provider. Sioul does not install an agent, choose its model, or send your data to an AI by itself. When you connect an agent, it starts `sioul mcp` on the same computer and can use only the tools and information Sioul allows. The agent's provider receives the information the agent reads; consider the provider's account, privacy and data-retention settings before connecting.
+
+An agent can also help you set up Sioul by reading this user guide. That is separate from the Sioul connection: Sioul's MCP tools expose your Sioul data and actions, **not the manual or a general web browser**. In the agent, ask it to open the relevant page on [Sioul's website](https://sioul.aurelienpierre.com/guide/ai-agent.html) or the [Install guide](https://sioul.aurelienpierre.com/guide/install.html), if it has web access. Otherwise paste the relevant section or attach a saved copy. It can explain steps and help edit configuration, but you should review any change yourself. A documentation page alone does not give the agent access to Sioul; that requires the MCP connection below.
+
 === "Claude Code"
 
     ```
@@ -27,7 +31,29 @@ Sioul serves agents through the Model Context Protocol (MCP), with the command `
 
     With `--scope user` after `add`, Sioul is there in every project, not only the current one. For Sioul's sentences in French: `claude mcp add sioul -- sioul --language fr mcp`.
 
-=== "Claude Desktop"
+=== "Claude Desktop on Windows"
+
+    1. Install **Claude Desktop** from [Anthropic's official download page](https://claude.ai/download) and sign in. Claude Desktop is a separate application from Sioul; its availability and features depend on Anthropic and your account.
+    2. Install Sioul for Windows from [Sioul's latest releases](https://github.com/aurelienpierre/sioul/releases/latest): download and run `sioul-<version>-setup.exe`. Sioul's command line, `sioul.exe`, is installed beside `sioul-app.exe`. For a per-user install the usual path is `%LOCALAPPDATA%\Programs\Sioul\sioul.exe`; if installed for all users it is usually `C:\Program Files\Sioul\sioul.exe`. If yours differs, find `sioul.exe` in the folder where you installed Sioul.
+    3. In Claude Desktop, open **Settings** and find **Developer** / **Edit Config** (the wording may change between Claude versions). This opens or creates `claude_desktop_config.json`, normally at `%APPDATA%\Claude\claude_desktop_config.json`. If editing it yourself, close Claude Desktop first and use a plain-text editor. Add this server entry, replacing the example path with the actual path to your `sioul.exe`:
+
+    ```json
+    {
+      "mcpServers": {
+        "sioul": {
+          "command": "C:\\Users\\YOUR-NAME\\AppData\\Local\\Programs\\Sioul\\sioul.exe",
+          "args": ["mcp"]
+        }
+      }
+    }
+    ```
+
+    In JSON, each backslash in a Windows path must be doubled (`\\`). Keep any other existing entries in the file; if it already has an `mcpServers` object, add `sioul` inside that object rather than creating a second one.
+    4. Save the file and fully quit and reopen Claude Desktop. Its developer/MCP area should show Sioul as connected. If it does not, check the path and JSON punctuation, then restart Claude Desktop. Sioul must be installed on the same Windows computer; the connection is local and does not connect to Sioul on a phone.
+
+    For French responses from Sioul's tools, set `"args": ["--language", "fr", "mcp"]`.
+
+=== "Claude Desktop on macOS"
 
     In Claude Desktop's `claude_desktop_config.json` (on macOS in `~/Library/Application Support/Claude/`, on Windows in `%APPDATA%\Claude\`), then restart Claude Desktop:
 
@@ -42,7 +68,27 @@ Sioul serves agents through the Model Context Protocol (MCP), with the command `
     }
     ```
 
-    Claude Desktop needs the full path of `sioul`: `command -v sioul`, in a terminal, prints it; on Windows and macOS, it is in the folder Sioul was installed in ([Install, the command line](install.md#the-command-line)). With the Flatpak, `"command": "flatpak"` and `"args": ["run", "--command=sioul", "com.aurelienpierre.Sioul", "mcp"]`. For French: `"args": ["--language", "fr", "mcp"]`.
+    Claude Desktop needs the full path of `sioul`: `command -v sioul`, in a terminal, prints it; on macOS it is in the folder Sioul was installed in ([Install, the command line](install.md#the-command-line)). With the Flatpak, `"command": "flatpak"` and `"args": ["run", "--command=sioul", "com.aurelienpierre.Sioul", "mcp"]`. For French: `"args": ["--language", "fr", "mcp"]`.
+
+=== "Linux"
+
+    Anthropic's official Claude Desktop application is currently offered for macOS and Windows, not Linux. Avoid downloading an installer that claims to be an official Linux Claude Desktop build. On Linux, Anthropic's [Claude Code](https://docs.anthropic.com/en/docs/claude-code/overview) is an official option; install it using Anthropic's current instructions, then connect Sioul from a terminal:
+
+    ```sh
+    claude mcp add sioul -- sioul mcp
+    ```
+
+    If Sioul is installed as a Flatpak, use its command-line entry point instead:
+
+    ```sh
+    claude mcp add sioul -- flatpak run --command=sioul com.aurelienpierre.Sioul mcp
+    ```
+
+    For a different desktop agent that supports local MCP servers over standard input and output, follow that application's instructions to add a server with the command and arguments shown above. Config file locations and Linux builds vary by application; use its own official documentation rather than assuming Claude Desktop's macOS or Windows config path applies. For French responses, add `--language fr` before `mcp` (or before the Flatpak command's `mcp` argument).
+
+=== "ChatGPT and other agents"
+
+    Not every chat application can start a local MCP program. Sioul's supported connection here uses **standard input and output on the same computer**; ChatGPT's MCP connections, where available, are remote servers reached over the internet and do not directly launch this Windows `sioul.exe`. Do not paste a public tunnel address or expose your computer just to make this local setup work. You can still ask ChatGPT to help with Sioul by sharing the public user-guide links above or pasting the relevant instructions, but that does not connect ChatGPT to your Sioul data. Support for remote MCP depends on the ChatGPT product, plan and its current connector/developer features; see [OpenAI's MCP/connector documentation](https://help.openai.com/) for current options. Sioul's HTTP transport is a technical interface, not a turnkey public ChatGPT connection.
 
 `sioul mcp` has been tested on its own, and runs inside Claude Code: on 10 November 2026 a session there listed its tools and a read-only one answered. It has not yet been tried inside Claude Desktop. If something does not work, a word in [GitHub issues](https://github.com/aurelienpierre/sioul/issues) helps.
 
