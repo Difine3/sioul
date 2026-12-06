@@ -19,6 +19,18 @@
 //!   address alone.
 //! - **Any other QR code**: a web address (a link for the product) or a text
 //!   (a note).
+//! - **A GS1 code read as it is** (`read`): ZXing writes a GS1 code's human form
+//!   only when every field passes GS1's syntax dictionary; a medicine's Data
+//!   Matrix with a field it refuses (a serial longer than its 20 characters,
+//!   a field it does not know) came as the content itself, escaped, and filled
+//!   no expiry (a trial of 5 December 2026). The content as read (`raw`, the
+//!   group separator 0x1D between fields, or ZXing's `<GS>`, a symbology prefix
+//!   such as `]d2` before it) is then read by GS1's own rule: each identifier's
+//!   length from its first two digits, the fields of a predefined length
+//!   (01, 17, 11–19, 20, 31nn–36nn, 41n…) without a separator, the others up
+//!   to the next separator. A code that does not say it holds GS1 data is read
+//!   so only when it starts with a GTIN (01 and 14 digits, its check digit
+//!   right): a French medicine box printed without its FNC1.
 //!
 //! Sources, read 4 December 2026: the GS1 syntax dictionary
 //! (github.com/gs1/gs1-syntax-dictionary, c63d8a1), GS1 Digital Link URI
@@ -114,6 +126,98 @@ pub fn is_shop_code(gtin: &str) -> bool {
 pub fn is_book(gtin: &str) -> bool {
     let thirteen = gtin14(gtin);
     thirteen[1..].starts_with("978") || thirteen[1..].starts_with("979")
+}
+
+/// What a decoder read, all it gives (`cpp/codereader.cpp`): `text` in its human
+/// form, `raw` the content with GS1's separators, `symbology` its identifier
+/// ("]d2"), `format`, `gs1`. As `reading`, then, when that found no GS1 fields,
+/// the content read as GS1's element string (the module's "A GS1 code read as it is").
+pub fn read(text: &str, raw: &str, symbology: &str, format: &str, gs1: bool, today: jiff::civil::Date) -> Reading {
+    let first = reading(text, format, gs1, today);
+    if matches!(first.kind, Kind::Gs1 | Kind::Product | Kind::Shop | Kind::Book) || first.kind == Kind::Link {
+        return first;
+    }
+    let source = if raw.trim().is_empty() { text } else { raw };
+    match element_string(source, symbology, gs1) {
+        Some(pairs) => {
+            let found = of_pairs(&pairs, today, String::new());
+            if found.kind == Kind::Gs1 { found } else { first }
+        }
+        None => first,
+    }
+}
+
+/// A French medicine's GTIN (its CIP13 code, prefix 3400): said as a medicine's code.
+pub fn is_medicine(gtin: &str) -> bool {
+    gtin14(gtin)[1..].starts_with("3400")
+}
+
+/// The `(ai, value)` pairs of a GS1 element string as read (`read`): none when it
+/// is not one (a code that does not say it holds GS1 data and starts with no GTIN,
+/// a character outside ASCII, an identifier that is no digits).
+fn element_string(source: &str, symbology: &str, flagged: bool) -> Option<Vec<(String, String)>> {
+    const GS: char = '\u{1d}';
+    let mut text = source.trim().replace("<GS>", "\u{1d}").replace("<FNC1>", "\u{1d}");
+    let mut sure = flagged || matches!(symbology, "]d2" | "]C1" | "]e0" | "]Q3" | "]J1");
+    for prefix in ["]d2", "]C1", "]e0", "]Q3", "]J1"] {
+        if let Some(rest) = text.strip_prefix(prefix) {
+            text = rest.to_string();
+            sure = true;
+        }
+    }
+    let text = text.trim_start_matches(GS);
+    if !text.is_ascii() || text.is_empty() {
+        return None;
+    }
+    if !sure && !(text.len() >= 16 && text.starts_with("01") && gtin(&text[2..16]).is_some()) {
+        return None;
+    }
+    let mut pairs = Vec::new();
+    let mut rest = text;
+    while !rest.is_empty() {
+        rest = rest.trim_start_matches(GS);
+        if rest.is_empty() {
+            break;
+        }
+        let length = ai_length(rest)?;
+        if rest.len() < length || !rest[..length].bytes().all(|b| b.is_ascii_digit()) {
+            return None;
+        }
+        let (ai, after) = rest.split_at(length);
+        let end = match fixed_length(ai) {
+            Some(n) => n.min(after.len()),
+            None => after.find(GS).unwrap_or(after.len()),
+        };
+        pairs.push((ai.to_string(), after[..end].to_string()));
+        rest = &after[end..];
+    }
+    (!pairs.is_empty()).then_some(pairs)
+}
+
+/// An identifier's length by its first two digits (GS1 General Specifications, 3.2).
+fn ai_length(text: &str) -> Option<usize> {
+    let two = text.get(..2)?;
+    match two {
+        "00" | "01" | "02" | "03" | "04" | "10" | "11" | "12" | "13" | "14" | "15" | "16" | "17" | "18" | "19" | "20" | "21" | "22" | "30" | "37" | "90" | "91" | "92" | "93" | "94" | "95" | "96" | "97" | "98" | "99" => Some(2),
+        "23" | "24" | "25" | "40" | "41" | "42" => Some(3),
+        "31" | "32" | "33" | "34" | "35" | "36" | "39" | "43" | "70" | "71" | "72" | "73" | "74" | "77" | "78" | "79" | "80" | "81" | "82" => Some(4),
+        _ => None,
+    }
+}
+
+/// A value's predefined length, whose field needs no separator after it (GS1
+/// General Specifications, Figure 7.8.5-2); none: up to the next separator.
+fn fixed_length(ai: &str) -> Option<usize> {
+    match &ai[..2] {
+        "00" => Some(18),
+        "01" | "02" | "03" => Some(14),
+        "04" => Some(16),
+        "11" | "12" | "13" | "14" | "15" | "16" | "17" | "18" | "19" => Some(6),
+        "20" => Some(2),
+        "31" | "32" | "33" | "34" | "35" | "36" => Some(6),
+        "41" => Some(13),
+        _ => None,
+    }
 }
 
 /// What a decoder read: `text` in ZXing's human form (GS1 codes as
@@ -383,6 +487,51 @@ mod tests {
         for text in ["(17)ééééééé", "(01)", "(01)(", "((((", "(3103)é", "(3105)99999999999999999999", "(37)-5", "https://x/01/é/10/é", "%", "é%4"] {
             let _ = reading(text, "DataMatrix", true, today());
             let _ = reading(text, "QRCode", false, today());
+        }
+    }
+
+    /// A medicine box's GS1 Data Matrix (GTIN 01, expiry 17, lot 10, serial 21), in the
+    /// shapes a reader may give it, all synthetic: its human form; its content with the
+    /// group separator, ZXing's `<GS>` or a symbology prefix, when ZXing could not write
+    /// the human form (a serial longer than GS1 allows: a trial of 5 December 2026);
+    /// and printed without its FNC1, starting with its GTIN. Each fills the expiry and the lot.
+    #[test]
+    fn a_medicine_s_code_fills_its_expiry_and_lot_however_it_is_read() {
+        let human = "(01)03400930000120(17)280331(10)AB12(21)0123456789";
+        let raw = "010340093000012017280331".to_string() + "10AB12\u{1d}21012345678901234567890123";
+        let shapes: [(&str, &str, &str, bool); 6] = [
+            (human, "", "]d2", true),
+            ("010340093000012017280331<GS>10AB12<GS>21012345678901234567890123", &raw, "]d2", true),
+            (&raw, &raw, "]d2", true),
+            ("]d2010340093000012017280331<GS>10AB12<GS>21SERIAL", "", "", false),
+            (&raw, &raw, "]d1", false),
+            ("01034009300001201728033110AB12", "", "", false),
+        ];
+        for (text, raw, symbology, gs1) in shapes {
+            let r = read(text, raw, symbology, "DataMatrix", gs1, today());
+            assert_eq!((r.kind, r.gtin.as_str(), r.expiry.as_str(), r.batch.as_str()), (Kind::Gs1, "3400930000120", "2028-03-31", "AB12"), "{text:?}");
+            assert!(is_medicine(&r.gtin));
+        }
+        // Fields in another order, a day of 00 (the month's last), a lot last with nothing after it.
+        let r = read("x", "0103400930000120\u{1d}21XY\u{1d}1728030010L-9", "]d2", "DataMatrix", true, today());
+        assert_eq!((r.expiry.as_str(), r.batch.as_str()), ("2028-03-31", "L-9"));
+        // Not GS1, and starting with no GTIN: a text, never guessed.
+        let r = read("0112345", "0112345", "]d1", "DataMatrix", false, today());
+        assert_eq!(r.kind, Kind::Text);
+        let r = read("Lot 12 exp 2028", "", "", "QRCode", false, today());
+        assert_eq!(r.kind, Kind::Text);
+        // A plain EAN stays a product's number, whatever its raw content.
+        let r = read("3760123456784", "3760123456784", "]E0", "EAN-13", false, today());
+        assert_eq!((r.kind, r.expiry.as_str()), (Kind::Product, ""));
+        assert!(!is_medicine("4006381333931"));
+    }
+
+    /// The element string's reader takes no harm from a hostile code.
+    #[test]
+    fn a_hostile_element_string_is_read_without_a_crash() {
+        for text in ["01", "0103400930000120", "01034009300001201", "]d2", "]d2\u{1d}", "]d2é", "]d201é", "]d2010340093000012017", "]d2\u{1d}\u{1d}10", "]d2ab", "]d23100", "]d299"] {
+            let _ = read(text, text, "]d2", "DataMatrix", true, today());
+            let _ = read(text, "", "", "QRCode", false, today());
         }
     }
 

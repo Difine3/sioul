@@ -54,15 +54,17 @@ Une pression sur un article ouvre sa fiche :
 
 ## Les codes {#codes}
 
-**Lire un code**, sur la page ou sous l’EAN d’un article, lit un code-barres ou un QR code une fois :
+**Lire un code**, sur la page ou sous l’EAN d’un article, lit un code-barres ou un QR code, puis vous attend :
 
 - **Sur un téléphone** : l’appareil photo s’ouvre dans une fiche, avec la **lampe** quand votre téléphone en a une et le **zoom**. Il s’ouvre zoomé : tenez un petit code à 15 ou 20 cm, là où il est net. Android vous demande une fois si Sioul peut utiliser l’appareil photo ; refusé, la fiche le dit en une ligne et propose **Ouvrir une image** (une photo du code). L’appareil photo est listé avec les autres autorisations de Sioul dans Réglages ▸ Appareils.
 - **Sur un ordinateur** : **Ouvrir une image**, en déposer une sur la fiche, ou en coller une (Ctrl+V) : une photo, ou une capture de la page d’un fournisseur avec son code.
 
+**Rien n’est pris sans vous.** Sur un téléphone, seul un code dans le cadre au milieu de l’image compte, si bien qu’une étiquette posée au bord de la table n’est jamais prise ; chaque code trouvé là est entouré où il est. Sous l’image, une ligne dit ce qu’est chacun, en mots : « Un code-barres (EAN-13) : 3 760 123 456 784, un numéro seulement », « Le code d’un médicament : à consommer avant le 31 mars 2028, lot AB12 (et son numéro de produit) », « Un code (QRCode) : une adresse web, example.org ». Plusieurs codes : touchez-en un, ou choisissez avec les flèches. **L’utiliser** (Entrée) remplit la fiche de l’article, qui dit ensuite ce qu’elle a rempli, avec **Annuler**. **L’utiliser et le chercher**, pour un simple code-barres, le demande aussi aux bases publiques, seulement sur cet appui. **Lire de nouveau** continue de chercher. Aucun son, aucune vibration, aucun flash. Pourquoi cela marche ainsi : une fiche qui se fermait à sa première lecture prenait ce qui venait en premier devant l’appareil photo, et ne disait rien de ce qu’elle avait trouvé.
+
 Ce qu’il remplit :
 
-- **Un EAN ou un UPC** (le code-barres d’une boîte) : l’article qui a cet EAN s’ouvre, **Ajouter un lot** prêt ; ou, si aucun ne l’a, la fiche d’un nouvel article avec l’EAN rempli. Sur un article sans EAN, l’EAN est rempli.
-- **Un code GS1** (un petit carré Data Matrix sur les médicaments et les cosmétiques, un long GS1-128 sur les cartons, un QR code avec une adresse GS1) : l’EAN, et la **date limite**, le **numéro de lot** et le **nombre** du lot (ou son poids, quand l’unité est kg ou g).
+- **Un EAN ou un UPC** (le code-barres d’une boîte) : un numéro seulement, jamais un nom ni une date. L’article qui a cet EAN s’ouvre, **Ajouter un lot** prêt ; ou, si aucun ne l’a, la fiche d’un nouvel article avec l’EAN rempli. Sur un article sans EAN, l’EAN est rempli.
+- **Un code GS1** (un petit carré Data Matrix sur les médicaments et les cosmétiques, un long GS1-128 sur les cartons, un QR code avec une adresse GS1) : l’EAN, et la **date limite**, le **numéro de lot** et le **nombre** du lot (ou son poids, quand l’unité est kg ou g). La date et le numéro appartiennent à un lot : lu depuis la fiche d’un article, il propose **Ajouter un lot avec cette date et ce numéro de lot**.
 - **Tout autre QR code** : une adresse web proposée comme lien du produit, un texte comme sa note.
 
 Un code ne contient jamais de nom ni de prix. Les codes qu’un magasin imprime lui-même (qui commencent par 2) et les livres sont gardés tels quels.
@@ -71,7 +73,7 @@ Un code ne contient jamais de nom ni de prix. Les codes qu’un magasin imprime 
 
 ## Le chercher et comparer les prix {#look-it-up}
 
-- **Le chercher**, seulement quand vous appuyez : demande cet EAN à Open Food Facts et à ses bases sœurs (beauté, animaux, autres produits), et remplit ce qui est vide : le nom, le conditionnement et une petite image. Ce que vous avez écrit n’est jamais remplacé. Elles reçoivent l’EAN seul, avec l’adresse internet (IP) de votre appareil, qu’Open Food Facts garde 3 ans. Hors de l’alimentation, elles connaissent peu de produits.
+- **Le chercher**, seulement quand vous appuyez : demande cet EAN à Open Food Facts et à ses bases sœurs (beauté, animaux, autres produits), et remplit ce qui est vide : le nom, le conditionnement et une petite image. Ce que vous avez écrit n’est jamais remplacé. Elles reçoivent l’EAN seul, avec l’adresse internet (IP) de votre appareil, qu’Open Food Facts garde 3 ans. Hors de l’alimentation, elles connaissent peu de produits ; quand aucune ne le connaît, Sioul dit « Aucune base publique ne connaît ce produit. »
 - **Comparer les prix**, seulement quand vous appuyez : votre navigateur ouvre une recherche web de l’EAN, Google Shopping par défaut. **⚙** ▸ **Comparer les prix avec** prend toute autre adresse, `{ean}` tenant la place de l’EAN.
 
 ## Les tâches qui utilisent des stocks {#tasks-that-use-supplies}

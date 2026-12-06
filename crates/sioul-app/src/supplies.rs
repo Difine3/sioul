@@ -517,13 +517,91 @@ struct CodeRead {
     nothing: bool,
 }
 
-/// The codes a reader found (JSON [{text, format, gs1}]), made into what they fill.
+/// One code as the reader gives it (`cpp/codereader.cpp`: {text, raw, symbology, format, gs1}), read.
+fn reading_of(code: &serde_json::Value, today: jiff::civil::Date) -> sioul_core::barcodes::Reading {
+    let field = |name: &str| code[name].as_str().unwrap_or("");
+    sioul_core::barcodes::read(field("text"), field("raw"), field("symbology"), field("format"), code["gs1"].as_bool().unwrap_or(false), today)
+}
+
+/// A number read out in groups of three from the right: "3 760 123 456 784".
+fn in_threes(number: &str) -> String {
+    let digits: Vec<char> = number.chars().collect();
+    let mut out = String::new();
+    for (i, c) in digits.iter().enumerate() {
+        if i > 0 && (digits.len() - i) % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(*c);
+    }
+    out
+}
+
+/// What one code is, in words, for the line under the camera or the image
+/// (CodeScan.qml; the person's word of 5 December 2026: the card says what it found
+/// and waits): "A barcode (EAN-13): 3 760 123 456 784, a number only", "A
+/// medicine's code: use by 31 March 2028, batch AB12 (and its product
+/// number)", "A QR code: a web address, example.org".
+fn code_said(reading: &sioul_core::barcodes::Reading, format: &str) -> String {
+    use sioul_core::barcodes::Kind;
+    let format = if format.trim().is_empty() { tr().text("supplies-said-format-unknown", None) } else { format.trim().to_string() };
+    match reading.kind {
+        Kind::Product => say("supplies-said-product", &[("format", format), ("number", in_threes(&reading.gtin))]),
+        Kind::Shop => say("supplies-said-shop", &[("format", format), ("number", in_threes(&reading.gtin))]),
+        Kind::Book => say("supplies-said-book", &[("number", in_threes(&reading.gtin))]),
+        Kind::Gs1 => {
+            let mut what: Vec<String> = Vec::new();
+            if !reading.expiry.is_empty() {
+                what.push(say(if reading.best_before { "supplies-best-before" } else { "supplies-expires" }, &[("day", day_words(&reading.expiry))]));
+            }
+            if !reading.batch.is_empty() {
+                what.push(say("supplies-item-batch", &[("batch", reading.batch.clone())]));
+            }
+            if let Some(count) = reading.count {
+                what.push(say("supplies-code-count", &[("quantity", count.shown(tr()))]));
+            }
+            if let Some(kg) = reading.kilograms {
+                what.push(say("supplies-code-weight", &[("quantity", kg.shown(tr()))]));
+            }
+            if what.is_empty() {
+                what.push(say("supplies-said-number", &[("number", in_threes(&reading.gtin))]));
+            }
+            let key = if sioul_core::barcodes::is_medicine(&reading.gtin) { "supplies-said-medicine" } else { "supplies-said-gs1" };
+            say(key, &[("what", what.join(", "))])
+        }
+        Kind::Link => {
+            let host = reading.link.split_once("://").map_or(reading.link.as_str(), |(_, rest)| rest.split(['/', '?', '#']).next().unwrap_or(rest));
+            say("supplies-said-link", &[("format", format), ("host", host.to_string())])
+        }
+        Kind::Text => {
+            let text: String = reading.text.chars().filter(|c| !c.is_control()).take(80).collect();
+            say("supplies-said-text", &[("format", format), ("text", text)])
+        }
+    }
+}
+
+/// The codes a reader found (JSON, as `code_read` takes them), each said in
+/// words, for the card to list them and wait for a choice: [{line, can_look_up}],
+/// in the order given.
+pub(crate) fn codes_said(codes: &str) -> String {
+    let codes: Vec<serde_json::Value> = serde_json::from_str(codes).unwrap_or_default();
+    let today = sioul_core::zone::now().date();
+    let said: Vec<serde_json::Value> = codes
+        .iter()
+        .map(|code| {
+            let reading = reading_of(code, today);
+            serde_json::json!({ "line": code_said(&reading, code["format"].as_str().unwrap_or("")), "can_look_up": reading.can_look_up() && reading.kind == sioul_core::barcodes::Kind::Product })
+        })
+        .collect();
+    json(&said)
+}
+
+/// The codes a reader found (JSON [{text, raw, symbology, format, gs1}]), made into what they fill.
 pub(crate) fn code_read(supply: &str, codes: &str) -> String {
     let codes: Vec<serde_json::Value> = serde_json::from_str(codes).unwrap_or_default();
     let today = sioul_core::zone::now().date();
     let readings: Vec<sioul_core::barcodes::Reading> = codes
         .iter()
-        .map(|c| sioul_core::barcodes::reading(c["text"].as_str().unwrap_or(""), c["format"].as_str().unwrap_or(""), c["gs1"].as_bool().unwrap_or(false), today))
+        .map(|c| reading_of(c, today))
         .filter(|r| !(r.kind == sioul_core::barcodes::Kind::Text && r.text.is_empty()))
         .collect();
     // A GS1 code says more than its EAN beside it; then a product's code; then anything.
@@ -851,5 +929,36 @@ pub(crate) fn upkeep(qt: &QtThread, shared: &Arc<Shared>, tasks: &[Task]) {
         }
         Ok(_) => {}
         Err(e) => eprintln!("sioul: supplies: {e}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Each code is said in words before anything is filled (the person's word of 5
+    /// December 2026): a plain EAN as a number only, with Look it up; a
+    /// medicine's code by its expiry and batch, read from its content when
+    /// the reader could not write its human form; a web address by its host.
+    #[test]
+    fn each_code_is_said_in_words_and_waits() {
+        let codes = serde_json::json!([
+            { "text": "3760123456784", "format": "EAN-13", "gs1": false },
+            { "text": "010340093000012017280331<GS>10AB12<GS>21012345678901234567890123", "raw": "010340093000012017280331\u{1d}10AB12\u{1d}21012345678901234567890123", "symbology": "]d2", "format": "DataMatrix", "gs1": true },
+            { "text": "https://example.org/our-envelopes?ref=1", "format": "QRCode", "gs1": false },
+            { "text": "2012345000018", "format": "EAN-13", "gs1": false },
+        ]);
+        let said: Vec<serde_json::Value> = serde_json::from_str(&codes_said(&codes.to_string())).unwrap();
+        assert_eq!(said[0]["line"].as_str(), Some(say("supplies-said-product", &[("format", "EAN-13".into()), ("number", "3 760 123 456 784".into())]).as_str()));
+        assert_eq!(said[0]["can_look_up"].as_bool(), Some(true), "a plain EAN: Look it up offered");
+        let medicine = say("supplies-said-medicine", &[("what", format!("{}, {}", say("supplies-expires", &[("day", day_words("2028-03-31"))]), say("supplies-item-batch", &[("batch", "AB12".into())])))]);
+        assert_eq!(said[1]["line"].as_str(), Some(medicine.as_str()));
+        assert_eq!(said[1]["can_look_up"].as_bool(), Some(false), "a medicine's code: its expiry, no lookup");
+        assert_eq!(said[2]["line"].as_str(), Some(say("supplies-said-link", &[("format", "QRCode".into()), ("host", "example.org".into())]).as_str()));
+        assert_eq!(said[3]["line"].as_str(), Some(say("supplies-said-shop", &[("format", "EAN-13".into()), ("number", "2 012 345 000 018".into())]).as_str()));
+        // What it fills, from the content alone: the expiry and the batch.
+        let read: serde_json::Value = serde_json::from_str(&code_read("", &serde_json::json!([codes[1]]).to_string())).unwrap();
+        assert_eq!((read["reading"]["expiry"].as_str(), read["reading"]["batch"].as_str()), (Some("2028-03-31"), Some("AB12")), "{read}");
+        assert_eq!(in_threes("96385074"), "96 385 074");
     }
 }

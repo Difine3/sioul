@@ -61,7 +61,7 @@ Item {
 
     // A code read from the page: the product with its EAN opened, its item
     // offered; else a new product, its EAN filled (`supplies::code_read`).
-    function fromCode(codes) {
+    function fromCode(codes, lookUp) {
         const read = JSON.parse(page.sioul.supplyCodeRead("", JSON.stringify(codes)))
         if (read.nothing)
             return
@@ -69,7 +69,7 @@ Item {
             page.open(read.product.id)
         else
             page.startNew()
-        supplyCard.now().fromCode(read)
+        supplyCard.now().fromCode(read, lookUp)
     }
 
     onVisibleChanged: if (visible) page.reload()
@@ -319,7 +319,7 @@ Item {
             CodeScan {
                 sioul: page.sioul
                 theme: page.theme
-                onRead: codes => page.fromCode(codes)
+                onRead: (codes, lookUp) => page.fromCode(codes, lookUp)
             }
         }
     }

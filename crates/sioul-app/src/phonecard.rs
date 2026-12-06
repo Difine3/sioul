@@ -158,6 +158,13 @@ pub(crate) fn back() -> String {
 /// Android's page of the SIMs; "files-usb-on" and "files-usb-off": Sioul's
 /// files read over USB, allowed or not (`files_row`). The card again.
 pub(crate) fn ask(what: &str) -> String {
+    // Given already (the camera, the call history, the stars): Android asks nothing again and
+    // its question closes at once, so "Open" opens Sioul's page in Android, where the access
+    // is seen and taken back (review of `supplies`, M1, 5 December 2026).
+    if given_here(what) {
+        crate::appnotes::change("open-info", "{}");
+        return view();
+    }
     match what {
         "role" => {
             crate::steps::java("calls-ask-role", "{}");
@@ -198,9 +205,37 @@ pub(crate) fn ask(what: &str) -> String {
     view()
 }
 
+/// Whether an access asked by Android's own question is given here already: the camera,
+/// the call history, the stars.
+fn given_here(what: &str) -> bool {
+    allowed_here().is_some_and(|a| given(&a, what))
+}
+
+fn given(allowed: &Allowed, what: &str) -> bool {
+    match what {
+        "camera" => allowed.camera,
+        "history" => allowed.history,
+        "stars" => allowed.stars == Some(true),
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// "Open" on a line already given opens Sioul's page in Android (where it is taken
+    /// back), never Android's question again, which closes at once with nothing shown.
+    #[test]
+    fn a_given_access_opens_android_s_page() {
+        let none = Allowed { role: Some(true), contacts: true, history: false, notifications: Some(false), texts: Some(false), dnd: Some(true), alarms: true, battery: false, camera: false, stars: Some(false) };
+        let all = Allowed { history: true, camera: true, stars: Some(true), ..none.clone() };
+        for what in ["camera", "history", "stars"] {
+            assert!(!given(&none, what), "{what}: asked");
+            assert!(given(&all, what), "{what}: its page");
+        }
+        assert!(!given(&all, "contacts") && !given(&all, "role"), "the others keep their own way");
+    }
 
     /// The checklist in the design's order, each line with what it is for,
     /// its state in words and one button; the stars' line only while

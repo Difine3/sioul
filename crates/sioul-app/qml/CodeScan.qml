@@ -9,7 +9,18 @@
 // Everywhere, an image: opened, dropped on the card, or pasted (a screenshot
 // of a supplier's page). ZXing-C++ reads it (cpp/codereader.cpp) on a thread
 // of its own, a busy sign showing meanwhile; what the code fills is Rust's
-// (`supplies::code_read`). The first read closes the card.
+// (`supplies::code_read`).
+//
+// Nothing is taken without the person (the person's words of 5 December 2026, after
+// a trial: "the camera app is closing straight away after it caught 'something'
+// without reporting what was found"): each code found is said under the view in
+// words (`supplies::codes_said`: "A barcode (EAN-13): 3 760 123 456 784, a number
+// only", "A medicine's code: use by 31 March 2028, batch AB12 (and its product
+// number)"), outlined in the view, and the card waits: Use it (Enter) fills the
+// product's card, which says what it filled, with Undo; Use it and look it up,
+// for a plain EAN, also asks the public bases (still only on that press); Read
+// again goes on looking. Several codes: each listed, one chosen (the arrows and
+// Enter, or a tap). The camera counts only what lies in its aiming frame.
 
 pragma ComponentBehavior: Bound
 
@@ -30,22 +41,32 @@ SafeDialog {
     property string problem: ""
     // The camera refused by Android: one calm line, and "Open an image".
     property bool refused: false
+    // The codes found and waiting for the person's choice, each with its words (`line`,
+    // `can_look_up`); the one chosen.
+    property var codes: []
+    property int chosen: 0
+    readonly property var chosenCode: scan.codes.length > 0 ? scan.codes[Math.min(scan.chosen, scan.codes.length - 1)] : null
 
-    // The codes read: [{text, format, gs1}].
-    signal read(var codes)
+    // The code used, as the reader gave it ([one], {text, raw, symbology, format, gs1}); and
+    // whether the person asked to look it up too.
+    signal read(var codes, bool lookUp)
 
     function begin() {
         scan.problem = ""
         scan.refused = false
+        scan.codes = []
+        scan.chosen = 0
         scan.open()
     }
 
-    // Codes found: given once, and the card closes.
+    // Codes found (the camera's, in its aiming frame; an image's): said in words, and the card waits.
     function found(codes) {
         if (!scan.opened || codes.length === 0)
             return
-        scan.read(codes)
-        scan.close()
+        const said = typeof scan.sioul.supplyCodesSaid === "function" ? JSON.parse(scan.sioul.supplyCodesSaid(JSON.stringify(codes)) || "[]") : []
+        scan.codes = codes.map((code, i) => Object.assign({}, code, said[i] || { line: code.text, can_look_up: false }))
+        scan.chosen = 0
+        scan.problem = ""
     }
 
     // An image's codes; none found said in one line.
@@ -55,6 +76,36 @@ SafeDialog {
             return
         }
         scan.found(codes)
+    }
+
+    // One code chosen (a tap, the arrows), outlined thicker in the view.
+    function choose(index) {
+        if (scan.codes.length === 0)
+            return
+        scan.chosen = Math.max(0, Math.min(scan.codes.length - 1, index))
+        const camera = cameraView.item as CodeCamera
+        if (camera)
+            camera.chosen = scan.chosen
+    }
+
+    // "Use it" (Enter), or "Use it and look it up": the chosen code given, and the card closes.
+    function use(lookUp) {
+        const code = scan.chosenCode
+        if (!code)
+            return
+        const given = { text: code.text, raw: code.raw || "", symbology: code.symbology || "", format: code.format, gs1: code.gs1 === true }
+        scan.read([given], lookUp === true && code.can_look_up === true)
+        scan.close()
+    }
+
+    // "Read again": the list gone, the camera looking again.
+    function again() {
+        scan.codes = []
+        scan.chosen = 0
+        scan.problem = ""
+        const camera = cameraView.item as CodeCamera
+        if (camera)
+            camera.readAgain()
     }
 
     function openImage() {
@@ -78,6 +129,22 @@ SafeDialog {
         enabled: scan.opened
         sequences: [StandardKey.Paste]
         onActivated: scan.paste()
+    }
+    // The codes found: Up and Down choose, Enter uses the chosen one.
+    Shortcut {
+        enabled: scan.opened && scan.codes.length > 1
+        sequences: ["Up"]
+        onActivated: scan.choose(scan.chosen - 1)
+    }
+    Shortcut {
+        enabled: scan.opened && scan.codes.length > 1
+        sequences: ["Down"]
+        onActivated: scan.choose(scan.chosen + 1)
+    }
+    Shortcut {
+        enabled: scan.opened && scan.codes.length > 0
+        sequences: ["Return", "Enter"]
+        onActivated: scan.use(false)
     }
 
     CodeReader {
@@ -167,6 +234,67 @@ SafeDialog {
                 icon.name: "edit-paste"
                 icon.color: scan.theme.text
                 onClicked: scan.paste()
+            }
+        }
+        // What was found, in words, and the person's choice: nothing is filled before it.
+        Label {
+            objectName: "codeFound"
+            visible: scan.codes.length > 0
+            Layout.fillWidth: true
+            text: scan.sioul.textCounted("supplies-code-found", scan.codes.length)
+            textFormat: Text.PlainText
+            wrapMode: Text.Wrap
+            color: scan.theme.muted
+        }
+        Repeater {
+            model: scan.codes
+
+            delegate: ItemDelegate {
+                id: codeLine
+
+                required property var modelData
+                required property int index
+
+                objectName: "codeLine"
+                Layout.fillWidth: true
+                highlighted: codeLine.index === scan.chosen
+                Accessible.name: codeLine.modelData.line || ""
+                onClicked: scan.choose(codeLine.index)
+
+                contentItem: Label {
+                    text: codeLine.modelData.line || ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    font.weight: codeLine.highlighted ? Font.DemiBold : Font.Normal
+                    color: scan.theme.text
+                }
+            }
+        }
+        Flow {
+            visible: scan.codes.length > 0
+            Layout.fillWidth: true
+            spacing: 6
+
+            Button {
+                objectName: "codeUse"
+                text: scan.sioul.text("supplies-code-use")
+                highlighted: true
+                onClicked: scan.use(false)
+            }
+            Button {
+                objectName: "codeLookUp"
+                visible: scan.chosenCode !== null && scan.chosenCode.can_look_up === true
+                text: scan.sioul.text("supplies-code-look-up")
+                ToolTip.visible: hovered
+                ToolTip.delay: 300
+                ToolTip.text: scan.sioul.text("supplies-look-up-help")
+                onClicked: scan.use(true)
+            }
+            Button {
+                objectName: "codeAgain"
+                flat: true
+                text: scan.sioul.text("supplies-code-again")
+                onClicked: scan.again()
             }
         }
         // An image being read: a large photo takes a moment.

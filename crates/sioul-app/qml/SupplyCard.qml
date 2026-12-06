@@ -47,6 +47,8 @@ SafeDialog {
     property bool more: false
     // What a code just read says (`supplies::code_read`), until used or left; null none.
     property var reading: null
+    // What the code filled, said with Undo ({line, before}): before, the fields as they were; null none.
+    property var codeFilled: null
     // The supplies' own fields (`[supplies.field.<id>]`): the card's, or read for a new supply.
     property var fieldDefs: []
     // A new supply's own fields' values, kept until Save.
@@ -73,6 +75,8 @@ SafeDialog {
         card.supplyId = ""
         card.shown = null
         card.reading = null
+        card.codeFilled = null
+        card.lookingUp = false
         card.more = false
         card.freshFields = {}
         card.freshItem = {}
@@ -88,6 +92,8 @@ SafeDialog {
         card.supplyId = id
         card.historyAll = false
         card.reading = null
+        card.codeFilled = null
+        card.lookingUp = false
         card.more = false
         card.lookedUp = ""
         card.itemsOpen = {}
@@ -103,33 +109,78 @@ SafeDialog {
         scan.begin()
     }
 
-    // What a code read says, on this card (`supplies::code_read`): an EAN
-    // fills an empty one at once; the rest is offered (an item, a link, a note).
-    function fromCode(read) {
+    // What a code read says, on this card (`supplies::code_read`), the code the person
+    // chose and used: an EAN fills an empty one at once; a new product's fields are filled;
+    // the rest is offered (an item, a link, a note). What was filled is said, with Undo
+    // (`codeFilled`). `lookUp`: the person asked to look the EAN up too.
+    function fromCode(read, lookUp) {
         card.problem = ""
+        card.codeFilled = null
         if (read.nothing) {
             card.problem = card.sioul.text("supplies-code-none")
             return
         }
         card.reading = read
         const r = read.reading
+        const filled = []
         if (card.fresh) {
-            if (r.gtin !== "")
+            const before = { ean: eanField.text, first: firstField.text, item: card.freshItem, link: linkField.text, note: noteField.text, more: card.more }
+            if (r.gtin !== "") {
                 eanField.text = r.gtin
-            if (read.count !== "")
+                filled.push("supplies-code-filled-ean")
+            }
+            if (read.count !== "") {
                 firstField.text = read.count
+                filled.push("supplies-code-filled-count")
+            }
             card.freshItem = { expiry: r.expiry, batch: r.batch }
+            if (r.expiry !== "")
+                filled.push("supplies-code-filled-expiry")
+            if (r.batch !== "")
+                filled.push("supplies-code-filled-batch")
             if (r.kind === "link" && r.gtin === "") {
                 linkField.text = r.link
                 card.more = true
+                filled.push("supplies-code-filled-link")
             } else if (r.kind === "text") {
                 noteField.text = r.text
                 card.more = true
+                filled.push("supplies-code-filled-note")
             }
-            return
-        }
-        if (r.gtin !== "" && card.shown && card.shown.ean === "" && (read.product === null || read.product.id === card.supplyId))
+            card.saidFilled(filled, before)
+        } else if (r.gtin !== "" && card.shown && card.shown.ean === "" && (read.product === null || read.product.id === card.supplyId)) {
             card.change("ean", r.gtin)
+            card.saidFilled(["supplies-code-filled-ean"], { ean: "" })
+        }
+        if (lookUp === true && read.can_look_up && card.ean !== "")
+            card.lookUp()
+    }
+
+    // What the code filled, in one sentence with Undo; nothing said when it filled nothing.
+    function saidFilled(keys, before) {
+        if (keys.length === 0)
+            return
+        const what = keys.map(k => card.sioul.text(k)).join(", ")
+        card.codeFilled = { line: card.sioul.textWith("supplies-code-filled", "what", what), before: before }
+    }
+
+    // Undo: the fields as they were before the code filled them.
+    function undoFilled() {
+        const was = card.codeFilled ? card.codeFilled.before : null
+        card.codeFilled = null
+        if (!was)
+            return
+        if (card.fresh) {
+            eanField.text = was.ean
+            firstField.text = was.first
+            card.freshItem = was.item
+            linkField.text = was.link
+            noteField.text = was.note
+            card.more = was.more
+        } else if (was.ean !== undefined) {
+            card.change("ean", was.ean)
+        }
+        card.reading = null
     }
 
     // Whether the code read names this product (or names none yet): an item of it may be added.
@@ -394,6 +445,28 @@ SafeDialog {
         ColumnLayout {
             width: scroll.availableWidth
             spacing: 14
+
+            // What a code just filled, said, with Undo.
+            RowLayout {
+                objectName: "supplyCodeFilled"
+                visible: card.codeFilled !== null
+                Layout.fillWidth: true
+                spacing: 8
+
+                Label {
+                    Layout.fillWidth: true
+                    text: card.codeFilled ? card.codeFilled.line : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: card.theme.text
+                }
+                Button {
+                    objectName: "supplyCodeUndo"
+                    flat: true
+                    text: card.sioul.text("supplies-code-undo")
+                    onClicked: card.undoFilled()
+                }
+            }
 
             // What it is: the product, its fields changed in place; the most used first, the rest behind "More".
             Section {
@@ -896,7 +969,8 @@ SafeDialog {
                     Button {
                         objectName: "supplyCodeItem"
                         visible: card.codeIsThis()
-                        text: card.sioul.text("supplies-code-add-item")
+                        // A lot is the place for an expiry: said so when the code holds one or a batch.
+                        text: card.reading && (card.reading.reading.expiry !== "" || card.reading.reading.batch !== "") ? card.sioul.text("supplies-code-add-item-with") : card.sioul.text("supplies-code-add-item")
                         highlighted: true
                         onClicked: card.itemFromCode()
                     }
@@ -1333,7 +1407,7 @@ SafeDialog {
             CodeScan {
                 sioul: card.sioul
                 theme: card.theme
-                onRead: codes => card.fromCode(JSON.parse(card.sioul.supplyCodeRead(card.supplyId, JSON.stringify(codes))))
+                onRead: (codes, lookUp) => card.fromCode(JSON.parse(card.sioul.supplyCodeRead(card.supplyId, JSON.stringify(codes))), lookUp)
             }
         }
     }

@@ -54,15 +54,17 @@ A press on a supply opens its card:
 
 ## Codes {#codes}
 
-**Read a code**, on the page or beside a supply's EAN, reads a barcode or a QR code once:
+**Read a code**, on the page or beside a supply's EAN, reads a barcode or a QR code, then waits for you:
 
 - **On a phone**: the camera opens in a card, with the **torch** when your phone has one and the **zoom**. It opens zoomed in: hold a small code 15 to 20 cm away, where it is sharp. Android asks you once whether Sioul may use the camera; refused, the card says so in one line and offers **Open an image** (a photo of the code). The camera is listed with Sioul's other permissions in Settings ▸ Devices.
 - **On a computer**: **Open an image**, drop one on the card, or paste one (Ctrl+V): a photo, or a screenshot of a supplier's page with its code.
 
+**Nothing is taken without you.** On a phone, only a code inside the frame in the middle of the view counts, so a label lying at the edge of the table is never taken; each code found there is outlined where it is. Under the view, a line says what each one is, in words: "A barcode (EAN-13): 3 760 123 456 784, a number only", "A medicine's code: use by 31 March 2028, batch AB12 (and its product number)", "A code (QRCode): a web address, example.org". Several codes: tap one, or choose with the arrows. **Use it** (Enter) fills the product's card, which then says what it filled, with **Undo**. **Use it and look it up**, for a plain barcode, also asks the public bases about it, on that press only. **Read again** goes on looking. No sound, no vibration, no flash. Why it works this way: a card that closed at its first read took whatever came first into the camera, and said nothing of what it found.
+
 What it fills:
 
-- **An EAN or UPC** (the barcode on a box): the product with that EAN opens, **Add an item** ready; or, if none has it, a new product's form with the EAN filled. On a product without an EAN, the EAN is filled.
-- **A GS1 code** (a square Data Matrix on medicines and cosmetics, a long GS1-128 on cartons, a QR code with a GS1 address): the EAN, and the item's **expiry**, **batch** and **count** (or its weight, when the unit is kg or g).
+- **An EAN or UPC** (the barcode on a box): a number only, never a name or a date. The product with that EAN opens, **Add an item** ready; or, if none has it, a new product's form with the EAN filled. On a product without an EAN, the EAN is filled.
+- **A GS1 code** (a square Data Matrix on medicines and cosmetics, a long GS1-128 on cartons, a QR code with a GS1 address): the EAN, and the item's **expiry**, **batch** and **count** (or its weight, when the unit is kg or g). The expiry and the batch belong to an item: read from a product's card, it offers **Add an item with this expiry and batch**.
 - **Any other QR code**: a web address offered as the product's link, a text as its note.
 
 A code never holds a name or a price. Codes a shop prints itself (starting with 2) and books are kept as they are.
@@ -71,7 +73,7 @@ A code never holds a name or a price. Codes a shop prints itself (starting with 
 
 ## Look it up and compare prices {#look-it-up}
 
-- **Look it up**, only when you press it: asks Open Food Facts and its sister bases (beauty, pet food, other products) for this EAN, and fills what is empty: the name, the packaging and a small picture. What you typed is never replaced. They receive the EAN alone, with your device's internet address (IP), which Open Food Facts keeps 3 years. Outside food, they know few products.
+- **Look it up**, only when you press it: asks Open Food Facts and its sister bases (beauty, pet food, other products) for this EAN, and fills what is empty: the name, the packaging and a small picture. What you typed is never replaced. They receive the EAN alone, with your device's internet address (IP), which Open Food Facts keeps 3 years. Outside food, they know few products; when none knows it, Sioul says "No public base knows this product."
 - **Compare prices**, only when you press it: your browser opens a web search for the EAN, Google Shopping by default. **⚙** ▸ **Compare prices with** takes any other address, `{ean}` standing for the EAN.
 
 ## Tasks that use supplies {#tasks-that-use-supplies}

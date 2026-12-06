@@ -15,7 +15,9 @@
 #include <QImage>
 #include <QImageReader>
 #include <QMimeData>
+#include <QPointF>
 #include <QVideoFrame>
+#include <QVideoFrameFormat>
 
 #include <exception>
 
@@ -29,7 +31,43 @@ constexpr int LONGEST = 4096;
 // A file larger than this is no photo of a code: not read.
 constexpr qint64 MOST_BYTES = 64 * 1024 * 1024;
 
-QVariantList mapped(const ZXing::Barcodes &codes)
+// How a frame is turned to be shown (QVideoFrame and its format, as Qt Multimedia
+// draws it): clockwise degrees, and mirrored after the turn.
+struct Shown
+{
+    int width = 0;
+    int height = 0;
+    int degrees = 0;
+    bool mirrored = false;
+};
+
+// A point of the read image, `x` and `y` in its pixels, where it shows: from 0 to 1 across
+// and down the picture as the view draws it (turned, mirrored), before any crop.
+QPointF shownAt(double x, double y, const Shown &shown)
+{
+    double u = shown.width > 0 ? x / shown.width : 0;
+    double v = shown.height > 0 ? y / shown.height : 0;
+    double tu = u;
+    double tv = v;
+    switch (shown.degrees) {
+    case 90: tu = 1 - v, tv = u; break;
+    case 180: tu = 1 - u, tv = 1 - v; break;
+    case 270: tu = v, tv = 1 - u; break;
+    default: break;
+    }
+    if (shown.mirrored)
+        tu = 1 - tu;
+    return {tu, tv};
+}
+
+// Each code read: its text in GS1's human form when ZXing can write it (`text`), its
+// content as read with GS1's separators kept (`raw`, a group separator, 0x1D, between
+// fields: what `text` falls back from when ZXing cannot write a GS1 code's human form),
+// the symbology's identifier (`symbology`, "]d2" a GS1 Data Matrix), its format's name,
+// whether it holds GS1 data, and its four corners where it shows (`points`, x and y from
+// 0 to 1 across the shown picture: top left, top right, bottom right, bottom left),
+// and that picture's size as shown (`shown`, [width, height], turned).
+QVariantList mapped(const ZXing::Barcodes &codes, const Shown &shown)
 {
     QVariantList out;
     for (const auto &code : codes) {
@@ -37,8 +75,21 @@ QVariantList mapped(const ZXing::Barcodes &codes)
             continue;
         QVariantMap one;
         one.insert(QStringLiteral("text"), QString::fromStdString(code.text(ZXing::TextMode::HRI)));
+        one.insert(QStringLiteral("raw"), QString::fromStdString(code.text(ZXing::TextMode::Plain)));
+        one.insert(QStringLiteral("symbology"), QString::fromStdString(code.symbologyIdentifier()));
         one.insert(QStringLiteral("format"), QString::fromStdString(ZXing::ToString(code.format())));
         one.insert(QStringLiteral("gs1"), code.contentType() == ZXing::ContentType::GS1);
+        QVariantList points;
+        const auto &position = code.position();
+        for (int i = 0; i < 4; ++i) {
+            const QPointF at = shownAt(position[i].x, position[i].y, shown);
+            points.append(at.x());
+            points.append(at.y());
+        }
+        one.insert(QStringLiteral("points"), points);
+        // The picture's width and height as shown (turned): where the points land in a cropped view.
+        const bool turned = shown.degrees == 90 || shown.degrees == 270;
+        one.insert(QStringLiteral("shown"), QVariantList{turned ? shown.height : shown.width, turned ? shown.width : shown.height});
         out.append(one);
     }
     return out;
@@ -60,7 +111,7 @@ ZXing::ReaderOptions frameOptions()
     return options;
 }
 
-QVariantList readQImage(const QImage &given, const ZXing::ReaderOptions &options)
+QVariantList readQImage(const QImage &given, const ZXing::ReaderOptions &options, const Shown &shown = {})
 {
     if (given.isNull())
         return {};
@@ -85,7 +136,7 @@ QVariantList readQImage(const QImage &given, const ZXing::ReaderOptions &options
         format = ZXing::ImageFormat::Lum;
     // ZXing says what it cannot read by an exception (an image it refuses): no code, never the window's end.
     try {
-        return mapped(ZXing::ReadBarcodes({image.constBits(), image.width(), image.height(), format, static_cast<int>(image.bytesPerLine())}, options));
+        return mapped(ZXing::ReadBarcodes({image.constBits(), image.width(), image.height(), format, static_cast<int>(image.bytesPerLine())}, options), shown.width > 0 ? shown : Shown{image.width(), image.height(), 0, false});
     } catch (const std::exception &) {
         return {};
     }
@@ -126,15 +177,23 @@ QVariantList readFrame(const QVideoFrame &given)
     case QVideoFrameFormat::Format_Y16: format = ZXing::ImageFormat::Lum, pixStride = 2, pixOffset = 1; break;
     default: break;
     }
-    if (format == ZXing::ImageFormat::None)
-        return readQImage(given.toImage(), frameOptions());
+    // As the view draws the frame: the format's turn and mirror, then the frame's own.
+    const QVideoFrameFormat surface = given.surfaceFormat();
+    const int degrees = (static_cast<int>(surface.rotation()) + static_cast<int>(given.rotation())) % 360;
+    const Shown shown{given.width(), given.height(), degrees, surface.isMirrored() != given.mirrored()};
+    if (format == ZXing::ImageFormat::None) {
+        // A frame Qt converts: its turn may come already applied (its sides swapped), then not again.
+        const QImage image = given.toImage();
+        const bool applied = (degrees == 90 || degrees == 270) && image.width() == given.height() && image.height() == given.width();
+        return readQImage(image, frameOptions(), applied ? Shown{image.width(), image.height(), 0, false} : shown);
+    }
     QVideoFrame frame = given;
     if (!frame.isValid() || !frame.map(QVideoFrame::ReadOnly))
         return {};
     QVariantList codes;
     if (frame.bits(0) != nullptr) {
         try {
-            codes = mapped(ZXing::ReadBarcodes({frame.bits(0) + pixOffset, frame.width(), frame.height(), format, frame.bytesPerLine(0), pixStride}, frameOptions()));
+            codes = mapped(ZXing::ReadBarcodes({frame.bits(0) + pixOffset, frame.width(), frame.height(), format, frame.bytesPerLine(0), pixStride}, frameOptions()), shown);
         } catch (const std::exception &) {
         }
     }

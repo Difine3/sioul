@@ -9,8 +9,12 @@
 // at 4096 pixels on its long side at most; a frame is dropped while the last
 // one is still being read.
 // Each code found is a map: its text in GS1's human form ("(01)…(17)…" for a
-// GS1 code), its format's name ("EAN-13", "QR Code") and whether it holds GS1
-// data. What the text fills is Rust's (sioul_core::barcodes).
+// GS1 code), its content as read with GS1's separators (`raw`), its symbology's
+// identifier ("]d2"), its format's name ("EAN-13", "QR Code"), whether it holds
+// GS1 data, and its four corners where the view shows it (`points`, from 0 to 1,
+// the frame turned and mirrored as drawn). What the text fills is Rust's
+// (sioul_core::barcodes); which codes count (those in the aiming frame) and
+// which one is used is the card's, and the person's (CodeCamera.qml, CodeScan.qml).
 
 #pragma once
 

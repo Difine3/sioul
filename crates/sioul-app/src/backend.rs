@@ -287,9 +287,14 @@ pub mod qobject {
         #[qinvokable]
         fn supply_item_counted(self: Pin<&mut Sioul>, supply: &QString, item: &QString, quantity: &QString) -> QString;
 
-        /// What the codes a reader found say (JSON [{text, format, gs1}]), for a supply's card or the page ("").
+        /// What the codes a reader found say (JSON [{text, raw, symbology, format, gs1}]), for a supply's card or the page ("").
         #[qinvokable]
         fn supply_code_read(self: &Sioul, supply: &QString, codes: &QString) -> QString;
+
+        /// Each code a reader found, said in words for the card to list
+        /// them (`supplies::codes_said`): JSON [{line, can_look_up}].
+        #[qinvokable]
+        fn supply_codes_said(self: &Sioul, codes: &QString) -> QString;
 
         /// "Look it up", on the person's press: the answer comes by `supply_found`.
         #[qinvokable]
@@ -6015,6 +6020,10 @@ impl qobject::Sioul {
 
     fn supply_code_read(&self, supply: &QString, codes: &QString) -> QString {
         QString::from(&crate::supplies::code_read(&supply.to_string(), &codes.to_string()))
+    }
+
+    fn supply_codes_said(&self, codes: &QString) -> QString {
+        QString::from(&crate::supplies::codes_said(&codes.to_string()))
     }
 
     fn supply_look_up(self: Pin<&mut Self>, ean: &QString) {

@@ -97,6 +97,10 @@ Item {
             const reading = { kind: gs1 ? "gs1" : "product", gtin: known ? "4006381333931" : "9520123456788", expiry: gs1 ? "2027-01-31" : "", best_before: false, batch: gs1 ? "ABC1" : "", count: null, kilograms: null, link: "", text: "" }
             return JSON.stringify({ reading: reading, line: "EAN " + reading.gtin, product: known ? { id: "envelopes", title: "Envelopes" } : null, count: gs1 ? "12" : "", can_look_up: true, nothing: false })
         }
+        // Each code in words: a plain EAN with Look it up, anything else without.
+        function supplyCodesSaid(codes) {
+            return JSON.stringify(JSON.parse(codes).map(c => ({ line: "said " + c.text, can_look_up: c.format === "EAN-13" })))
+        }
         function supplyLookUp(ean) {
             mock.calls.push({ what: "supplyLookUp", ean: ean })
         }
@@ -175,7 +179,11 @@ Item {
         theme: testTheme
         camera: false
         property var got: null
-        onRead: codes => scan.got = codes
+        property bool gotLookUp: false
+        onRead: (codes, lookUp) => {
+            scan.got = codes
+            scan.gotLookUp = lookUp
+        }
     }
 
     SuppliesUsed {
@@ -188,6 +196,18 @@ Item {
     TestCase {
         name: "Supplies"
         when: windowShown
+
+        // Every item under `item` that passes `test`, its views' content too.
+        function every(item, test, out) {
+            if (!item)
+                return out
+            if (test(item))
+                out.push(item)
+            const kids = (item.children || []).concat(item.contentItem && item.contentItem !== item ? [item.contentItem] : [])
+            for (let i = 0; i < kids.length; ++i)
+                every(kids[i], test, out)
+            return out
+        }
 
         // An item by its objectName under `item`, its views' content too.
         function find(item, name) {
@@ -445,7 +465,10 @@ Item {
         }
 
         // "Read a code" on a computer: an image with no code says so in one line, the card
-        // stays; a pasted image with a code gives it once and the card closes. No camera there.
+        // stays. Codes found are said in words and the card waits (the person's word of 5 December
+        // 2026): nothing is given before Use it; several are listed, one chosen by a tap or
+        // the arrows; Enter uses it; Read again clears the list; Use it and look it up, for
+        // a plain EAN alone. No camera there.
         function test_read_a_code_from_an_image() {
             scan.got = null
             scan.begin()
@@ -456,9 +479,70 @@ Item {
             tryCompare(scan, "problem", "supplies-code-none")
             verify(scan.opened)
             verify(!find(scan.contentItem, "codeReading").visible, "nothing being read any more")
-            scan.found([{ text: "4006381333931", format: "EAN-13", gs1: false }])
+            const two = [{ text: "4006381333931", raw: "4006381333931", symbology: "]E0", format: "EAN-13", gs1: false }, { text: "(01)09520123456788(17)270131", format: "DataMatrix", gs1: true }]
+            scan.found(two)
+            compare(scan.got, null, "nothing given by itself")
+            verify(scan.opened, "the card waits")
+            const lines = () => every(scan.contentItem, c => c.objectName === "codeLine" && c.visible, [])
+            compare(lines().map(l => l.contentItem.text).join(" | "), "said 4006381333931 | said (01)09520123456788(17)270131")
+            compare(find(scan.contentItem, "codeFound").text, "supplies-code-found 2")
+            verify(find(scan.contentItem, "codeLookUp").visible, "a plain EAN: Use it and look it up")
+            // The second chosen by a tap, the first again by the arrow, the second by the other.
+            mouseClick(lines()[1])
+            compare(scan.chosen, 1)
+            verify(!find(scan.contentItem, "codeLookUp").visible, "not for a GS1 code")
+            keyClick(Qt.Key_Up)
+            compare(scan.chosen, 0)
+            keyClick(Qt.Key_Down)
+            compare(scan.chosen, 1)
+            // Read again: the list gone, nothing given.
+            mouseClick(find(scan.contentItem, "codeAgain"))
+            compare(lines().length, 0)
+            compare(scan.got, null)
+            // Enter uses the chosen one, as the reader gave it.
+            scan.found(two)
+            keyClick(Qt.Key_Return)
             compare(scan.got.length, 1)
+            compare(scan.got[0].text, "4006381333931")
+            compare(scan.got[0].raw, "4006381333931")
+            verify(!scan.gotLookUp)
             tryVerify(() => !scan.opened)
+            // Use it and look it up.
+            scan.begin()
+            tryVerify(() => scan.opened)
+            scan.found([two[0]])
+            find(scan.contentItem, "codeLookUp").clicked()
+            verify(scan.gotLookUp, "the lookup asked for, on that press")
+            tryVerify(() => !scan.opened)
+        }
+
+        // What a code filled on a new product is said, with Undo putting the fields back; a
+        // lookup asked with the code is asked once the EAN is in; on a product kept, its EAN
+        // filled when empty, Undo empties it again; "Add an item with this expiry and batch".
+        function test_a_code_s_fields_are_said_and_undone() {
+            page.startNew()
+            const card = page.card.item
+            tryVerify(() => card.opened)
+            find(card.contentItem, "supplyEan").text = "111"
+            const read = JSON.parse(mock.supplyCodeRead("", JSON.stringify([{ text: "(01)09520123456788(17)270131(10)ABC1", format: "DataMatrix", gs1: true }])))
+            card.fromCode(read, false)
+            verify(find(card.contentItem, "supplyCodeFilled").visible)
+            compare(card.codeFilled.line, "supplies-code-filled: supplies-code-filled-ean, supplies-code-filled-count, supplies-code-filled-expiry, supplies-code-filled-batch")
+            compare(find(card.contentItem, "supplyEan").text, "9520123456788")
+            mouseClick(find(card.contentItem, "supplyCodeUndo"))
+            compare(find(card.contentItem, "supplyEan").text, "111", "put back")
+            compare(find(card.contentItem, "supplyFirstCount").text, "")
+            compare(JSON.stringify(card.freshItem), "{}")
+            verify(!find(card.contentItem, "supplyCodeFilled").visible)
+            // With the lookup asked: asked once the EAN is in.
+            mock.calls = []
+            const plain = JSON.parse(mock.supplyCodeRead("", JSON.stringify([{ text: "9520123456788", format: "EAN-13", gs1: false }])))
+            card.fromCode(plain, true)
+            compare(mock.calls.filter(c => c.what === "supplyLookUp").map(c => c.ean).join(" "), "9520123456788")
+            // Nothing found: said plainly, never silent.
+            mock.supplyFound("9520123456788", JSON.stringify({ none: true, line: "supplies-look-up-none" }))
+            compare(card.lookedUp, "supplies-look-up-none")
+            card.close()
         }
 
         // What a task done used: a line changed, one added, one taken off, then saved.

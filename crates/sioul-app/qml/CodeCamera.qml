@@ -7,7 +7,14 @@
 // where to hold the code, the torch when the phone has one, and the zoom.
 // Qt 6.11 on Android focuses by itself, continuously, with no macro mode
 // and no tap to focus: a small code reads from farther with the zoom, so
-// the view opens zoomed in (`startZoom`, measured on a phone: docs/supplies.md).
+// the view opens zoomed in (`startZoom`, ×2: a trial of 5 December 2026 needed no
+// other at the usual distance; docs/supplies.md).
+//
+// Only what the person aims at (the person's word of 5 December 2026: "it grabs the first code in the
+// frame, which might be something hanging on the table"): a code counts only when its
+// middle lies in the aiming frame drawn in the view (`inAim`); those are outlined where
+// they are, and the view holds them (`held`: nothing more is read) until the card uses
+// one or asks to read again (`readAgain`). Calm: no sound, no vibration, no flash.
 
 pragma ComponentBehavior: Bound
 
@@ -16,6 +23,7 @@ import QtCore
 import QtMultimedia
 import QtQuick.Controls.Basic
 import QtQuick.Layouts
+import QtQuick.Shapes
 import com.aurelienpierre.sioul
 
 Item {
@@ -27,9 +35,71 @@ Item {
     // EAN) read from 15–20 cm, inside the lens's close focus.
     property real startZoom: 2.0
     readonly property bool granted: permission.status === Qt.PermissionStatus.Granted
+    // The codes held, in the aiming frame: each the reader's, with `box` its four corners in this
+    // view ([x0, y0, … x3, y3]); none while it reads. The card's choice among them (`chosen`).
+    property var held: []
+    property int chosen: 0
+    // The aiming frame, in this view: a code counts when its middle lies inside.
+    readonly property rect aim: Qt.rect(view.width * 0.15, view.height * 0.275, view.width * 0.7, view.height * 0.45)
 
     signal found(var codes)
     signal refused
+
+    // The reader's corners (0 to 1 across the picture as shown) where they land in this view,
+    // which fills itself with the picture, its overflow cut evenly on both sides.
+    function boxOf(code) {
+        const size = code.shown || [1, 1]
+        const fw = Math.max(1, size[0])
+        const fh = Math.max(1, size[1])
+        const scale = Math.max(view.width / fw, view.height / fh)
+        const dw = fw * scale
+        const dh = fh * scale
+        const ox = (view.width - dw) / 2
+        const oy = (view.height - dh) / 2
+        const points = code.points || []
+        const box = []
+        for (let i = 0; i + 1 < points.length; i += 2)
+            box.push(ox + points[i] * dw, oy + points[i + 1] * dh)
+        return box
+    }
+
+    // Whether a box's middle lies in the aiming frame.
+    function inAim(box) {
+        if (box.length < 8)
+            return false
+        let x = 0
+        let y = 0
+        for (let i = 0; i < 8; i += 2) {
+            x += box[i]
+            y += box[i + 1]
+        }
+        x /= 4
+        y /= 4
+        return x >= view.aim.x && x <= view.aim.x + view.aim.width && y >= view.aim.y && y <= view.aim.y + view.aim.height
+    }
+
+    // A frame's codes: those in the aiming frame held and given to the card; the others passed over.
+    function seen(codes) {
+        if (view.held.length > 0)
+            return
+        const aimed = []
+        for (const code of codes) {
+            const box = view.boxOf(code)
+            if (view.inAim(box))
+                aimed.push(Object.assign({}, code, { box: box }))
+        }
+        if (aimed.length === 0)
+            return
+        view.chosen = 0
+        view.held = aimed
+        view.found(aimed)
+    }
+
+    // "Read again": the outlines gone, the reader looking again.
+    function readAgain() {
+        view.held = []
+        view.chosen = 0
+    }
 
     Component.onCompleted: {
         if (permission.status === Qt.PermissionStatus.Granted)
@@ -75,20 +145,52 @@ Item {
         id: reader
 
         videoSink: output.videoSink
-        active: camera.active
-        onFound: codes => view.found(codes)
+        // Nothing read while codes are held: the card waits for the person.
+        active: camera.active && view.held.length === 0
+        onFound: codes => view.seen(codes)
     }
 
-    // Where to hold the code.
+    // Where to hold the code: only what lies inside counts.
     Rectangle {
-        anchors.centerIn: parent
-        width: parent.width * 0.7
-        height: parent.height * 0.45
+        objectName: "codeAim"
+        x: view.aim.x
+        y: view.aim.y
+        width: view.aim.width
+        height: view.aim.height
         radius: 10
         color: "transparent"
         border.color: "white"
         border.width: 2
         opacity: 0.8
+    }
+
+    // Each code held, outlined where it is; the one chosen drawn thicker.
+    Repeater {
+        model: view.held
+
+        delegate: Shape {
+            id: outline
+
+            required property var modelData
+            required property int index
+            readonly property var box: outline.modelData.box || []
+
+            objectName: "codeOutline"
+            anchors.fill: parent
+            preferredRendererType: Shape.CurveRenderer
+
+            ShapePath {
+                strokeColor: outline.index === view.chosen ? "#ffd75e" : "white"
+                strokeWidth: outline.index === view.chosen ? 4 : 2
+                fillColor: "transparent"
+                startX: outline.box[0] || 0
+                startY: outline.box[1] || 0
+
+                PathPolyline {
+                    path: outline.box.length < 8 ? [] : [Qt.point(outline.box[0], outline.box[1]), Qt.point(outline.box[2], outline.box[3]), Qt.point(outline.box[4], outline.box[5]), Qt.point(outline.box[6], outline.box[7]), Qt.point(outline.box[0], outline.box[1])]
+                }
+            }
+        }
     }
 
     Label {
