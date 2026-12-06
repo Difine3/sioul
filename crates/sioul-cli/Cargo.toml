@@ -48,7 +48,8 @@ libc = "0.2"
 sioul-sync = { path = "../sioul-sync", features = ["no-keyring", "test-store-key"] }
 # The sealed store's fixed test key for the tests of `sioul store` (SIOUL_TEST_STORE_KEY).
 # And the guard of the tests' folders (`config::stand_in_guard`): no test reaches the person's profile.
-sioul-core = { path = "../sioul-core", features = ["test-store-key", "stand-in-guard"] }
+# The same three features in every crate's tests, sioul-core's own included: one build of it serves them all.
+sioul-core = { path = "../sioul-core", features = ["test-hooks", "stand-in-guard", "test-store-key"] }
 
 [features]
 # For tests against a local mail server only (see sioul-sync's feature of the same name).

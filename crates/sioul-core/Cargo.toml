@@ -85,6 +85,13 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 
 [dev-dependencies]
 fluent-syntax.workspace = true
+# This crate's own tests with the features the tests of the crates built on
+# it turn on (6 December 2026): every test command then builds one
+# sioul-core of the test profile, whichever `-p` it names, instead of one per
+# set of features (the folders' guard, the test hooks, the store's test key).
+# Cargo unifies a package's features with its dev-dependency on itself in
+# test builds alone: Sioul's builds stay without them.
+sioul-core = { path = ".", features = ["test-hooks", "stand-in-guard", "test-store-key"] }
 
 [features]
 # The tests of the crates built on this one (sioul-app's [dev-dependencies]

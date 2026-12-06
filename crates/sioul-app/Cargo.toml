@@ -81,7 +81,8 @@ winresource = { version = "0.1.31", default-features = false }
 sioul-sync = { path = "../sioul-sync", features = ["no-keyring"] }
 # Your addresses and the organizer's door for one test's thread (the meetings you organize).
 # And the guard of the tests' folders (`config::stand_in_guard`): no test reaches the person's profile.
-sioul-core = { path = "../sioul-core", features = ["test-hooks", "stand-in-guard"] }
+# The same three features in every crate's tests, sioul-core's own included: one build of it serves them all.
+sioul-core = { path = "../sioul-core", features = ["test-hooks", "stand-in-guard", "test-store-key"] }
 
 [features]
 # For tests against a local mail server only (see sioul-sync's feature of the same name).
