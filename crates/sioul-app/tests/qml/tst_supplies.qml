@@ -545,6 +545,22 @@ Item {
             card.close()
         }
 
+        // A code fills only what it holds: the box's plain EAN read after its medicine code keeps the
+        // first item's expiry and batch; another product's code starts it afresh (review of the
+        // interface batch, S1).
+        function test_a_plain_ean_keeps_the_lot_its_code_filled() {
+            page.startNew()
+            const card = page.card.item
+            tryVerify(() => card.opened)
+            const code = text => JSON.parse(mock.supplyCodeRead("", JSON.stringify([{ text: text, format: "DataMatrix", gs1: text.startsWith("(") }])))
+            card.fromCode(code("(01)09520123456788(17)270131(10)ABC1"), false)
+            card.fromCode(code("9520123456788"), false)
+            compare([card.freshItem.expiry, card.freshItem.batch].join(" "), "2027-01-31 ABC1", "kept")
+            card.fromCode(code("4006381333931"), false)
+            compare([card.freshItem.expiry, card.freshItem.batch].join("|"), "|", "another product: afresh")
+            card.close()
+        }
+
         // What a task done used: a line changed, one added, one taken off, then saved.
         function test_what_a_task_done_used() {
             used.ask("sale")

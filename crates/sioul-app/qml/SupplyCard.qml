@@ -133,7 +133,10 @@ SafeDialog {
                 firstField.text = read.count
                 filled.push("supplies-code-filled-count")
             }
-            card.freshItem = { expiry: r.expiry, batch: r.batch }
+            // A code fills what it holds: a plain EAN read after the box's medicine code keeps the
+            // expiry and batch that code filled (same product); another product's code starts afresh.
+            const kept = card.sameGtin(before.ean, r.gtin) || r.gtin === "" ? card.freshItem : {}
+            card.freshItem = { expiry: r.expiry !== "" ? r.expiry : (kept.expiry || ""), batch: r.batch !== "" ? r.batch : (kept.batch || "") }
             if (r.expiry !== "")
                 filled.push("supplies-code-filled-expiry")
             if (r.batch !== "")
@@ -154,6 +157,13 @@ SafeDialog {
         }
         if (lookUp === true && read.can_look_up && card.ean !== "")
             card.lookUp()
+    }
+
+    // Whether two GTINs as typed or read name the same product (an EAN-13 and its GTIN-14 with a 0 before it).
+    function sameGtin(a, b) {
+        const da = String(a || "").replace(/[^0-9]/g, "")
+        const db = String(b || "").replace(/[^0-9]/g, "")
+        return da !== "" && db !== "" && da.padStart(14, "0") === db.padStart(14, "0")
     }
 
     // What the code filled, in one sentence with Undo; nothing said when it filled nothing.
