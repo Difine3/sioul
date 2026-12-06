@@ -20,6 +20,11 @@ set -euo pipefail
 repo=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo"
 prefix=${PREFIX:-$HOME/.local}
+# A `target` that is a link to a build folder elsewhere (a cache that was
+# emptied) is made again rather than failing the build.
+if [ -L target ] && [ ! -e target ]; then mkdir -p "$(readlink -f target)"; fi
+# Where cargo builds: CARGO_TARGET_DIR, a build.target-dir setting, or ./target.
+out=$(cargo metadata --format-version 1 --no-deps | python3 -c 'import json,sys; print(json.load(sys.stdin)["target_directory"])')
 
 # Each alone, as the final pass does: built together, Cargo would unify
 # their features into a third variant of the command line.
@@ -29,8 +34,8 @@ cargo build --release -p sioul-app
 mkdir -p "$prefix/bin"
 staged=("$prefix/bin/.sioul-app.new" "$prefix/bin/.sioul.new")
 trap 'rm -f "${staged[@]}"' EXIT
-install -m755 target/release/sioul-app "${staged[0]}"
-install -m755 target/release/sioul "${staged[1]}"
+install -m755 "$out/release/sioul-app" "${staged[0]}"
+install -m755 "$out/release/sioul" "${staged[1]}"
 sh tools/check-test-marks.sh "${staged[@]}"
 mv -f "${staged[0]}" "$prefix/bin/sioul-app"
 mv -f "${staged[1]}" "$prefix/bin/sioul"
