@@ -374,18 +374,11 @@ fn sync_folder(folder: &Path) {
 /// of 22 October 2026: a calendar's kinds lost so). NTFS replaces a file held
 /// open with a reader's leave (Rust falls back to a rename with POSIX
 /// semantics); ReFS (a Dev Drive), FAT and network shares never do, so there
-/// every reader's moment is waited for (CI's Dev Drive, 5 December 2026).
+/// every reader's moment is waited for (CI's Dev Drive, 5 December 2026);
+/// never a writer's, whose save it would replace unread (the store's
+/// `sealed::disk::rename_over`, which this is).
 fn rename_over(from: &Path, to: &Path) -> std::io::Result<()> {
-    let mut tries = 0;
-    loop {
-        match std::fs::rename(from, to) {
-            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied && tries < 20 => {
-                tries += 1;
-                std::thread::sleep(std::time::Duration::from_millis(5));
-            }
-            done => return done,
-        }
-    }
+    crate::sealed::rename_over(from, to)
 }
 
 /// `bytes` in place of `path`'s content, what it held overwritten where the

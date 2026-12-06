@@ -443,7 +443,6 @@ sioul-core/src/extensions/state.rs	forget_memo	1	crate::files::remove_file(memo_
 # sioul-core/src/filelock.rs: Sioul's own writers and removers themselves (`replace`, `save_merged`, `place_new` and its `Pending`, `remove_wiping`): their callers are named where they write.
 sioul-core/src/filelock.rs	replace	1	std::fs::write(&temporary, bytes)
 sioul-core/src/filelock.rs	replace	1	std::fs::remove_file(&temporary)
-sioul-core/src/filelock.rs	rename_over	1	std::fs::rename(from, to)
 sioul-core/src/filelock.rs	prepare	1	std::fs::rename(source, &hidden)
 sioul-core/src/filelock.rs	prepare	2	std::fs::OpenOptions::new()
 sioul-core/src/filelock.rs	name_by	2	std::fs::OpenOptions::new()

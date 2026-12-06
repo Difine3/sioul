@@ -40,6 +40,9 @@ mod synced;
 mod unsealing;
 mod window;
 
+/// A rename over a file, waiting a moment for a reader on Windows (`filelock`'s too).
+pub(crate) use disk::rename_over;
+
 #[cfg(test)]
 mod bench;
 #[cfg(test)]

@@ -79,14 +79,42 @@ pub(crate) fn temporary(dir: &Path) -> PathBuf {
     dir.join(format!("{TEMPORARY}{}", super::format::hex(&bytes)))
 }
 
-/// A rename over `to`, tried again on Windows while another program holds `to` a moment.
+/// A rename over `to`, tried again on Windows while another program holds
+/// `to` (or `from`) a moment, for a tenth of a second at most: a reader (an
+/// antivirus, a sync app sending the file, another thread of Sioul) refuses
+/// a rename over the file it holds on ReFS, FAT and network shares, and on
+/// NTFS too when it holds it without leave to delete. Tried again only while
+/// `to` stays as it was at the first refusal (its size, time and identity):
+/// a program that saves the file in place holds it too, and the first try
+/// after it lets go would replace what it wrote, unread (review of the
+/// branch win-replace, 6 December 2026). Then the refusal is returned, and
+/// the caller's next pass reads what that program wrote.
 pub(crate) fn rename_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    retried(|| std::fs::rename(from, to), || standing(to), cfg!(windows))
+}
+
+/// What says `path` changed while a rename over it waited: its size, its
+/// time and its identity (`filelock::identity_plain`); none when it is not there.
+fn standing(path: &Path) -> Option<(u64, Option<std::time::SystemTime>, (u64, i128))> {
+    let meta = std::fs::symlink_metadata(path).ok()?;
+    Some((meta.len(), meta.modified().ok(), crate::filelock::identity_plain(path, &meta)))
+}
+
+/// `rename` tried again (`again`: on Windows) while it is refused for want
+/// of permission, 20 times 5 ms at most, each new try only while
+/// `standing` says what it said at the first refusal.
+fn retried<S: PartialEq>(rename: impl Fn() -> std::io::Result<()>, standing: impl Fn() -> S, again: bool) -> std::io::Result<()> {
     let mut tries = 0;
+    let mut held: Option<S> = None;
     loop {
-        match std::fs::rename(from, to) {
-            Err(e) if cfg!(windows) && e.kind() == std::io::ErrorKind::PermissionDenied && tries < 20 => {
-                tries += 1;
+        match rename() {
+            Err(e) if again && e.kind() == std::io::ErrorKind::PermissionDenied && tries < 20 => {
+                let was = held.get_or_insert_with(&standing);
                 std::thread::sleep(std::time::Duration::from_millis(5));
+                if standing() != *was {
+                    return Err(e);
+                }
+                tries += 1;
             }
             done => return done,
         }
@@ -289,4 +317,83 @@ pub(crate) fn identity(path: &Path) -> Option<(u64, i128, u64, i128)> {
     let modified = meta.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as i128);
     let (index, changed) = crate::filelock::identity_plain(path, &meta);
     Some((meta.len(), modified, index, changed))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::retried;
+    use std::cell::Cell;
+
+    fn refused() -> std::io::Error {
+        std::io::Error::from(std::io::ErrorKind::PermissionDenied)
+    }
+
+    /// A reader that holds the file a moment (it changes nothing) is waited
+    /// for: the rename goes through once it lets go.
+    #[test]
+    fn a_rename_waits_for_a_reader() {
+        let tries = Cell::new(0);
+        let done = retried(
+            || {
+                tries.set(tries.get() + 1);
+                if tries.get() < 4 { Err(refused()) } else { Ok(()) }
+            },
+            || (12_u64, 7_i128),
+            true,
+        );
+        assert!(done.is_ok(), "{done:?}");
+        assert_eq!(tries.get(), 4);
+    }
+
+    /// A program that saves the file in place while the rename waits is not
+    /// overwritten once it lets go: the rename stops at the first change and
+    /// says it was refused (review of the branch win-replace, 6 December 2026).
+    #[test]
+    fn a_rename_never_replaces_a_file_saved_while_it_waited() {
+        let tries = Cell::new(0);
+        let size = Cell::new(12_u64);
+        let done = retried(
+            || {
+                tries.set(tries.get() + 1);
+                if tries.get() == 1 {
+                    Err(refused())
+                } else {
+                    // The writer let go: this try would replace what it saved.
+                    Ok(())
+                }
+            },
+            || {
+                // The writer's save lands while the rename waits.
+                let now = size.get();
+                size.set(40);
+                now
+            },
+            true,
+        );
+        assert_eq!(done.map_err(|e| e.kind()), Err(std::io::ErrorKind::PermissionDenied));
+        assert_eq!(tries.get(), 1, "tried again over the writer's save");
+    }
+
+    /// Never more than 21 tries; none again where the system replaces a file
+    /// held open (`again` false: Linux, macOS), nor for another error.
+    #[test]
+    fn a_rename_is_tried_again_a_bounded_number_of_times() {
+        let tries = Cell::new(0);
+        let count = || {
+            tries.set(tries.get() + 1);
+            Err(refused())
+        };
+        assert!(retried(count, || 0_u8, true).is_err());
+        assert_eq!(tries.get(), 21);
+        tries.set(0);
+        assert!(retried(count, || 0_u8, false).is_err());
+        assert_eq!(tries.get(), 1);
+        tries.set(0);
+        let missing = || {
+            tries.set(tries.get() + 1);
+            Err(std::io::Error::from(std::io::ErrorKind::NotFound))
+        };
+        assert!(retried(missing, || 0_u8, true).is_err());
+        assert_eq!(tries.get(), 1);
+    }
 }

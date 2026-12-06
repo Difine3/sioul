@@ -191,7 +191,7 @@ The window's thread draws; it never waits for what Sioul keeps. A content read t
 ## What each system does
 
 - **Linux, Android, the BSDs, macOS**: a folder is flushed by `fsync` on it, so that a rename survives a power cut; folders 0700, files 0600.
-- **Windows**: a folder cannot be flushed (NTFS journals its names itself); a rename over a file that an indexer or an antivirus holds a moment is tried again for a tenth of a second.
+- **Windows**: a folder cannot be flushed (NTFS journals its names itself); a rename over a file that an indexer, an antivirus or a sync app holds a moment is tried again for a tenth of a second, the store's writes, Sioul's lists and settings and the sharing's alike (`sealed::disk::rename_over`; ReFS, FAT and network shares refuse such a rename where NTFS lets a reader's file go). It is tried again only while the file keeps its size, time and identity: a program that saves the file in place holds it too, and once it lets go, a rename would replace what it saved, unread. Then the rename fails, and the next pass reads that program's bytes first.
 - **Android**: the app's private folders. Java reaches Sioul's files through Rust's door, keeps its own sealed with a KeyStore key, and leaves the few that work before the first unlock in device-protected storage, in clear ([android.md](android.md#javas-files)).
 - **A folder a sync app carries** is refused (`Error::Synced`): recognised by Nextcloud's, Syncthing's and Dropbox's lists, the usual names in the home folder, and a sync app's own mark in the folder or above it.
 
