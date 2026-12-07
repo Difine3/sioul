@@ -1550,6 +1550,8 @@ fn health_never_reaches_an_agent() {
     use Expect::{Answers, Kept, Refused};
     let asks: Vec<(&str, Value, Expect)> = vec![
         ("edit_config", json!({ "action": "list" }), Answers),
+        ("list_rules", json!({}), Answers),
+        ("edit_rule", json!({ "action": "set_on", "id": "none", "on": true }), Refused),
         ("porch", json!({}), Answers),
         ("porch", json!({ "open": true, "all": true }), Answers),
         ("search_mail", json!({ "query": "Ferngale" }), Answers),
