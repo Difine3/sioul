@@ -580,6 +580,23 @@ pub const TOOLS: &[Tool] = &[
         run: read::list_projects,
     },
     Tool {
+        name: "list_rules",
+        title: "Rules",
+        description: "The rules that automate Sioul, in words and as data: whether each is on, when it acts, its when conditions, its action and parameters, and any task models it names. With `id`, one rule. Reading only: no rule is made, changed or removed.",
+        writes: false,
+        idempotent: true,
+        open_world: false,
+        schema: || {
+            object(
+                json!({
+                    "id": { "type": "string", "description": "The rule's id, for one rule; without it, every rule." },
+                }),
+                &[],
+            )
+        },
+        run: read::list_rules,
+    },
+    Tool {
         name: "links",
         title: "What it is tied to",
         description: "The chain of ties from a thing, both ways: what it is tied to, what those are tied to, `depth` steps at most, the strongest chains first (as Sioul's window shows them, \"Ties of …\"): tasks, events, mail, drafts, notes, contacts, persons, papers, letters, contracts, invoices, payments, budget lines, projects. A collection (a project, a contact, a person, a budget, a site) is shown with what it holds and not gone through; each thing says how many of its ties are not shown. Give its address: mid:<Message-ID> (sioul:mail/<account>/<digest> for a message without one), sioul:task/<UID>, sioul:event/<UID>, sioul:note/<path>, sioul:contact/<UID>, sioul:project/<id>, sioul:draft/<id>, sioul:movement/<key>, sioul:call/<phone>:<start>-<in|out> (a call, as `calls` gives it).",
@@ -830,6 +847,31 @@ pub const TOOLS: &[Tool] = &[
             )
         },
         run: write::edit_config,
+    },
+    Tool {
+        name: "edit_rule",
+        title: "Add or edit a rule",
+        description: "Adds or changes one automation rule in the rules store. Read sioul:rules/catalogue.json and list_rules first. `action` is add, edit or set_on. Add needs `rule`; edit needs `id` and `rule`; set_on needs `id` and `on`. A rule is one when/then JSON object: when.type and when.event, optional when.match (all or any), and when.if conditions; then.type, then.action, and then.with parameters. Parameter values are fixed JSON values or {\"from\":\"subject\"}. The person must ask for the change. Project-specific rules keep to projects the agent may write; unknown or newer declarations are refused. The change is written under Sioul's rules lock and can be undone through the Rules page.",
+        writes: true,
+        idempotent: false,
+        open_world: false,
+        schema: || {
+            object(
+                json!({
+                    "action": { "type": "string", "enum": ["add", "edit", "set_on"], "description": "Add a rule, replace one as a whole, or turn it on or off." },
+                    "id": { "type": "string", "description": "Required for edit and set_on." },
+                    "on": { "type": "boolean", "description": "For set_on: true or false." },
+                    "rule": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "description": "The full rule object: on; when; then.",
+                        "required": ["when", "then"]
+                    }
+                }),
+                &["action"],
+            )
+        },
+        run: write::edit_rule,
     },
     Tool {
         name: "add_task",

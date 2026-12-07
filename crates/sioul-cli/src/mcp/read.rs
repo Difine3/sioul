@@ -37,6 +37,7 @@ use sioul_core::taskview::{self, CardView, Context, Filter, Offices};
 use sioul_core::tasks::{Status, Task};
 use sioul_core::today::Today;
 use sioul_core::{agenda, bank, budget, contacts, dayview, invoice, maildir, projectview, reading, shield, timeline, timelog, timereport, view};
+use sioul_core::wiring::{store, words};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 
@@ -1414,6 +1415,87 @@ pub fn read_note(s: &Session, args: &Args) -> Result<Answer, String> {
     lines.extend(access::left_out(closed));
     let data = json!({ "uri": note.uri(), "path": note.path, "title": note.title, "kind": note.kind, "tags": note.tags, "text": text, "related": related, "open_checkboxes": open, "kept_from_agents": closed });
     Ok(Answer { text: lines.join("\n"), data })
+}
+
+/// The rules' list, as Sioul's Rules page says it: their one sentences,
+/// state and parameters, plus the task models they may name. Reading only.
+pub fn list_rules(s: &Session, args: &Args) -> Result<Answer, String> {
+    let wanted = args.text("id")?;
+    let rules = store::Rules::load(&store::path()).map_err(|e| format!("Sioul cannot read the rules: {e}"))?;
+    let projects = s.config.places().and_then(|places| ProjectStore::open(&places).ok());
+    let names = words::Names::load(&s.config, projects.as_ref(), &rules);
+    let consent = Consent::new(
+        &projects.as_ref().map(|p| p.projects.clone()).unwrap_or_default(),
+        s.config.mcp.outside_projects,
+    );
+
+    let mut shown = Vec::new();
+    let mut left_out = 0usize;
+    for rule in &rules.rules {
+        if wanted.as_ref().is_some_and(|id| id != &rule.id) {
+            continue;
+        }
+        let explicit_projects: Vec<String> = rule.then.with.iter().filter(|(key, _)| key.as_str() == "project").filter_map(|(_, param)| param.text()).collect();
+        if !explicit_projects.is_empty() && !consent.allows_projects(explicit_projects.iter().map(String::as_str)) {
+            left_out += 1;
+            continue;
+        }
+        let sentence = words::sentence(rule, &names, &s.tr);
+        shown.push(json!({
+            "id": rule.id,
+            "on": rule.on,
+            "runs": rule.runs(),
+            "since": rule.since,
+            "sentence": sentence,
+            "when": rule.when,
+            "then": rule.then,
+            "preset": rule.preset,
+            "needs": rule.needs,
+            "origin": rule.origin,
+            "unknown": rule.unknown,
+        }));
+    }
+    if wanted.is_some() && shown.is_empty() {
+        if left_out > 0 {
+            return Err("That rule is kept from agents by a project or access setting.".into());
+        }
+        return Err(format!("Sioul has no rule “{}”.", crate::one_line(wanted.as_deref().unwrap_or(""))));
+    }
+
+    let mut lines = Vec::new();
+    if rules.read_only() {
+        lines.push(format!("The rule format is newer than this Sioul reads ({}). The list is read-only.", rules.version));
+    }
+    if shown.is_empty() {
+        lines.push("No rules are listed.".to_string());
+    } else {
+        for (rule, row) in rules.rules.iter().filter(|r| shown.iter().any(|s| s["id"] == r.id)).zip(shown.iter()) {
+            let state = if rule.on { "on" } else { "off" };
+            lines.push(format!("{} {}: {}", state, row["id"].as_str().unwrap_or(""), row["sentence"].as_str().unwrap_or("")));
+        }
+    }
+    if let Some(line) = access::left_out(left_out) {
+        lines.push(line);
+    }
+
+    let models = store::models(&rules, projects.as_ref()).into_iter().map(|reference| json!({
+        "id": reference.id,
+        "name": reference.model.name,
+        "list": reference.model.list,
+        "prefix": reference.model.prefix,
+        "business_days": reference.model.business_days,
+        "estimate": reference.model.estimate,
+        "supplies": reference.model.supplies,
+        "project": reference.project,
+        "editable": reference.editable,
+        "unknown": reference.model.unknown,
+    })).collect::<Vec<_>>();
+    Ok(Answer { text: lines.join("\n"), data: json!({
+        "version": rules.version,
+        "read_only": rules.read_only(),
+        "rules": shown,
+        "models": models,
+    }) })
 }
 
 pub fn list_projects(s: &Session, args: &Args) -> Result<Answer, String> {

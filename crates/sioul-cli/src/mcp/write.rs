@@ -35,6 +35,119 @@ use sioul_core::vdir::{self, Collection};
 use sioul_core::{notes, taskview};
 use std::path::{Path, PathBuf};
 
+/// The JSON shape of one automation rule, made for MCP, matched against
+/// Sioul's declared types rather than handed to the TOML store unchecked.
+fn one_rule_shape(value: &serde_json::Value) -> Result<sioul_core::wiring::store::Rule, String> {
+    let object = value.as_object().ok_or_else(|| "rule is one JSON object.".to_string())?;
+    for key in object.keys() {
+        if !["on", "when", "then"].contains(&key.as_str()) {
+            return Err(format!("rule takes no field “{key}”; it takes on, when and then."));
+        }
+    }
+    let when = object.get("when").ok_or_else(|| "rule needs “when”.".to_string())?.as_object()
+        .ok_or_else(|| "rule “when” is one JSON object.".to_string())?;
+    for key in when.keys() {
+        if !["type", "event", "match", "if"].contains(&key.as_str()) {
+            return Err(format!("rule “when” takes no field “{key}”."));
+        }
+    }
+    let then = object.get("then").ok_or_else(|| "rule needs “then”.".to_string())?.as_object()
+        .ok_or_else(|| "rule “then” is one JSON object.".to_string())?;
+    for key in then.keys() {
+        if !["type", "action", "with"].contains(&key.as_str()) {
+            return Err(format!("rule “then” takes no field “{key}”."));
+        }
+    }
+    if let Some(conditions) = when.get("if").and_then(serde_json::Value::as_array) {
+        for condition in conditions {
+            let Some(condition) = condition.as_object() else { return Err("Each rule condition is one JSON object.".into()) };
+            for key in condition.keys() {
+                if !["field", "test", "value", "until"].contains(&key.as_str()) {
+                    return Err(format!("A rule condition takes no field “{key}”."));
+                }
+            }
+        }
+    }
+    serde_json::from_value(value.clone()).map_err(|e| format!("The rule is not valid: {e}"))
+}
+
+/// Add or edit one rule in the rules store. Unknown and newer declarations
+/// are refused by the store; project-specific actions keep to agent consent.
+pub(super) fn edit_rule(s: &Session, args: &Args) -> Result<Answer, String> {
+    use sioul_core::wiring::store::Rules;
+
+    let action = args.needed("action")?;
+    let now = jiff::Timestamp::now().as_second();
+    if action == "set_on" {
+        let id = args.needed("id")?;
+        let on = args.raw("on").ok_or_else(|| "set_on needs “on”: true or false.".to_string())
+            .and_then(|value| value.as_bool().ok_or_else(|| "“on” is true or false.".to_string()))?;
+        let changed = Rules::change(&sioul_core::wiring::store::path(), |rules| rules.set_on(&id, on, now))?;
+        if !changed {
+            let rules = Rules::load(&sioul_core::wiring::store::path()).map_err(|e| format!("The rules cannot be read: {e}"))?;
+            if rules.get(&id).is_none() { return Err(format!("Sioul has no rule “{}”.", one_line(&id))); }
+            if !on { return Ok(Answer { text: format!("Rule {id} is already off."), data: json!({"id": id, "on": false, "changed": false}) }); }
+            return Err(format!("Rule {id} cannot run here; its state was kept off."));
+        }
+        return Ok(Answer { text: format!("Rule {id} is now {}.", if on { "on" } else { "off" }), data: json!({"id": id, "on": on, "changed": true}) });
+    }
+    if !matches!(action.as_str(), "add" | "edit") {
+        return Err("action is add, edit or set_on.".into());
+    }
+    let value = args.raw("rule").ok_or_else(|| "add or edit needs “rule”, a JSON rule object.".to_string())?;
+    let mut rule = one_rule_shape(value)?;
+
+    if action == "edit" {
+        let id = args.needed("id")?;
+        let existing = Rules::load(&sioul_core::wiring::store::path()).map_err(|e| format!("The rules cannot be read: {e}"))?;
+        let old = existing.get(&id).cloned().ok_or_else(|| format!("Sioul has no rule “{}”.", one_line(&id)))?;
+        if !old.unknown.is_empty() { return Err(format!("Rule {id} is unknown to this Sioul and cannot be edited here.")); }
+        rule.id = id.clone();
+        rule.preset = old.preset;
+        rule.origin = old.origin;
+        rule.needs = old.needs;
+    } else {
+        rule.id.clear();
+    }
+
+    let projects = s.config.records_root().and_then(|root| sioul_core::projects::ProjectStore::load(&root).ok());
+    let consent = Consent::new(
+        &projects.as_ref().map(|p| p.projects.clone()).unwrap_or_default(),
+        s.config.mcp.outside_projects,
+    );
+    let explicit_projects: Vec<String> = rule.then.with.iter().filter(|(key, _)| key.as_str() == "project").filter_map(|(_, param)| param.text()).collect();
+    if !explicit_projects.is_empty() {
+        if explicit_projects.iter().any(|id| consent.knows(id) && !consent.is_open(id)) {
+            return Err(format!("That rule names a project kept from agents: “{}”.", explicit_projects.iter().find(|id| consent.knows(id) && !consent.is_open(id)).unwrap()));
+        }
+        if !explicit_projects.is_empty() && !consent.allows_projects(explicit_projects.iter().map(String::as_str)) {
+            return Err("That rule names no project this agent may write into.".into());
+        }
+    }
+
+    let put = Rules::change(&sioul_core::wiring::store::path(), |rules| rules.put(rule, now))
+        .map_err(|e| match e.as_str() {
+            "rules-newer-format" => "The rules file is from a newer Sioul and is read-only here.".to_string(),
+            "rules-problem-reserved" => "That rule id is reserved for Sioul's own readers or presets.".to_string(),
+            "rules-problem-unknown" => "That rule names a type, event, field, test, action or parameter this Sioul does not know.".to_string(),
+            "rules-problem-newer" => "That rule belongs to a newer Sioul phase and cannot be changed here.".to_string(),
+            other => format!("The rule was not changed: {other}"),
+        })?;
+    let id = put.map_err(|e| match e.as_str() {
+        "rules-problem-reserved" => "That rule id is reserved for Sioul's own readers or presets.".to_string(),
+        "rules-problem-unknown" => "That rule names a type, event, field, test, action or parameter this Sioul does not know.".to_string(),
+        "rules-problem-newer" => "That rule belongs to a newer Sioul phase and cannot be changed here.".to_string(),
+        other => format!("The rule was not changed: {other}"),
+    })?;
+    let rules = Rules::load(&sioul_core::wiring::store::path()).map_err(|e| format!("The rule was written but cannot be read: {e}"))?;
+    let saved = rules.get(&id).ok_or_else(|| "The rule was written but Sioul could not read it back.".to_string())?;
+    let state = if saved.runs() { "on" } else { "off" };
+    Ok(Answer {
+        text: format!("{} rule {id}; it is {}.{}", if action == "add" { "Added" } else { "Updated" }, state, saved.problem().map(|p| format!(" It is not running: {p}.")).unwrap_or_default()),
+        data: json!({"id": id, "on": saved.on, "runs": saved.runs(), "changed": true}),
+    })
+}
+
 /// Read or change one value in the default profile's main TOML configuration.
 /// All IO goes through `crate::files`, which routes profile files through the
 /// sealed-store door once the profile has been sealed.

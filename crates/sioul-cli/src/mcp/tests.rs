@@ -746,7 +746,7 @@ fn unreadable_lines_are_said() {
 }
 
 const READING: &[&str] = &[
-    "porch", "search_mail", "mailbox", "read_message", "list_tasks", "get_task", "agenda", "get_event", "search_contacts", "budgets", "movements", "get_movement", "money_mail", "search_notes", "read_note", "list_projects", "links", "find", "phone_messages", "papers", "persons", "contracts",
+    "porch", "search_mail", "mailbox", "read_message", "list_tasks", "get_task", "agenda", "get_event", "search_contacts", "budgets", "movements", "get_movement", "money_mail", "search_notes", "read_note", "list_projects", "list_rules", "links", "find", "phone_messages", "papers", "persons", "contracts",
     "letters", "time", "invoices", "books", "reminders", "now",
 ];
 /// The command line and the agents run on a computer only: what they say
@@ -771,7 +771,7 @@ fn the_agents_texts_say_this_computer() {
     }
 }
 
-const WRITING: &[&str] = &["edit_config", "add_task", "draft_invoice", "add_steps", "complete_task", "add_event", "update_event", "delete_event", "update_task", "move_step", "check_item", "set_checklist", "convert_item", "delete_task", "task_to_event", "attach_to_event", "detach_from_event", "event_to_task", "add_note", "draft_reply", "draft_message", "link", "add_movement", "update_movement", "delete_movement", "same_movement"];
+const WRITING: &[&str] = &["edit_config", "edit_rule", "add_task", "draft_invoice", "add_steps", "complete_task", "add_event", "update_event", "delete_event", "update_task", "move_step", "check_item", "set_checklist", "convert_item", "delete_task", "task_to_event", "attach_to_event", "detach_from_event", "event_to_task", "add_note", "draft_reply", "draft_message", "link", "add_movement", "update_movement", "delete_movement", "same_movement"];
 /// The bookmarks', read-only, listed after the general ones.
 const BOOKMARKS: &[&str] = &["bookmarks", "read_bookmark", "search_bookmarks"];
 /// The spam filter's, listed after the others; those that write, and the one that reads your servers.
@@ -811,6 +811,59 @@ fn the_tools_listed() {
         assert!(names.iter().all(|n| !n.contains(word)), "{word}");
     }
     assert_eq!(names.iter().filter(|n| n.contains("delete")).copied().collect::<Vec<_>>(), ["delete_event", "delete_task", "delete_movement"]);
+}
+
+#[test]
+fn rules_can_be_added_and_edited_through_mcp() {
+    let home = home();
+    let mut server = server();
+    let catalogue = ask(&mut server, "resources/read", json!({"uri": "sioul:rules/catalogue.json"}));
+    assert_eq!(catalogue["error"].is_null(), true, "{catalogue}");
+    let catalogue_text = catalogue["result"]["contents"][0]["text"].as_str().unwrap();
+    assert!(catalogue_text.contains("\"tie-to-project\"") && catalogue_text.contains("\"keep-attachments\""), "{catalogue_text}");
+
+    let added = call(&mut server, "edit_rule", json!({
+        "action": "add",
+        "rule": {
+            "on": true,
+            "when": {"type": "message", "event": "arrives", "match": "all", "if": [{"field":"sender-domain","test":"is","value":["example.org"]}]},
+            "then": {"type": "message", "action": "tie-to-project", "with": {"project": "housing"}}
+        }
+    }));
+    assert_eq!(added["isError"], false, "{added}");
+    let id = added["structuredContent"]["id"].as_str().unwrap().to_string();
+
+    let listed = call(&mut server, "list_rules", json!({"id": id.clone()}));
+    assert_eq!(listed["isError"], false, "{listed}");
+    assert_eq!(listed["structuredContent"]["rules"][0]["id"], id);
+
+    let edited = call(&mut server, "edit_rule", json!({
+        "action": "edit",
+        "id": id,
+        "rule": {
+            "on": false,
+            "when": {"type": "message", "event": "arrives", "match": "all", "if": [{"field":"sender-domain","test":"is","value":["example.org"]}]},
+            "then": {"type": "message", "action": "tie-to-project", "with": {"project": "housing"}}
+        }
+    }));
+    assert_eq!(edited["isError"], false, "{edited}");
+    assert_eq!(edited["structuredContent"]["on"], false);
+
+    let off = call(&mut server, "edit_rule", json!({"action": "set_on", "id": edited["structuredContent"]["id"].as_str().unwrap(), "on": true}));
+    assert_eq!(off["isError"], false, "{off}");
+    assert_eq!(off["structuredContent"]["on"], true);
+
+    let closed = call(&mut server, "edit_rule", json!({
+        "action": "add",
+        "rule": {
+            "on": true,
+            "when": {"type": "message", "event": "arrives", "if": [{"field":"sender-domain","test":"is","value":["example.org"]}]},
+            "then": {"type": "message", "action": "tie-to-project", "with": {"project": "taxes"}}
+        }
+    }));
+    assert_eq!(closed["isError"], true, "{closed}");
+    assert!(text(&closed).contains("kept from agents"), "{closed}");
+    let _ = std::fs::remove_file(home.root.join("data/sioul/rules.toml"));
 }
 
 #[test]
