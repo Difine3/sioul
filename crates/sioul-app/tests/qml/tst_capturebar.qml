@@ -40,8 +40,8 @@ Item {
         property int tickets: 0
         property string language: "en"
         readonly property var words: ({
-            "en": { "bookmarks-capture-page": "Capture this page", "bookmarks-capture-list": "Capture the whole list", "bookmarks-capture-into": "Kept in", "bookmarks-capture-running": "Page", "bookmarks-capture-challenge": "The site checks that a person is here. Do what the page asks; the capture goes on by itself.", "bookmarks-capture-limit": "pages kept. Go on, or stop here.", "bookmarks-capture-go-on": "Go on for 200 more", "bookmarks-capture-stop": "Stop", "bookmarks-capture-ended": "pages kept in", "bookmarks-read": "Read", "bookmarks-capture-signed": "Made with your sign-in to" },
-            "fr": { "bookmarks-capture-page": "Capturer cette page", "bookmarks-capture-list": "Capturer toute la liste", "bookmarks-capture-into": "Gardée dans", "bookmarks-capture-running": "Page", "bookmarks-capture-challenge": "Le site vérifie qu’une personne est là. Faites ce que la page demande ; la capture reprend d’elle-même.", "bookmarks-capture-limit": "pages gardées. Continuez, ou arrêtez ici.", "bookmarks-capture-go-on": "Continuer pour 200 de plus", "bookmarks-capture-stop": "Arrêter", "bookmarks-capture-ended": "pages gardées dans", "bookmarks-read": "Lire", "bookmarks-capture-signed": "Faite avec votre connexion à" }
+            "en": { "bookmarks-capture-page": "Capture this page", "bookmarks-capture-list": "Capture the whole list", "bookmarks-capture-whole-site": "Capture the whole website", "bookmarks-capture-into": "Kept in", "bookmarks-capture-running": "Page", "bookmarks-capture-challenge": "The site checks that a person is here. Do what the page asks; the capture goes on by itself.", "bookmarks-capture-limit": "pages kept. Go on, or stop here.", "bookmarks-capture-go-on": "Go on for 200 more", "bookmarks-capture-stop": "Stop", "bookmarks-capture-ended": "pages kept in", "bookmarks-read": "Read", "bookmarks-capture-signed": "Made with your sign-in to" },
+            "fr": { "bookmarks-capture-page": "Capturer cette page", "bookmarks-capture-list": "Capturer toute la liste", "bookmarks-capture-whole-site": "Capturer tout le site", "bookmarks-capture-into": "Gardée dans", "bookmarks-capture-running": "Page", "bookmarks-capture-challenge": "Le site vérifie qu’une personne est là. Faites ce que la page demande ; la capture reprend d’elle-même.", "bookmarks-capture-limit": "pages gardées. Continuez, ou arrêtez ici.", "bookmarks-capture-go-on": "Continuer pour 200 de plus", "bookmarks-capture-stop": "Arrêter", "bookmarks-capture-ended": "pages gardées dans", "bookmarks-read": "Lire", "bookmarks-capture-signed": "Faite avec votre connexion à" }
         })
         property int last: 4
         property int walled: 3
@@ -214,6 +214,7 @@ Item {
                 mock.language = language
                 compare(find("captureOne").text, mock.words[language]["bookmarks-capture-page"])
                 compare(find("captureList").text, mock.words[language]["bookmarks-capture-list"])
+                compare(find("captureSite").text, mock.words[language]["bookmarks-capture-whole-site"])
                 verify(find("captureLine").text.indexOf("Liste") >= 0)
                 verify(!shown("captureStop") && !shown("captureGoOn") && !shown("captureRead"))
             }

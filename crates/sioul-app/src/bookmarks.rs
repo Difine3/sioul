@@ -257,7 +257,11 @@ fn empty_held() {
 /// A capture started: `how` "page" or "follow"; its run's key, or what went wrong. JSON {run, problem, signed, site}.
 pub(crate) fn start(bookmark: &str, how: &str, address: &str) -> String {
     empty_held();
-    let how = if how == "follow" { capture::How::Follow } else { capture::How::Page };
+    let how = match how {
+        "follow" => capture::How::Follow,
+        "site" => capture::How::Site,
+        _ => capture::How::Page,
+    };
     let sites = sioul_core::sites::sites(&load_config());
     let session = capture::session_of(&sites, address);
     let site = session.as_deref().and_then(|id| sites.iter().find(|s| s.id == id)).map(|s| s.name.clone()).unwrap_or_default();

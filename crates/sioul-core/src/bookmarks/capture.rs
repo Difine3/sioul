@@ -32,6 +32,7 @@ use super::pager::{self, Rule};
 pub use super::keep::{prune, remove, set_agents, set_keep};
 use super::{Error, FOLDER, FORMAT};
 use crate::clients::door::{self, Door, Expect};
+use ammonia::url::Url;
 use serde::{Deserialize, Serialize};
 use sha2::Digest;
 use std::sync::Arc;
@@ -89,6 +90,9 @@ pub enum How {
     Page,
     /// The page shown, then each next page found, to the list's end.
     Follow,
+    /// The pages of the capture's same domain, found by their links and
+    /// kept breadth first until no new page remains or the limit is reached.
+    Site,
 }
 
 /// One page of a capture.
@@ -282,6 +286,12 @@ fn stamp_now() -> (String, String) {
     (now.strftime("%Y%m%d-%H%M%S").to_string(), now.strftime("%Y-%m-%dT%H:%M:%S%:z").to_string())
 }
 
+fn normalize_address(address: &str) -> String {
+    let Ok(mut url) = Url::parse(address) else { return address.to_string() };
+    url.set_fragment(None);
+    url.to_string()
+}
+
 /// What the window does after a page was given.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Step {
@@ -316,6 +326,8 @@ pub struct Run {
     waiting: Option<String>,
     /// The site of its first page (`sites::domain_of`): no page of another is kept.
     site: String,
+    /// Whole-site captures: same-domain pages found in document order.
+    queue: Vec<String>,
 }
 
 impl Run {
@@ -348,7 +360,7 @@ impl Run {
         };
         let folder = format!("{}/{id}", captures_of(bookmark));
         write_record(door.as_ref(), &folder, &record)?;
-        Ok(Run { door, folder, record, learned: None, hashes: Vec::new(), addresses: Vec::new(), after_a_list: false, limit: LIMIT, same: 0, waiting: None, site: String::new() })
+        Ok(Run { door, folder, record, learned: None, hashes: Vec::new(), addresses: Vec::new(), after_a_list: false, limit: LIMIT, same: 0, waiting: None, site: String::new(), queue: Vec::new() })
     }
 
     pub fn record(&self) -> &Record {
@@ -372,6 +384,16 @@ impl Run {
         let text = extract::markdown(&dom, &address);
         let hashed = hash(&text);
         if self.hashes.last() == Some(&hashed) {
+            if self.record.how == How::Site {
+                if let Some(next) = self.next_site() {
+                    if self.record.pages.len() >= self.limit {
+                        self.waiting = Some(next);
+                        return Ok(Step::Limit { pages: self.record.pages.len() });
+                    }
+                    return Ok(Step::Saved { page: self.record.pages.len(), next: Some(next) });
+                }
+                return self.finish(EndedBy::End).map(|r| Step::Ended(Box::new(r)));
+            }
             self.same += 1;
             if self.same < SAME_TRIES {
                 return Ok(Step::Unchanged);
@@ -379,6 +401,16 @@ impl Run {
             return self.finish(EndedBy::Repeat).map(|r| Step::Ended(Box::new(r)));
         }
         if self.hashes.contains(&hashed) {
+            if self.record.how == How::Site {
+                if let Some(next) = self.next_site() {
+                    if self.record.pages.len() >= self.limit {
+                        self.waiting = Some(next);
+                        return Ok(Step::Limit { pages: self.record.pages.len() });
+                    }
+                    return Ok(Step::Saved { page: self.record.pages.len(), next: Some(next) });
+                }
+                return self.finish(EndedBy::End).map(|r| Step::Ended(Box::new(r)));
+            }
             return self.finish(EndedBy::Repeat).map(|r| Step::Ended(Box::new(r)));
         }
         self.same = 0;
@@ -404,6 +436,17 @@ impl Run {
         if self.record.how == How::Page {
             return self.finish(EndedBy::End).map(|r| Step::Ended(Box::new(r)));
         }
+        if self.record.how == How::Site {
+            self.discover_site(&dom, &address);
+            let Some(next) = self.next_site() else {
+                return self.finish(EndedBy::End).map(|r| Step::Ended(Box::new(r)));
+            };
+            if n >= self.limit {
+                self.waiting = Some(next);
+                return Ok(Step::Limit { pages: n });
+            }
+            return Ok(Step::Saved { page: n, next: Some(next) });
+        }
         let next = pager::next(&dom, &address, self.learned.as_ref());
         let Some(next) = next else { return self.finish(EndedBy::End).map(|r| Step::Ended(Box::new(r))) };
         if self.addresses.contains(&next.address) {
@@ -420,6 +463,50 @@ impl Run {
             return Ok(Step::Limit { pages: n });
         }
         Ok(Step::Saved { page: n, next: Some(next.address) })
+    }
+
+    /// Find same-domain pages in one captured DOM and enqueue them in
+    /// document order. Assets, file links and addresses already seen or queued
+    /// are left out.
+    fn discover_site(&mut self, dom: &Dom, address: &str) {
+        let Some(base) = Url::parse(address).ok() else { return };
+        for element in dom.elements() {
+            if !matches!(element.tag(), "a" | "area") {
+                continue;
+            }
+            let Some(href) = element.attr("href") else { continue };
+            let Some(found) = extract::absolute(&href, Some(&base)) else { continue };
+            let Ok(mut url) = Url::parse(&found) else { continue };
+            if !matches!(url.scheme(), "http" | "https") {
+                continue;
+            }
+            url.set_fragment(None);
+            let Some(host) = url.host_str() else { continue };
+            if crate::sites::domain_of(host) != self.site {
+                continue;
+            }
+            let path = url.path().to_ascii_lowercase();
+            let extension = path.rsplit('.').next().unwrap_or("");
+            if matches!(extension, "pdf" | "jpg" | "jpeg" | "png" | "gif" | "webp" | "svg" | "zip" | "gz" | "mp3" | "mp4") {
+                continue;
+            }
+            let found = url.to_string();
+            if self.addresses.iter().any(|a| normalize_address(a) == found)
+                || self.queue.iter().any(|a| a == &found) {
+                continue;
+            }
+            self.queue.push(found);
+        }
+    }
+
+    fn next_site(&mut self) -> Option<String> {
+        while !self.queue.is_empty() {
+            let address = self.queue.remove(0);
+            if !self.addresses.iter().any(|a| normalize_address(a) == address) {
+                return Some(address);
+            }
+        }
+        None
     }
 
     /// "Go on for 200 more": the next page to load.
@@ -499,6 +586,36 @@ mod tests {
         let dom = gunzip(&door.read(&format!("{}/002.html.gz", found.folder)).unwrap().unwrap().bytes).unwrap();
         assert!(String::from_utf8(dom).unwrap().contains("Host 1-0"));
         assert!(door.read(&format!("{}/005.mhtml.gz", found.folder)).unwrap().is_some());
+    }
+
+    #[test]
+    fn a_whole_site_is_followed_breadth_first() {
+        let door: Arc<dyn Door> = Arc::new(Memory::new());
+        let id = web(door.as_ref());
+        let mut run = Run::start(door.clone(), &id, How::Site, None, "test").unwrap();
+        let root = "https://list.example/";
+        let about = "https://list.example/about";
+        let docs = "https://list.example/docs";
+        let root_page = "<html><head><title>Root</title></head><body><main><h1>Root</h1><a href=\"/about\">About</a><a href=\"/docs\">Docs</a><a href=\"https://elsewhere.example/page\">Elsewhere</a></main></body></html>";
+        match run.page(&mhtml::make(root, root_page, &[]), root).unwrap() {
+            Step::Saved { page: 1, next } => assert_eq!(next.as_deref(), Some(about)),
+            other => panic!("{other:?}"),
+        }
+        let about_page = "<html><head><title>About</title></head><body><main><h1>About</h1><a href=\"/docs\">Docs again</a><a href=\"/contact\">Contact</a></main></body></html>";
+        match run.page(&mhtml::make(about, about_page, &[]), about).unwrap() {
+            Step::Saved { page: 2, next } => assert_eq!(next.as_deref(), Some(docs)),
+            other => panic!("{other:?}"),
+        }
+        let docs_page = "<html><head><title>Docs</title></head><body><main><h1>Docs</h1><a href=\"/contact\">Contact</a></main></body></html>";
+        match run.page(&mhtml::make(docs, docs_page, &[]), docs).unwrap() {
+            Step::Saved { page: 3, next } => assert_eq!(next.as_deref(), Some("https://list.example/contact")),
+            other => panic!("{other:?}"),
+        }
+        let contact = "<html><head><title>Contact</title></head><body><main><h1>Contact</h1></main></body></html>";
+        match run.page(&mhtml::make("https://list.example/contact", contact, &[]), "https://list.example/contact").unwrap() {
+            Step::Ended(record) => assert_eq!((record.how, record.ended_by, record.pages.len()), (How::Site, EndedBy::End, 4)),
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]

@@ -12812,6 +12812,7 @@ bookmarks-captured-line = Capturée le { $day } · { $pages ->
     }
 bookmarks-capture-page = Capturer cette page
 bookmarks-capture-list = Capturer toute la liste
+bookmarks-capture-whole-site = Capturer tout le site
 bookmarks-capture-into = Gardée dans « { $title } ».
 bookmarks-capture-running = Page { $n }. Sioul suit la liste à un rythme calme.
 bookmarks-capture-challenge = Le site vérifie qu’une personne est là. Faites ce que la page demande ; la capture reprend d’elle-même.

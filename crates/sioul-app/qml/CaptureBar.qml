@@ -352,6 +352,13 @@ Rectangle {
             text: bar.sioul.text("bookmarks-capture-list")
             onClicked: bar.start("follow")
         }
+        Button {
+            objectName: "captureSite"
+            visible: !bar.busy
+            enabled: bar.view !== null && bar.bookmark !== null
+            text: bar.sioul.text("bookmarks-capture-whole-site")
+            onClicked: bar.start("site")
+        }
         Label {
             objectName: "captureLine"
             Layout.fillWidth: true

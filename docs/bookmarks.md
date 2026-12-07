@@ -29,12 +29,21 @@ A file that does not read is passed over and counted, never the end of the list.
 
 In Sioul's own web view (`BookmarkView.qml`), with **the sites' one web profile** (`SitesWeb.qml`, `sioul-sites`): a page signed in in a pinned site is signed in here, and a check passed there counts here. Visible always: the person sees each page as it is captured.
 
-- **One page** ("Capture this page"), or **the whole list** ("Capture the whole list"), from the capture bar under the view's own bar (`CaptureBar.qml`).
+- **One page** ("Capture this page"), **the whole list** ("Capture the whole list"), or **the whole website** ("Capture the whole website"), from the capture bar under the view's own bar (`CaptureBar.qml`).
 - **Off the window's thread**: every call of the page, the card and the bar (`bookmarksCall(action, args)`, `crates/sioul-app/src/bookmarks.rs` `call`) runs on the bookmarks' own thread, one call after the other in the order asked, and answers by `bookmarksAnswered(ticket, answer)`: each opens the sealed store (a list read, a page's archive gzipped and sealed, a PDF read by Tesseract, an export), which the window's thread never does ([store.md](store.md#threads)).
 - **Each page**: the load ends, then 2 s of calm, then the view saves it as MHTML (`WebEngineView.save(path, MimeHtmlSaveFormat)`) into the held folder `cache/captures` (Chromium writes it by its path: in clear by rule, `files::stays_plain`, mode 0700, read and removed at once; a save the bar no longer waits for, after Stop, or one that failed, is removed too, and the folder is emptied at each capture's start, so that no page stays there in clear). The save comes through the profile's `downloadRequested`, already accepted (Qt starts page saves by itself), told apart by `isSavePageDownload`: the one the bar asked goes on; any other page save is cancelled; the Sites page's download card never sees one.
 - **In Rust** (`capture::Run::page`): the archive is read with `mail-parser`; its first `text/html` part is the main frame as Blink serialized it after the page's scripts ran, with no `<script>` left: **the final DOM**, taken without any value coming back from the page. Kept, sealed, never over a file: `NNN.html.gz` (the DOM), `NNN.mhtml.gz` (the archive as written), `NNN.md` (the text, plain, not gzipped); at the end `text.md` (every page's text) and `capture.toml`.
 - **The text** (`extract::markdown`): headings, paragraphs, lists, quotes, links made absolute (`javascript:` dropped), pictures by their `alt`; scripts, styles, forms' fields, hidden things left out; only `main` when the page has one, else the body less `nav`, `header`, `footer`, `aside`. **Data tables stay tables** (Mozilla Readability's rule, ported: `summary`, `caption`, `col`, `colgroup`, `tfoot`, `thead`, `th`; layout when `role="presentation"`, nested, one row or one column; else by size) as Markdown pipe tables, a row per row, `|` escaped, a cell's links after its text. Each page starts with `## Page 7 · <address> · <day time>`.
 - **A web page is never printed to PDF** (the decision of 3 December 2026).
+
+### Capturing a whole website
+
+**Capture the whole website** starts at the page shown and follows links in
+the captured DOM. It keeps pages in document order, breadth first, only where
+the link belongs to the capture's own domain. It skips fragments, assets,
+file downloads, pages already seen, and pages outside the site. It uses the
+same 200-page limit and challenge, sign-in, Stop and Elsewhere rules as list
+captures. The capture record keeps `how = "site"`.
 
 ### Following a list
 
@@ -74,7 +83,7 @@ Three read-only tools ([mcp.md](mcp.md#bookmarks)) and their commands, through t
 
 ## Not built yet
 
-Phase 2: the sharing's part "bookmarks"; "Capture as I browse"; a pinned site's ⋮ ▸ Capture this page; refresh and "unchanged" records; Continue after a stop; same-site frames in the text; an agent adding a web bookmark. Phase 3: Android (`saveWebArchive`, the same Rust path from the MHTML on). Phase 4: refresh on a schedule in a hidden view, the browsers' bookmarks file (import, export). Phase 5: captured text as training data; whole sites.
+Phase 2: the sharing's part "bookmarks"; "Capture as I browse"; a pinned site's ⋮ ▸ Capture this page; refresh and "unchanged" records; Continue after a stop; same-site frames in the text; an agent adding a web bookmark. Phase 3: Android (`saveWebArchive`, the same Rust path from the MHTML on). Phase 4: refresh on a schedule in a hidden view, the browsers' bookmarks file (import, export). Phase 5: captured text as training data.
 
 ## Tested
 
