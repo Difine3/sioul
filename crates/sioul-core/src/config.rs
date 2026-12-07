@@ -1437,9 +1437,9 @@ pub struct McpSettings {
     pub spam: bool,
     /// Things in no project (the Porch's other mail, tasks of no project,
     /// general notes, the agenda, contacts, the phone's messages, papers):
-    /// open to agents unless set to false. Projects are each opened on their
+    /// closed to agents unless set to true. Projects are each opened on their
     /// own (`ai = true` in `sioul-projects.toml`, `consent`).
-    #[serde(default = "yes")]
+    #[serde(default)]
     pub outside_projects: bool,
     /// Your texts (SMS and MMS, docs/texts.md): read and searched, a draft
     /// written that waits in the Texts page. Off unless set to true: texts
@@ -1455,7 +1455,7 @@ pub struct McpSettings {
 
 impl Default for McpSettings {
     fn default() -> Self {
-        McpSettings { spam: true, outside_projects: true, texts: false, work_accounts: false }
+        McpSettings { spam: true, outside_projects: false, texts: false, work_accounts: false }
     }
 }
 
@@ -4156,6 +4156,14 @@ pub(crate) mod stand_in_guard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn things_outside_projects_are_closed_unless_opened() {
+        assert!(!McpSettings::default().outside_projects);
+        assert!(!toml::from_str::<Config>("").unwrap().mcp.outside_projects);
+        assert!(!toml::from_str::<Config>("[mcp]\nspam = false\n").unwrap().mcp.outside_projects);
+        assert!(toml::from_str::<Config>("[mcp]\noutside_projects = true\n").unwrap().mcp.outside_projects);
+    }
 
     /// The notes folder: none set, set and read, set and not read (a drive not
     /// plugged in); the window reads its state as JSON.

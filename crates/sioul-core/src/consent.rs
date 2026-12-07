@@ -10,7 +10,7 @@
 //! holds on every device. **Things in no project** (the Porch's other mail,
 //! tasks of no project, general notes, the agenda, contacts, the phone's
 //! messages and calls, papers) follow one setting, `[mcp] outside_projects`,
-//! open unless you close it.
+//! closed unless you open it.
 //!
 //! A thing belongs to a project as the project's page gathers it
 //! (`project::view`): a task or an event by its project (REFID) or a tie; a
@@ -46,7 +46,7 @@ use std::sync::Arc;
 /// Which projects are open to agents, and which project each thing is in.
 #[derive(Debug, Clone, Default)]
 pub struct Consent {
-    /// Things in no project: open to agents (`[mcp] outside_projects`).
+    /// Things in no project: closed to agents unless opened (`[mcp] outside_projects`).
     pub outside: bool,
     /// Every project, by id: open or not.
     projects: BTreeMap<String, bool>,

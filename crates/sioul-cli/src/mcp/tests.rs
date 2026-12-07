@@ -66,6 +66,11 @@ pub(crate) fn home() -> &'static Home {
     })
 }
 
+fn write_config_with(path: &Path, source: &str, key: &str, value: &str) {
+    std::fs::write(path, source).unwrap();
+    sioul_core::config::set_toml_literal(path, key, value).unwrap();
+}
+
 /// The homes of earlier runs, gone: those an hour old, so that a run going on beside this one keeps its own.
 fn forget_old_homes() {
     let hour_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3600);
@@ -104,7 +109,7 @@ fn make(root: &Path) -> PathBuf {
     std::fs::write(
         &config,
         format!(
-            "language = \"en\"\ncase_store = \"{}\"\n\n[[account]]\nid = \"home\"\nkind = \"imap\"\naddress = \"jane@example.org\"\nhost = \"imap.example.org\"\nmaildir = \"{}\"\ntrusted_authserv_ids = [\"mx.example.org\"]\n\n[[account]]\nid = \"public\"\nkind = \"imap\"\naddress = \"contact@public.example\"\nhost = \"imap.public.example\"\nmaildir = \"{}\"\nshield = true\n",
+            "language = \"en\"\ncase_store = \"{}\"\n\n[[account]]\nid = \"home\"\nkind = \"imap\"\naddress = \"jane@example.org\"\nhost = \"imap.example.org\"\nmaildir = \"{}\"\ntrusted_authserv_ids = [\"mx.example.org\"]\n\n[[account]]\nid = \"public\"\nkind = \"imap\"\naddress = \"contact@public.example\"\nhost = \"imap.public.example\"\nmaildir = \"{}\"\nshield = true\n\n[mcp]\noutside_projects = true\n",
             store.display().to_string().replace('\\', "\\\\"),
             mail.display().to_string().replace('\\', "\\\\"),
             public.display().to_string().replace('\\', "\\\\"),
@@ -873,9 +878,18 @@ fn config_editor_refuses_to_write_an_unsealed_profile() {
     let mut server = server();
     let listed = call(&mut server, "edit_config", json!({ "action": "list" }));
     assert!(text(&listed).contains("config.toml"), "{}", text(&listed));
+    assert!(listed["structuredContent"]["keys"].as_array().unwrap().iter().any(|key| key == "language"));
+    assert!(!listed["structuredContent"]["keys"].as_array().unwrap().iter().any(|key| key.as_str().unwrap().starts_with("mcp.")));
+
     let refused = call(&mut server, "edit_config", json!({ "action": "set", "file": "config.toml", "key": "mcp.texts", "body": "true" }));
     assert_eq!(refused["isError"], true, "{refused}");
-    assert!(text(&refused).contains("no sealed store"), "{}", text(&refused));
+    assert!(text(&refused).contains("MCP access and consent settings cannot be changed"), "{}", text(&refused));
+    let unknown = call(&mut server, "edit_config", json!({ "action": "set", "file": "config.toml", "key": "not_a_real_setting", "body": "true" }));
+    assert_eq!(unknown["isError"], true, "{unknown}");
+    assert!(text(&unknown).contains("not a supported configuration key"), "{}", text(&unknown));
+    let supported = call(&mut server, "edit_config", json!({ "action": "set", "file": "config.toml", "key": "language", "body": "\"fr\"" }));
+    assert_eq!(supported["isError"], true, "{supported}");
+    assert!(text(&supported).contains("no sealed store"), "{}", text(&supported));
     assert_eq!(std::fs::read(&path).unwrap(), before, "a refused change must leave the profile untouched");
 }
 
@@ -1242,7 +1256,12 @@ fn the_mailbox_gives_600_messages_from_its_first_look() {
         std::fs::File::options().write(true).open(&file).unwrap().set_modified(arrived).unwrap();
     }
     let config = root.join("config.toml");
-    std::fs::write(&config, format!("language = \"en\"\n\n[[account]]\nid = \"box-600\"\nkind = \"imap\"\naddress = \"jane@example.org\"\nhost = \"imap.example.org\"\nmaildir = \"{}\"\n", inbox.display().to_string().replace('\\', "\\\\"))).unwrap();
+    write_config_with(
+        &config,
+        &format!("language = \"en\"\n\n[[account]]\nid = \"box-600\"\nkind = \"imap\"\naddress = \"jane@example.org\"\nhost = \"imap.example.org\"\nmaildir = \"{}\"\n", inbox.display().to_string().replace('\\', "\\\\")),
+        "mcp.outside_projects",
+        "true",
+    );
     let mut server = Server::new(&config, "en");
     let uris = |answer: &Value| answer["structuredContent"]["messages"].as_array().cloned().unwrap_or_default().iter().map(|m| m["uri"].as_str().unwrap_or_default().to_string()).collect::<Vec<_>>();
     let first = call(&mut server, "mailbox", json!({ "limit": 200 }));
@@ -1337,7 +1356,7 @@ fn the_mailbox_for_agents() {
         account("box-a", "a@example.org", &a),
         account("box-b", "b@example.org", &b)
     );
-    std::fs::write(&config, &base).unwrap();
+    write_config_with(&config, &base, "mcp.outside_projects", "true");
     let mut server = Server::new(&config, "en");
     let messages = |answer: &Value| answer["structuredContent"]["messages"].as_array().cloned().unwrap_or_default();
     let uris = |answer: &Value| messages(answer).iter().map(|m| m["uri"].as_str().unwrap_or_default().to_string()).collect::<Vec<_>>();
@@ -1456,8 +1475,9 @@ fn search_mail_leaves_spam_out_while_the_spam_tools_are_closed() {
     let base = format!("language = \"en\"\n\n[[account]]\nid = \"box-s\"\nkind = \"imap\"\naddress = \"s@example.org\"\nhost = \"imap.example.org\"\nmaildir = \"{}\"\ntrusted_authserv_ids = [\"mx.example.org\"]\n\n", inbox.display().to_string().replace('\\', "\\\\"));
     let open = root.join("spam-open.toml");
     let closed = root.join("spam-closed.toml");
-    std::fs::write(&open, &base).unwrap();
-    std::fs::write(&closed, format!("{base}[mcp]\nspam = false\n")).unwrap();
+    write_config_with(&open, &base, "mcp.outside_projects", "true");
+    write_config_with(&closed, &base, "mcp.outside_projects", "true");
+    sioul_core::config::set_toml_literal(&closed, "mcp.spam", "false").unwrap();
     let uris = |answer: &Value| answer["structuredContent"]["messages"].as_array().unwrap().iter().map(|m| m["uri"].as_str().unwrap().to_string()).collect::<std::collections::BTreeSet<_>>();
     let mut closed = Server::new(&closed, "en");
     for arguments in [json!({ "account": "box-s" }), json!({ "account": "box-s", "query": "lottery" }), json!({ "account": "box-s", "kind": "received" })] {
@@ -1535,7 +1555,7 @@ fn health_never_reaches_an_agent() {
     let last_week = today.checked_sub(jiff::Span::new().days(8)).unwrap();
     // The texts tools on for this test (`[mcp] texts = true`), the spam tools as they are by default: every tool listed.
     let texts_on = home.root.join("config/sioul/texts-on-health.toml");
-    std::fs::write(&texts_on, format!("{}\n[mcp]\ntexts = true\n", std::fs::read_to_string(&home.config).unwrap())).unwrap();
+    write_config_with(&texts_on, &std::fs::read_to_string(&home.config).unwrap(), "mcp.texts", "true");
     let mut server = Server::new(&texts_on, "en");
     // Every tool asked, each with what it must answer: reads as they list,
     // search and lay out (`Answers`); every write and read aimed at health,
@@ -2084,7 +2104,8 @@ fn things_outside_projects_can_be_closed() {
     let path = home.root.join("config/sioul/outside-closed.toml");
     let config = std::fs::read_to_string(&home.config).unwrap();
     // Texts and calls open, for the calls to be kept as things in no project.
-    std::fs::write(&path, format!("{config}\n[mcp]\noutside_projects = false\ntexts = true\n")).unwrap();
+    write_config_with(&path, &config, "mcp.outside_projects", "false");
+    sioul_core::config::set_toml_literal(&path, "mcp.texts", "true").unwrap();
     let mut server = Server::new(&path, "en");
     let mail = call(&mut server, "search_mail", json!({}));
     let subjects: Vec<&str> = mail["structuredContent"]["messages"].as_array().unwrap().iter().map(|m| m["subject"].as_str().unwrap()).collect();
@@ -2143,7 +2164,7 @@ fn work_microsoft_accounts_are_kept_from_agents() {
     let only_work = call(&mut server, "mailbox", json!({ "account": "work" }));
     assert!(!text(&only_work).contains("Quarterly plan") && only_work["structuredContent"]["messages"].as_array().is_some_and(Vec::is_empty), "{only_work}");
     let opened = home.root.join("config/sioul/work-opened.toml");
-    std::fs::write(&opened, format!("{config}{account}\n[mcp]\nwork_accounts = true\n")).unwrap();
+    write_config_with(&opened, &format!("{config}{account}"), "mcp.work_accounts", "true");
     let mut server = Server::new(&opened, "en");
     assert!(text(&call(&mut server, "search_mail", json!({}))).contains("Quarterly plan"), "opened by the person");
     assert!(text(&call(&mut server, "mailbox", json!({}))).contains("Quarterly plan"), "opened by the person, in the mailbox too");
@@ -2260,7 +2281,7 @@ fn the_phone_messages_and_calls() {
     assert!(refused["error"]["message"].as_str().unwrap().contains("texts and calls"), "{refused}");
     let home = home();
     let open = home.root.join("config/sioul/calls-open.toml");
-    std::fs::write(&open, format!("{}\n[mcp]\ntexts = true\n", std::fs::read_to_string(&home.config).unwrap())).unwrap();
+    write_config_with(&open, &std::fs::read_to_string(&home.config).unwrap(), "mcp.texts", "true");
     let mut opened = Server::new(&open, "en");
     let calls = call(&mut opened, "calls", json!({}));
     assert!(text(&calls).contains("declined") && calls["structuredContent"]["calls"].as_array().unwrap().len() == 1, "{calls}");
@@ -2297,7 +2318,7 @@ fn texts_only_when_allowed_and_never_sent() {
     // Allowed.
     let path = home.root.join("config/sioul/texts-on.toml");
     let config = std::fs::read_to_string(&home.config).unwrap();
-    std::fs::write(&path, format!("{config}\n[mcp]\ntexts = true\n")).unwrap();
+    write_config_with(&path, &config, "mcp.texts", "true");
     let mut server = Server::new(&path, "en");
     let names: Vec<String> = ask(&mut server, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap().to_string()).collect();
     assert!(["texts", "search_texts", "draft_text", "calls"].iter().all(|n| names.iter().any(|m| m == n)), "{names:?}");
@@ -2352,7 +2373,7 @@ fn late_texts_say_when_written_and_when_arrived() {
     let home = home();
     let path = home.root.join("config/sioul/texts-late.toml");
     let config = std::fs::read_to_string(&home.config).unwrap();
-    std::fs::write(&path, format!("{config}\n[mcp]\ntexts = true\n")).unwrap();
+    write_config_with(&path, &config, "mcp.texts", "true");
     let mut server = Server::new(&path, "en");
     let tools = ask(&mut server, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().clone();
     for name in ["texts", "search_texts"] {
@@ -3266,7 +3287,7 @@ fn the_spam_tools_can_be_kept_from_agents() {
     let home = home();
     let off = home.root.join("config/sioul/spam-off.toml");
     let config = std::fs::read_to_string(&home.config).unwrap();
-    std::fs::write(&off, format!("{config}\n[mcp]\nspam = false\n")).unwrap();
+    write_config_with(&off, &config, "mcp.spam", "false");
     let mut server = Server::new(&off, "en");
     let tools = ask(&mut server, "tools/list", json!({}))["result"]["tools"].as_array().unwrap().clone();
     let names: Vec<&str> = tools.iter().map(|t| t["name"].as_str().unwrap()).collect();
@@ -4020,7 +4041,7 @@ fn a_bigger_task_kept_from_agents_is_never_closed_nor_named() {
     let home = home();
     let path = home.root.join("config/sioul/kept-bigger.toml");
     let config = std::fs::read_to_string(&home.config).unwrap();
-    std::fs::write(&path, format!("{config}\n[mcp]\noutside_projects = false\n")).unwrap();
+    write_config_with(&path, &config, "mcp.outside_projects", "false");
     let mut server = Server::new(&path, "en");
     let zone = jiff::tz::TimeZone::system();
     let now = Zoned::now();

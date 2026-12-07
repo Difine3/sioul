@@ -154,9 +154,10 @@ pub(super) fn edit_rule(s: &Session, args: &Args) -> Result<Answer, String> {
 pub(super) fn edit_config(s: &Session, args: &Args) -> Result<Answer, String> {
     let action = args.needed("action")?;
     if action == "list" {
+        let keys = editable_config_keys()?;
         return Ok(Answer {
-            text: "Supported file: config.toml (the default profile only). Use read to inspect it, then set with a dotted TOML key and a TOML literal. The offline Settings guide documents the fields. Changes are written through the sealed-store door; passwords and keys are not in this file.".into(),
-            data: json!({ "files": ["config.toml"], "actions": ["list", "read", "set"] }),
+            text: "Supported file: config.toml (the default profile only). Use read to inspect it, then set one of the listed keys with a TOML literal. MCP access and consent settings cannot be changed here; change those in Sioul's Settings. Changes are written through the sealed-store door; passwords and keys are not in this file.".into(),
+            data: json!({ "files": ["config.toml"], "actions": ["list", "read", "set"], "keys": keys }),
         });
     }
     if !matches!(action.as_str(), "read" | "set") {
@@ -165,6 +166,18 @@ pub(super) fn edit_config(s: &Session, args: &Args) -> Result<Answer, String> {
     if args.text("file")?.as_deref().is_some_and(|file| file != "config.toml") {
         return Err("Only config.toml is supported; other profile files are not settings.".into());
     }
+    let key = if action == "set" {
+        let key = args.needed("key")?;
+        if key == "mcp" || key.starts_with("mcp.") {
+            return Err("MCP access and consent settings cannot be changed through edit_config; change them in Sioul's Settings.".into());
+        }
+        if !editable_config_keys()?.iter().any(|allowed| allowed == &key) {
+            return Err(format!("“{key}” is not a supported configuration key and cannot be changed through MCP."));
+        }
+        Some(key)
+    } else {
+        None
+    };
 
     // A custom --config file may be outside Sioul's four profile folders and
     // therefore outside the sealed store. Refuse rather than write it in clear.
@@ -190,7 +203,7 @@ pub(super) fn edit_config(s: &Session, args: &Args) -> Result<Answer, String> {
         });
     }
 
-    let key = args.needed("key")?;
+    let key = key.ok_or_else(|| "A key is required when setting a value.".to_string())?;
     let literal = args.body("body")?;
     if literal.is_empty() {
         return Err("value is one TOML literal, for example true, 12, \"en\" or [\"a\", \"b\"].".into());
@@ -201,6 +214,24 @@ pub(super) fn edit_config(s: &Session, args: &Args) -> Result<Answer, String> {
         text: format!("Updated {key} in config.toml through Sioul's sealed store. The previous version remains recoverable in the store."),
         data: json!({ "file": "config.toml", "key": key, "updated": true, "sealed": true }),
     })
+}
+
+/// Keys declared by Sioul's configuration catalogue that the MCP editor may
+/// change. Array entries and user-chosen map keys need dedicated operations;
+/// MCP access controls belong to the person in Sioul's Settings.
+fn editable_config_keys() -> Result<Vec<String>, String> {
+    let catalogue: serde_json::Value = serde_json::from_str(sioul_core::config::KEY_CATALOG_JSON)
+        .map_err(|e| format!("Sioul's configuration key catalogue cannot be read: {e}"))?;
+    let fields = catalogue.get("fields").and_then(serde_json::Value::as_array)
+        .ok_or_else(|| "Sioul's configuration key catalogue has no fields list.".to_string())?;
+    let mut keys: Vec<String> = fields.iter()
+        .filter_map(|field| field.get("path").and_then(serde_json::Value::as_str))
+        .filter(|path| !path.starts_with("mcp.") && *path != "mcp" && !path.contains("[]") && !path.contains('<'))
+        .map(str::to_owned)
+        .collect();
+    keys.sort();
+    keys.dedup();
+    Ok(keys)
 }
 
 /// The longest address taken: a link, not a document.
