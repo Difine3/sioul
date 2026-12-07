@@ -133,7 +133,18 @@ summary() {
     echo "every step passed"
 }
 
+gc_target() {
+    python3 "$repo/tools/gc-target.py" --apply >> "$out/target-gc.log" 2>&1
+    local status=$?
+    if [[ $status -ne 0 ]]; then
+        echo "$(date +%H:%M:%S) target GC failed"
+        tail -8 "$out/target-gc.log"
+        failed+=(target-gc)
+    fi
+}
+
 echo "$(date +%H:%M:%S) final pass of $(git -C "$repo" log -1 --format=%h 2>/dev/null || echo "this tree")$([[ -n "$(git -C "$repo" status --porcelain --untracked-files=no 2>/dev/null)" ]] && echo " with changes"), logs in $out"
+gc_target
 
 # 1. The JVM checks.
 sample="$out/calls-sample.jsonl"
@@ -152,9 +163,13 @@ for crate in "${crates[@]}"; do
     room
     echo "$(date +%H:%M:%S) test $crate, $(free_gb) GB free"
     env=()
+    test_features=()
+    # CI runs several crates together, so Cargo unifies no-keyring from the
+    # dependent crates' dev-dependencies. This pass tests one crate at a time.
+    [[ "$crate" == sioul-sync ]] && test_features=(--features no-keyring)
     [[ "$crate" == sioul-core && -s "$sample" ]] && env=(SIOUL_CALLS_SAMPLE="$sample")
     fresh || exit 1
-    env "${apart[@]}" "${env[@]}" timeout 3600 dbus-run-session --config-file="$bus_conf" -- cargo test --release -p "$crate" > "$out/test-$crate.log" 2>&1
+    env "${apart[@]}" "${env[@]}" timeout 3600 dbus-run-session --config-file="$bus_conf" -- cargo test --release -p "$crate" "${test_features[@]}" > "$out/test-$crate.log" 2>&1
     status=$?
     grep -E "^test result: [A-Za-z]+\. [0-9]+ passed|FAILED|panicked|^error" "$out/test-$crate.log" | grep -v " 0 passed; 0 failed" | sort | uniq -c | head -12
     [[ $status -eq 0 ]] || { echo "  exit $status"; failed+=("test-$crate"); }
@@ -162,12 +177,13 @@ for crate in "${crates[@]}"; do
     # reads English only there, and a French word it relies on is missed
     # (8 October 2026: CI failed on such a test that passed here).
     fresh || exit 1
-    watched "$out/bus-$crate.log" env -u LANG -u LC_ALL -u LC_MESSAGES -u LANGUAGE -u LC_TELEPHONE "${apart[@]}" "${env[@]}" timeout 3600 cargo test --release -p "$crate" > "$out/test-$crate-no-locale.log" 2>&1
+    watched "$out/bus-$crate.log" env -u LANG -u LC_ALL -u LC_MESSAGES -u LANGUAGE -u LC_TELEPHONE "${apart[@]}" "${env[@]}" timeout 3600 cargo test --release -p "$crate" "${test_features[@]}" > "$out/test-$crate-no-locale.log" 2>&1
     status=$?
     grep -E "FAILED|panicked|^error" "$out/test-$crate-no-locale.log" | sort | uniq -c | head -8 | sed 's/^/  no locale: /'
     [[ $status -eq 0 ]] || { echo "  exit $status with no locale"; failed+=("test-$crate-no-locale"); }
     secrets=$(grep -c "destination=org.freedesktop.secrets" "$out/bus-$crate.log")
     [[ $secrets -eq 0 ]] || { echo "  $secrets call(s) to the keyring's service"; failed+=("keyring-$crate"); }
+    gc_target
 done
 
 # 2b. The kept keyring session's own tests (sioul-sync, secret.rs, kept_tests:
@@ -237,4 +253,5 @@ for crate in "${crates[@]}"; do
     [[ $status -eq 0 ]] || failed+=("doc-$crate")
 done
 
+gc_target
 summary

@@ -37,7 +37,7 @@ use std::path::{Path, PathBuf};
 
 /// The JSON shape of one automation rule, made for MCP, matched against
 /// Sioul's declared types rather than handed to the TOML store unchecked.
-fn one_rule_shape(value: &serde_json::Value) -> Result<sioul_core::wiring::store::Rule, String> {
+pub(super) fn one_rule_shape(value: &serde_json::Value) -> Result<sioul_core::wiring::store::Rule, String> {
     let object = value.as_object().ok_or_else(|| "rule is one JSON object.".to_string())?;
     for key in object.keys() {
         if !["on", "when", "then"].contains(&key.as_str()) {

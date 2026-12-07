@@ -776,7 +776,7 @@ fn the_agents_texts_say_this_computer() {
     }
 }
 
-const WRITING: &[&str] = &["edit_config", "edit_rule", "add_task", "draft_invoice", "add_steps", "complete_task", "add_event", "update_event", "delete_event", "update_task", "move_step", "check_item", "set_checklist", "convert_item", "delete_task", "task_to_event", "attach_to_event", "detach_from_event", "event_to_task", "add_note", "draft_reply", "draft_message", "link", "add_movement", "update_movement", "delete_movement", "same_movement"];
+const WRITING: &[&str] = &["edit_config", "edit_rule", "preview_rule", "add_task", "draft_invoice", "add_steps", "complete_task", "add_event", "update_event", "delete_event", "update_task", "move_step", "check_item", "set_checklist", "convert_item", "delete_task", "task_to_event", "attach_to_event", "detach_from_event", "event_to_task", "add_note", "draft_reply", "draft_message", "link", "add_movement", "update_movement", "delete_movement", "same_movement"];
 /// The bookmarks', read-only, listed after the general ones.
 const BOOKMARKS: &[&str] = &["bookmarks", "read_bookmark", "search_bookmarks"];
 /// The spam filter's, listed after the others; those that write, and the one that reads your servers.
@@ -869,6 +869,32 @@ fn rules_can_be_added_and_edited_through_mcp() {
     assert_eq!(closed["isError"], true, "{closed}");
     assert!(text(&closed).contains("kept from agents"), "{closed}");
     let _ = std::fs::remove_file(home.root.join("data/sioul/rules.toml"));
+}
+
+#[test]
+fn rule_preview_returns_only_agent_accessible_objects_and_queues_no_results() {
+    let home = home();
+    let mut server = server();
+    let preview = call(&mut server, "preview_rule", json!({
+        "rule": {
+            "on": true,
+            "when": {"type": "task", "event": "is-made", "match": "all", "if": [{"field": "title", "test": "has-words", "value": ["no matching task"]}]},
+            "then": {"type": "none", "action": "tell", "with": {"level": "quiet"}}
+        }
+    }));
+
+    assert_eq!(preview["isError"], false, "{preview}");
+    let data = &preview["structuredContent"];
+    assert_eq!(data["scope"], "agent-accessible phase-3 objects only");
+    let left_alone = data["left_alone"].as_array().unwrap();
+    assert!(left_alone.iter().any(|item| item["title"] == "Find the rent receipt"), "{left_alone:?}");
+    assert!(left_alone.iter().all(|item| item["title"] != "Pay the Zeugma tax"), "{left_alone:?}");
+    assert!(!preview.to_string().contains("Pay the Zeugma tax"), "{preview}");
+
+    let queued = home.root.join("state/sioul/rules/private-preview-requests.json");
+    let request = std::fs::read_to_string(queued).unwrap();
+    assert!(request.contains("no matching task"), "{request}");
+    assert!(!request.contains("Pay the Zeugma tax") && !request.contains("left_alone"), "{request}");
 }
 
 #[test]
@@ -1560,7 +1586,7 @@ fn health_never_reaches_an_agent() {
     // Every tool asked, each with what it must answer: reads as they list,
     // search and lay out (`Answers`); every write and read aimed at health,
     // refused, saying it is kept (`Kept`); a few asked with arguments that
-    // start nothing (a job, a draft text, an event), refused (`Refused`).
+    // start nothing, or require the default profile, refused (`Refused`).
     #[derive(Clone, Copy)]
     enum Expect {
         Answers,
@@ -1571,6 +1597,13 @@ fn health_never_reaches_an_agent() {
     let asks: Vec<(&str, Value, Expect)> = vec![
         ("edit_config", json!({ "action": "list" }), Answers),
         ("list_rules", json!({}), Answers),
+        ("preview_rule", json!({
+            "rule": {
+                "on": true,
+                "when": {"type": "task", "event": "is-made", "match": "all", "if": [{"field": "title", "test": "has-words", "value": ["no matching task"]}]},
+                "then": {"type": "none", "action": "tell", "with": {"level": "quiet"}}
+            }
+        }), Refused),
         ("edit_rule", json!({ "action": "set_on", "id": "none", "on": true }), Refused),
         ("porch", json!({}), Answers),
         ("porch", json!({ "open": true, "all": true }), Answers),

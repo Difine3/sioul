@@ -74,6 +74,9 @@ ColumnLayout {
     // What converting the older settings would do, once asked (`rulesMigratePlan`), and whether it is shown.
     property var migratePlan: null
     property bool migrateShown: false
+    // A report computed in the app from an MCP request; never returned to the agent.
+    property var privatePreview: null
+    property var privatePreviewQueue: []
     // The words searched for, the "when" and the action the rows are narrowed to ("" any).
     property string query: ""
     property string whenFilter: ""
@@ -95,6 +98,8 @@ ColumnLayout {
     readonly property var editor: editorLater.item
     // A row's menu (tests and the window's pictures).
     readonly property var rowsMenu: rowMenu
+    // The local-only report (also exercised by the Rules page's test).
+    readonly property var previewDialog: privatePreviewDialog
 
     // What happens and what is done, each once, for the filters: {id, name, available}.
     readonly property var triggers: tab.distinct("whenKey", "when", "whenOrder")
@@ -128,6 +133,22 @@ ColumnLayout {
     // the new one comes by `answered` (docs/store.md, "Threads").
     function reload() {
         tab.take(tab.sioul.ask("rules-view", ""))
+    }
+
+    function showPrivatePreview(found) {
+        const report = JSON.parse(found || "{}")
+        if (report.private !== true)
+            return
+        tab.privatePreviewQueue = tab.privatePreviewQueue.concat([report])
+        tab.showNextPrivatePreview()
+    }
+
+    function showNextPrivatePreview() {
+        if (tab.privatePreview !== null || tab.privatePreviewQueue.length === 0)
+            return
+        tab.privatePreview = tab.privatePreviewQueue[0]
+        tab.privatePreviewQueue = tab.privatePreviewQueue.slice(1)
+        privatePreviewDialog.open()
     }
 
     // The table's answer shown; a card open on a row given its row as it stands now.
@@ -387,7 +408,10 @@ ColumnLayout {
 
     Layout.fillWidth: true
     spacing: tab.theme.rowGap
-    Component.onCompleted: tab.reload()
+    Component.onCompleted: {
+        tab.reload()
+        tab.sioul.takePrivateRulePreviews()
+    }
     // The rows moved (sorted, narrowed, read again): the keyboard stays on its rule.
     onShownChanged: table.follow()
 
@@ -411,6 +435,10 @@ ColumnLayout {
         // The rules or what they did changed, here or on another device.
         function onRulesChanged() {
             tab.reload()
+        }
+        // Full results of a queued MCP request are delivered only to this page.
+        function onRulesPreviewed(found) {
+            tab.showPrivatePreview(found)
         }
         // The table, made off the window's thread.
         function onAnswered(key, answer) {
@@ -1221,6 +1249,115 @@ ColumnLayout {
                         tab.sioul.removeRule(tab.removing)
                     }
                     tab.removing = ""
+                }
+            }
+        }
+    }
+
+    Timer {
+        interval: 2500
+        repeat: true
+        running: tab.visible
+        onTriggered: tab.sioul.takePrivateRulePreviews()
+    }
+
+    SafeDialog {
+        id: privatePreviewDialog
+
+        objectName: "rulesPrivatePreview"
+        modal: true
+        width: Math.min(roomWidth, 720)
+        height: Math.min(roomHeight, 720)
+        title: tab.sioul.text("rules-private-preview-title")
+        standardButtons: Dialog.Close
+        onClosed: {
+            tab.privatePreview = null
+            Qt.callLater(() => tab.showNextPrivatePreview())
+        }
+
+        contentItem: ScrollView {
+            clip: true
+            ScrollBar.vertical.policy: ScrollBar.AsNeeded
+
+            ColumnLayout {
+                width: privatePreviewDialog.width - 48
+                spacing: tab.theme.rowGap
+
+                Label {
+                    objectName: "rulesPrivatePreviewIntro"
+                    Layout.fillWidth: true
+                    text: tab.sioul.text("rules-private-preview-intro")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: tab.theme.muted
+                }
+                Label {
+                    visible: tab.privatePreview !== null
+                    Layout.fillWidth: true
+                    text: tab.privatePreview ? (tab.privatePreview.error || tab.privatePreview.text || "") : ""
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: tab.privatePreview && tab.privatePreview.error ? tab.theme.warm : tab.theme.text
+                }
+                Label {
+                    visible: tab.privatePreview !== null && !tab.privatePreview.error
+                    objectName: "rulesPrivatePreviewChanged"
+                    Layout.fillWidth: true
+                    text: tab.sioul.text("rules-private-preview-changed")
+                    font.weight: Font.DemiBold
+                    color: tab.theme.text
+                }
+                Label {
+                    visible: tab.privatePreview !== null && !tab.privatePreview.error && tab.privatePreview.changed.length === 0
+                    Layout.fillWidth: true
+                    text: tab.sioul.text("rules-private-preview-none")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: tab.theme.muted
+                }
+                Repeater {
+                    model: tab.privatePreview && !tab.privatePreview.error ? tab.privatePreview.changed : []
+
+                    delegate: Label {
+                        required property var modelData
+
+                        objectName: "rulesPrivateChanged:" + modelData.title
+                        Layout.fillWidth: true
+                        text: "•  " + modelData.title + " — " + modelData.does
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: tab.theme.text
+                    }
+                }
+                Label {
+                    visible: tab.privatePreview !== null && !tab.privatePreview.error
+                    objectName: "rulesPrivatePreviewLeftAlone"
+                    Layout.fillWidth: true
+                    text: tab.sioul.text("rules-private-preview-left-alone")
+                    font.weight: Font.DemiBold
+                    color: tab.theme.text
+                }
+                Label {
+                    visible: tab.privatePreview !== null && !tab.privatePreview.error && tab.privatePreview.leftAlone.length === 0
+                    Layout.fillWidth: true
+                    text: tab.sioul.text("rules-private-preview-none-left")
+                    textFormat: Text.PlainText
+                    wrapMode: Text.Wrap
+                    color: tab.theme.muted
+                }
+                Repeater {
+                    model: tab.privatePreview && !tab.privatePreview.error ? tab.privatePreview.leftAlone : []
+
+                    delegate: Label {
+                        required property var modelData
+
+                        objectName: "rulesPrivateLeftAlone:" + modelData.title
+                        Layout.fillWidth: true
+                        text: "•  " + modelData.title
+                        textFormat: Text.PlainText
+                        wrapMode: Text.Wrap
+                        color: tab.theme.muted
+                    }
                 }
             }
         }

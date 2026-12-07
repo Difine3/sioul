@@ -11203,6 +11203,19 @@ rules-preview-some-calls = { $n ->
        *[other] { $n } calls in the last 30 days:
     }
 rules-preview-line = { $day }, { $who }: { $does }
+rules-preview-kept-none = Nothing in this object's current state would change.
+rules-preview-kept-some = { $n ->
+        [one] One object would change:
+       *[other] { $n } objects would change:
+    }
+rules-preview-kept-line = { $title}: { $does }
+rules-private-preview-title = Private rule preview
+rules-private-preview-intro = This complete report is shown only in Sioul's window. It is not sent to the AI agent.
+rules-private-preview-changed = Would change
+rules-private-preview-none = No current object would be changed.
+rules-private-preview-left-alone = Left alone
+rules-private-preview-none-left = No current object would be left alone.
+rules-private-preview-summary = Would change { $changed } object(s); { $left } left alone.
 rules-act-put-back = Undone: put back as it was. The rule leaves that one alone from now on.
 rules-act-kept = It changed since, so it stays as it is. The rule leaves that one alone from now on.
 rules-also-past = { $n ->

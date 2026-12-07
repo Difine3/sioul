@@ -851,7 +851,7 @@ pub const TOOLS: &[Tool] = &[
     Tool {
         name: "edit_rule",
         title: "Add or edit a rule",
-        description: "Adds or changes one automation rule in the rules store. Read sioul:rules/catalogue.json and list_rules first. `action` is add, edit or set_on. Add needs `rule`; edit needs `id` and `rule`; set_on needs `id` and `on`. A rule is one when/then JSON object: when.type and when.event, optional when.match (all or any), and when.if conditions; then.type, then.action, and then.with parameters. Parameter values are fixed JSON values or {\"from\":\"subject\"}. The person must ask for the change. Project-specific rules keep to projects the agent may write; unknown or newer declarations are refused. MCP cannot preview rule effects or create/edit task models; recommend reviewing a rule in Sioul's Rules page before turning it on. The change is written under Sioul's rules lock and can be undone through the Rules page.",
+        description: "Adds or changes one automation rule in the rules store. Read sioul:rules/catalogue.json and list_rules first. `action` is add, edit or set_on. Add needs `rule`; edit needs `id` and `rule`; set_on needs `id` and `on`. A rule is one when/then JSON object: when.type and when.event, optional when.match (all or any), and when.if conditions; then.type, then.action, and then.with parameters. Parameter values are fixed JSON values or {\"from\":\"subject\"}. The person must ask for the change. Project-specific rules keep to projects the agent may write; unknown or newer declarations are refused. Use `preview_rule` before turning a phase-3 rule on; it returns only agent-accessible results, while Sioul's Rules page shows the separate full report to the person. The change is written under Sioul's rules lock and can be undone through the Rules page.",
         writes: true,
         idempotent: false,
         open_world: false,
@@ -872,6 +872,29 @@ pub const TOOLS: &[Tool] = &[
             )
         },
         run: write::edit_rule,
+    },
+    Tool {
+        name: "preview_rule",
+        title: "Preview a rule",
+        description: "Simulates a phase-3 rule (tasks, events, notes or contacts) against current objects and this computer's rule-event memory. Give either a saved rule `id` or a draft `rule`. The result lists only objects this agent may access; restricted objects and their counts are omitted. In the default profile, this queues only the rule for Sioul's app to separately compute and show the full user-only report on the Rules page; that private report is neither written to disk nor returned by MCP. Unavailable for custom config profiles. This tool changes no rule or object.",
+        writes: true,
+        idempotent: false,
+        open_world: false,
+        schema: || {
+            object(
+                json!({
+                    "id": { "type": "string", "description": "A saved rule's id; give this or rule, not both." },
+                    "rule": {
+                        "type": "object",
+                        "additionalProperties": false,
+                        "description": "A draft rule with when and then; give this or id, not both.",
+                        "required": ["when", "then"]
+                    }
+                }),
+                &[],
+            )
+        },
+        run: read::preview_rule,
     },
     Tool {
         name: "add_task",

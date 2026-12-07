@@ -700,6 +700,124 @@ struct Previewed {
     past: bool,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PrivatePreviewed {
+    private: bool,
+    request_id: String,
+    text: String,
+    changed: Vec<PrivatePreviewRow>,
+    left_alone: Vec<PrivatePreviewRow>,
+    error: String,
+}
+
+#[derive(Serialize)]
+struct PrivatePreviewRow {
+    kind: String,
+    title: String,
+    does: String,
+}
+
+fn kept_preview(rule: &Rule) -> Result<(Vec<sioul_core::wiring::items::Item>, Vec<engine::Would>), String> {
+    let kind = sioul_core::wiring::items::kept_kinds()
+        .into_iter()
+        .find(|kind| *kind == rule.when.kind)
+        .ok_or_else(|| "This rule type has no current phase-3 preview.".to_string())?;
+    let config = load_config();
+    let items = sioul_core::wiring::items::read(&BTreeSet::from([kind]));
+    let memory = sioul_core::wiring::items::Memory::load(&sioul_core::wiring::items::Memory::path());
+    let engine = engine_here(&config);
+    let would = engine.preview_items(rule, &items, &memory, tr());
+    Ok((items, would))
+}
+
+fn previewed_kept(asked: String, rule: &Rule) -> Previewed {
+    match kept_preview(rule) {
+        Err(error) => Previewed { asked, text: error, ..Previewed::default() },
+        Ok((items, would)) => {
+            let acting: Vec<_> = would.iter().filter(|w| !w.done_already && w.refused.is_none()).collect();
+            let lines: Vec<String> = acting
+                .iter()
+                .take(NAMED)
+                .filter_map(|w| {
+                    let address = sioul_core::wiring::objects::base_of(&w.object);
+                    let item = items.iter().find(|item| item.address == address)?;
+                    Some(say("rules-preview-kept-line", &[("title", item.title.clone()), ("does", w.line.clone())]))
+                })
+                .collect();
+            let mut lines = lines;
+            if acting.len() > NAMED {
+                lines.push(tr().text("rules-preview-more", Some(&tr().counted(acting.len() - NAMED))));
+            }
+            let text = if acting.is_empty() {
+                tr().text("rules-preview-kept-none", None)
+            } else {
+                tr().text("rules-preview-kept-some", Some(&tr().counted(acting.len())))
+            };
+            Previewed { asked, count: acting.len(), text, lines, past: false }
+        }
+    }
+}
+
+fn private_preview(request: sioul_core::wiring::preview_request::Request) -> PrivatePreviewed {
+    let request_id = request.id;
+    let fallback = |error: String| PrivatePreviewed {
+        private: true,
+        request_id: request_id.clone(),
+        text: String::new(),
+        changed: Vec::new(),
+        left_alone: Vec::new(),
+        error,
+    };
+    let Ok((items, would)) = kept_preview(&request.rule) else {
+        return fallback("Sioul could not complete this private rule preview.".into());
+    };
+    let mut changed_addresses = BTreeSet::new();
+    let mut changed = Vec::new();
+    for action in would.iter().filter(|w| !w.done_already && w.refused.is_none()) {
+        let address = sioul_core::wiring::objects::base_of(&action.object);
+        let Some(item) = items.iter().find(|item| item.address == address) else { continue };
+        changed_addresses.insert(address.to_string());
+        changed.push(PrivatePreviewRow { kind: item.kind.into(), title: item.title.clone(), does: action.line.clone() });
+    }
+    let left_alone: Vec<PrivatePreviewRow> = items
+        .iter()
+        .filter(|item| !changed_addresses.contains(&item.address))
+        .map(|item| PrivatePreviewRow { kind: item.kind.into(), title: item.title.clone(), does: String::new() })
+        .collect();
+    let text = say("rules-private-preview-summary", &[("changed", changed_addresses.len().to_string()), ("left", left_alone.len().to_string())]);
+    PrivatePreviewed { private: true, request_id, text, changed, left_alone, error: String::new() }
+}
+
+/// Take queued MCP requests and compute their full reports locally; only the
+/// app's Rules page receives these results.
+pub(crate) fn take_private_previews(qt: QtThread) {
+    let requests = match sioul_core::wiring::preview_request::take() {
+        Ok(requests) => requests,
+        Err(error) => {
+            let found = json(&PrivatePreviewed {
+                private: true,
+                request_id: String::new(),
+                text: String::new(),
+                changed: Vec::new(),
+                left_alone: Vec::new(),
+                error,
+            });
+            let _ = qt.queue(move |mut sioul| sioul.as_mut().rules_previewed(QString::from(&found)));
+            return;
+        }
+    };
+    if requests.is_empty() {
+        return;
+    }
+    spawn("private-rule-previews", move || {
+        for request in requests {
+            let found = json(&private_preview(request));
+            let _ = qt.queue(move |mut sioul| sioul.as_mut().rules_previewed(QString::from(&found)));
+        }
+    });
+}
+
 /// The mail of the last 30 days, judged by the engine as this device has it.
 fn recent(config: &Config) -> (engine::Engine<'static>, Vec<sioul_core::porch::Triaged>) {
     let index = sioul_core::mailindex::MailIndex::build_ranked(&sioul_core::mailindex::MailIndex::roots_of(config));
@@ -767,6 +885,7 @@ pub(crate) fn preview(qt: QtThread, asked: String) {
             Err(e) => Previewed { asked, text: e, ..Previewed::default() },
             // A rule about calls: the phones' calls of the last 30 days.
             Ok(rule) if rule.when.kind == "call" => previewed_calls(asked, &rule),
+            Ok(rule) if sioul_core::wiring::items::kept_kinds().contains(&rule.when.kind.as_str()) => previewed_kept(asked, &rule),
             Ok(rule) => {
                 let config = load_config();
                 let index = sioul_core::mailindex::MailIndex::build_ranked(&sioul_core::mailindex::MailIndex::roots_of(&config));

@@ -217,3 +217,49 @@ fn first_sight_and_a_newer_rule_act_on_no_history() {
     assert!(worth_a_pass(&dir.join("never.json"), at("2026-11-23T12:00")));
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn preview_items_does_not_change_memory_or_write_actions() {
+    crate::config::stand_ins_only();
+    let dir = std::env::temp_dir().join(format!("sioul-wiring-items-preview-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let item = task_item(TASK);
+    let preview_rule = rule("r-preview", "task", "comes-due", vec![condition("tag", "is", &["paperwork"])], ("none", "tell"), &[]);
+    let mut rules = Rules::default();
+    rules.rules.push(preview_rule.clone());
+    let mut config = crate::config::Config::default();
+    for id in declare::BY_ENGINE {
+        config.presets.insert((*id).to_string(), crate::config::PresetSettings { on: Some(false), ..Default::default() });
+    }
+    let mut engine = Engine::of(&config, "desk", &noon(), rules, None, crate::porch::Senders::default(), Vec::new());
+    engine.place = engine::Place { device: "desk".into(), acts: dir.join("acts"), ties: dir.join("links.toml"), topics: dir.join("topics") };
+    engine.acts = Acts::default();
+
+    let mut memory = Memory::load(&dir.join("memory.json"));
+    memory.looked.insert("task".into(), at("2026-11-23T11:00"));
+    memory.seen.insert(item.address.clone(), Mark::of(&item, true));
+    memory.first.insert(item.address.clone(), item.created);
+    let before = memory.clone();
+    let result = engine.preview_items(&preview_rule, std::slice::from_ref(&item), &memory, &Translator::new("en"));
+
+    assert_eq!(result.len(), 1);
+    assert_eq!(result[0].object, item.address);
+    assert_eq!(result[0].act.act, "tell");
+    assert_eq!(memory.seen, before.seen);
+    assert_eq!(memory.first, before.first);
+    assert_eq!(memory.looked, before.looked);
+    assert!(!engine.place.acts.exists(), "preview must not create the acts record");
+    assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0, "preview must not write memory or other files");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+#[test]
+fn deleted_item_memory_keeps_project_and_contact_provenance() {
+    let mut item = task_item(TASK);
+    item.projects = vec!["project-a".into()];
+    item.contacts = vec!["person-a".into()];
+    let restored = Mark::of(&item, true).item(&item.address).unwrap();
+    assert_eq!(restored.projects, item.projects);
+    assert_eq!(restored.contacts, item.contacts);
+}

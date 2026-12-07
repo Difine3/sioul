@@ -30,7 +30,7 @@ use crate::i18n::Translator;
 use crate::wiring::acts::{self, Act};
 use crate::wiring::declare;
 use crate::wiring::dispatch::{Mode, Pass, Signal, Subject};
-use crate::wiring::engine::{self, Engine, Outcome};
+use crate::wiring::engine::{self, Engine, Outcome, Would};
 use crate::wiring::objects::{self, Mark, Moment};
 use crate::wiring::store::Rule;
 use std::collections::BTreeSet;
@@ -59,6 +59,90 @@ pub fn read(kinds: &BTreeSet<&'static str>) -> Vec<Item> {
 }
 
 impl Engine<'_> {
+    /// What a rule would do to the current snapshot of one phase-3 object
+    /// type, against this device's event memory. The memory and objects are
+    /// only read; action callbacks run in Preview mode and write nothing.
+    pub fn preview_items(&self, rule: &Rule, items: &[Item], memory: &Memory, tr: &Translator) -> Vec<Would> {
+        let Some(kind) = declare::of(&rule.when.kind).filter(|decl| decl.read.is_some() && decl.happened.is_some()).map(|decl| decl.id) else {
+            return Vec::new();
+        };
+        let mut rule = rule.clone();
+        rule.on = true;
+        if rule.problem().is_some() {
+            return Vec::new();
+        }
+
+        let rules = [( &rule, engine::same(&rule) )];
+        let now = self.now.timestamp().as_second();
+        let moment = Moment { now, today: self.now.date(), zone: self.zone.clone() };
+        let baseline = memory.looked.get(kind).is_none_or(|at| *at == 0 || rule.since > *at);
+        let known: BTreeSet<(String, String)> = memory.seen.values().filter(|mark| !mark.digest.is_empty()).map(|mark| (mark.kind.clone(), mark.list.clone())).collect();
+        let mut pass = Pass::new(&self.place);
+        let mut present = BTreeSet::new();
+        let mut places = BTreeSet::new();
+
+        for original in items.iter().filter(|item| item.kind == kind) {
+            present.insert(original.address.clone());
+            places.insert((original.kind, original.list.clone()));
+            let new_place = original.kind != "note" && !known.contains(&(original.kind.to_string(), original.list.clone()));
+            let first = memory.first.get(&original.address).copied().unwrap_or(if baseline || new_place { 0 } else { now });
+            let before = if baseline { None } else { memory.seen.get(&original.address) };
+            let changes_known = before.is_some_and(|mark| !mark.digest.is_empty());
+            let mut item = original.clone();
+            if item.created == 0 {
+                item.created = first;
+            }
+
+            let Some(happened) = declare::of(kind).and_then(|decl| decl.happened) else { continue };
+            for happening in happened(&item, before, &moment) {
+                if happening.event != rule.when.event
+                    || (happening.event == "changes" && !changes_known)
+                    || happening.at < rule.since
+                    || happening.at < now - engine::NEWEST
+                {
+                    continue;
+                }
+                let signal = Signal { kind, event: happening.event, object: happening.object, at: Some(happening.at), only: None };
+                let hooked = self.hooked(&signal, &rules, Mode::Preview, &pass.work);
+                if !hooked.is_empty() {
+                    self.dispatch(&signal, &Subject::Item(&item), &hooked, Mode::Preview, &mut pass, tr);
+                }
+            }
+        }
+
+        if rule.when.event == "is-deleted" && !baseline {
+            for (address, mark) in memory
+                .seen
+                .iter()
+                .filter(|(address, mark)| mark.kind == kind && !present.contains(*address) && !mark.digest.is_empty())
+            {
+                let Some(item) = mark.item(address) else { continue };
+                let happening = objects::deleted(address, &mark.digest, &moment);
+                if happening.at < rule.since || happening.at < now - engine::NEWEST {
+                    continue;
+                }
+                let signal = Signal { kind, event: happening.event, object: happening.object, at: Some(happening.at), only: None };
+                let hooked = self.hooked(&signal, &rules, Mode::Preview, &pass.work);
+                if !hooked.is_empty() {
+                    self.dispatch(&signal, &Subject::Item(&item), &hooked, Mode::Preview, &mut pass, tr);
+                }
+            }
+        }
+
+        for act in self.acts.pending(now * 1000).into_iter().filter(|act| act.rule == rule.id) {
+            let base = objects::base_of(&act.object);
+            let Some(item) = items.iter().find(|item| item.address == base && item.kind == kind) else { continue };
+            let Some(event) = declare::of(kind).and_then(|decl| decl.event(&rule.when.event)).map(|event| event.id) else { continue };
+            let signal = Signal { kind, event, object: act.object.clone(), at: Some(act.at / 1000), only: None };
+            let hooked = self.hooked(&signal, &rules, Mode::Preview, &pass.work);
+            if !hooked.is_empty() {
+                self.dispatch(&signal, &Subject::Item(item), &hooked, Mode::Preview, &mut pass, tr);
+            }
+        }
+
+        self.finish(pass, Mode::Preview, tr).1
+    }
+
     /// The rules about what you keep (yours that run, and the presets the
     /// engine runs) over `items`, the objects of the types in `kinds` this
     /// device has: each object, each event its declaration says happened

@@ -592,6 +592,10 @@ pub struct Mark {
     pub list: String,
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub title: String,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub projects: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub contacts: Vec<String>,
     /// What its type compares (`Item::memo`).
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub memo: BTreeMap<String, String>,
@@ -609,6 +613,8 @@ impl Mark {
             digest: item.digest(),
             list: item.list.clone(),
             title: if whole { item.title.clone() } else { String::new() },
+            projects: item.projects.clone(),
+            contacts: item.contacts.clone(),
             memo: item.memo.iter().map(|(k, v)| ((*k).to_string(), v.clone())).collect(),
             // A task's notes stay out: their words are long, and theirs.
             fields: if whole { item.fields.iter().filter(|(k, _)| **k != "notes").map(|(k, v)| ((*k).to_string(), v.clone())).collect() } else { BTreeMap::new() },
@@ -619,7 +625,7 @@ impl Mark {
     pub fn item(&self, address: &str) -> Option<Item> {
         let decl = declare::of(&self.kind)?;
         let fields = self.fields.iter().filter_map(|(k, v)| decl.field(k).map(|f| (f.id, v.clone()))).collect();
-        Some(Item { kind: decl.id, address: address.to_string(), title: self.title.clone(), list: self.list.clone(), fields, ..Item::default() })
+        Some(Item { kind: decl.id, address: address.to_string(), title: self.title.clone(), list: self.list.clone(), projects: self.projects.clone(), contacts: self.contacts.clone(), fields, ..Item::default() })
     }
 }
 

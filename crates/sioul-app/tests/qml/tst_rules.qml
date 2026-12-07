@@ -123,6 +123,9 @@ Item {
         function rulesChoices() {
             return JSON.stringify(mock.choices)
         }
+        function takePrivateRulePreviews() {
+            mock.calls.push({ what: "takePrivateRulePreviews" })
+        }
         function ruleSentence(rule) {
             const r = JSON.parse(rule)
             return JSON.stringify({ sentence: "said: " + r.when.if.map(c => c.field).join(",") + " → " + r.then.action, problem: r.when.if.length === 0 ? "Add a condition." : r.then.action === "" ? "Choose what it does." : "" })
@@ -292,6 +295,8 @@ Item {
             mock.late = false
             mock.calls = []
             tab.removing = ""
+            tab.privatePreview = null
+            tab.privatePreviewQueue = []
             tab.query = ""
             tab.whenFilter = ""
             tab.thenFilter = ""
@@ -309,6 +314,24 @@ Item {
 
         // One row per rule, five columns; sorted by what happens first, then by its words; a
         // click on a head sorts by it, again the other way round.
+        function test_private_mcp_preview_is_shown_only_in_rules_page() {
+            mock.rulesPreviewed(JSON.stringify({
+                private: true,
+                requestId: "request-1",
+                text: "Would change 1 object; 1 left alone.",
+                changed: [{ kind: "task", title: "Private task", does: "Mark it done" }],
+                leftAlone: [{ kind: "event", title: "Private event", does: "" }],
+                error: ""
+            }))
+            tryVerify(() => tab.privatePreview !== null, 2000, "the private report received")
+            const dialog = tab.previewDialog
+            tryVerify(() => dialog.visible, 2000, "the private dialog opened")
+            compare(find(dialog, "rulesPrivatePreviewIntro").text, "rules-private-preview-intro")
+            verify(find(dialog, "rulesPrivateChanged:Private task").text.includes("Mark it done"))
+            verify(find(dialog, "rulesPrivateLeftAlone:Private event") !== null)
+            dialog.close()
+        }
+
         function test_one_row_per_rule_sorted_by_its_columns() {
             compare(tab.shown.length, 8)
             compare(tab.shown.map(r => r.id).join(","), "r2,r1,r4,read:route:1,preset:payment-refused-task,r5,r3,preset:missed-call-task", "by what happens, then the conditions, then what it does")

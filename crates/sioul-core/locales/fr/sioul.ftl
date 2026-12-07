@@ -11647,6 +11647,19 @@ rules-preview-some-calls = { $n ->
        *[other] { $n } appels ces 30 derniers jours :
     }
 rules-preview-line = { $day }, { $who } : { $does }
+rules-preview-kept-none = Aucun objet dans son état actuel ne serait changé.
+rules-preview-kept-some = { $n ->
+        [one] Un objet serait changé :
+       *[other] { $n } objets seraient changés :
+    }
+rules-preview-kept-line = { $title} : { $does }
+rules-private-preview-title = Aperçu privé de la règle
+rules-private-preview-intro = Ce rapport complet est affiché uniquement dans la fenêtre de Sioul. Il n’est pas envoyé à l’agent IA.
+rules-private-preview-changed = Changés
+rules-private-preview-none = Aucun objet actuel ne serait changé.
+rules-private-preview-left-alone = Laissés tranquilles
+rules-private-preview-none-left = Aucun objet actuel ne serait laissé tranquille.
+rules-private-preview-summary = { $changed } objet(s) seraient changés ; { $left } laissés tranquilles.
 rules-act-put-back = Annulé : remis comme avant. La règle laisse celui-ci tranquille désormais.
 rules-act-kept = Cela a changé depuis, donc cela reste tel quel. La règle laisse celui-ci tranquille désormais.
 rules-also-past = { $n ->

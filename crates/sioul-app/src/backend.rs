@@ -2690,6 +2690,10 @@ pub mod qobject {
         #[qinvokable]
         fn rule_preview(self: Pin<&mut Sioul>, rule: &QString);
 
+        /// Take MCP rule-preview requests and show their full reports only in the Rules page.
+        #[qinvokable]
+        fn take_private_rule_previews(self: Pin<&mut Sioul>);
+
         /// A rule (JSON) saved; `also`: for the last 30 days too, once each.
         /// Returns {id, error} as JSON.
         #[qinvokable]
@@ -10658,6 +10662,10 @@ impl qobject::Sioul {
 
     fn rule_preview(self: Pin<&mut Self>, rule: &QString) {
         crate::wiring::preview(self.qt_thread(), rule.to_string());
+    }
+
+    fn take_private_rule_previews(self: Pin<&mut Self>) {
+        crate::wiring::take_private_previews(self.qt_thread());
     }
 
     fn save_rule(self: Pin<&mut Self>, rule: &QString, also: bool) -> QString {

@@ -1498,6 +1498,96 @@ pub fn list_rules(s: &Session, args: &Args) -> Result<Answer, String> {
     }) })
 }
 
+/// Simulate a phase-3 rule for accessible objects, and queue only the rule
+/// for the app's separate user-only report.
+pub fn preview_rule(s: &Session, args: &Args) -> Result<Answer, String> {
+    let id = args.text("id")?;
+    let draft = args.raw("rule");
+    if id.is_some() == draft.is_some() {
+        return Err("Give exactly one of “id” (a saved rule) or “rule” (a draft).".into());
+    }
+    if s.config_path != config::default_path() {
+        return Err("The private app review is available only for Sioul's default profile.".into());
+    }
+
+    let projects = s.config.places().and_then(|places| ProjectStore::open(&places).ok());
+    let consent = Consent::new(
+        &projects.as_ref().map(|p| p.projects.clone()).unwrap_or_default(),
+        s.config.mcp.outside_projects,
+    );
+    let rule = if let Some(id) = id {
+        let rules = store::Rules::load(&store::path()).map_err(|e| format!("Sioul cannot read the rules: {e}"))?;
+        rules.rules.into_iter().find(|rule| rule.id == id).ok_or_else(|| "No accessible saved rule has that id.".to_string())?
+    } else if let Some(draft) = draft {
+        super::write::one_rule_shape(draft)?
+    } else {
+        return Err("Give exactly one of “id” (a saved rule) or “rule” (a draft).".into());
+    };
+    if !sioul_core::wiring::items::kept_kinds().contains(&rule.when.kind.as_str()) {
+        return Err("preview_rule supports phase-3 task, event, note and contact rules only.".into());
+    }
+    if rule.problem().is_some() || !rule.unknown.is_empty() {
+        return Err("That rule is not available for preview in this Sioul.".into());
+    }
+    let explicit_projects: Vec<String> = rule.then.with.iter().filter(|(key, _)| key.as_str() == "project").filter_map(|(_, param)| param.text()).collect();
+    if !explicit_projects.is_empty() && !consent.allows_projects(explicit_projects.iter().map(String::as_str)) {
+        return Err("No accessible saved rule has that id, or the draft names a project kept from agents.".into());
+    }
+
+    let loaded = Loaded::read(&s.config);
+    let full_consent = access::of(s, &loaded);
+    let world = loaded.world();
+    let kind = sioul_core::wiring::items::kept_kinds().into_iter().find(|kind| *kind == rule.when.kind).expect("phase-3 kind checked above");
+    let all_items = sioul_core::wiring::items::read(&std::collections::BTreeSet::from([kind]));
+    let items: Vec<_> = all_items.into_iter().filter(|item| access::allows(&full_consent, &world, &item.address)).collect();
+    let addresses: std::collections::BTreeSet<String> = items.iter().map(|item| item.address.clone()).collect();
+    let mut memory = sioul_core::wiring::items::Memory::load(&sioul_core::wiring::items::Memory::path());
+    memory.seen.retain(|address, _| addresses.contains(address));
+    memory.first.retain(|address, _| addresses.contains(address));
+
+    let device = sioul_sync::share::Here::load(&config::state_dir()).id;
+    let engine = sioul_core::wiring::engine::Engine::here(&s.config, &device, &sioul_core::zone::now());
+    let would = engine.preview_items(&rule, &items, &memory, &s.tr);
+    let mut changed_addresses = std::collections::BTreeSet::new();
+    let mut changed = Vec::new();
+    for action in would.iter().filter(|action| !action.done_already && action.refused.is_none()) {
+        let address = sioul_core::wiring::objects::base_of(&action.object);
+        let Some(item) = items.iter().find(|item| item.address == address) else { continue };
+        changed_addresses.insert(address.to_string());
+        changed.push(json!({
+            "type": item.kind,
+            "title": mask::text(&item.title),
+            "does": mask::text(&action.line),
+        }));
+    }
+    let left_alone: Vec<Value> = items.iter().filter(|item| !changed_addresses.contains(&item.address)).map(|item| json!({
+        "type": item.kind,
+        "title": mask::text(&item.title),
+        "why": "No action would be taken.",
+    })).collect();
+    let changed_total = changed.len();
+    let left_total = left_alone.len();
+    let changed: Vec<Value> = changed.into_iter().take(50).collect();
+    let left_alone: Vec<Value> = left_alone.into_iter().take(50).collect();
+
+    let request_id = sioul_core::wiring::preview_request::enqueue(&rule)?;
+    let text = format!(
+        "Previewed accessible phase-3 objects: {changed_total} action(s) would be taken and {left_total} object(s) left alone. Sioul's app has queued the complete user-only report in the Rules page; its private results are not returned here."
+    );
+    Ok(Answer {
+        text,
+        data: json!({
+            "request_id": request_id,
+            "scope": "agent-accessible phase-3 objects only",
+            "changed": changed,
+            "changed_more": changed_total.saturating_sub(50),
+            "left_alone": left_alone,
+            "left_alone_more": left_total.saturating_sub(50),
+            "private_review": "Queued in Sioul's Rules page; full results are not returned by MCP.",
+        }),
+    })
+}
+
 pub fn list_projects(s: &Session, args: &Args) -> Result<Answer, String> {
     if s.config.records_root().is_none() {
         return Err(s.tr.text("error-no-store", None));
