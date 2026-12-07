@@ -357,6 +357,86 @@ if [ "$api_only" = no ]; then
     zensical build --clean -f zensical-fr.toml "$@"
     # Zensical skips dot folders: the funding manifest's pointer is copied by hand.
     cp -r "$here/docs/.well-known" "$here/site/.well-known"
+
+    # Give AI agents the whole website's Markdown source: no rendered pages,
+    # sidebar, or hand-maintained duplicate. Keep the directory layout so
+    # relative links between copied pages continue to work. The indexes and
+    # llms-full.txt are generated from the pages present; front matter is metadata.
+    python3 - "$here" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+website = Path(sys.argv[1]).resolve()
+lines_full = [
+    "# Sioul — complete website documentation / documentation complète du site",
+    "",
+    "> Complete content pages in Markdown, grouped by language. The page headings identify their published addresses. / Pages de contenu complètes en Markdown, classées par langue. Les titres indiquent leur adresse publiée.",
+]
+target_full = website / "site" / "llms-full.txt"
+
+for source, target, language in (
+    (website / "docs", website / "site" / "ai", "en"),
+    (website / "fr" / "docs", website / "site" / "fr" / "ai", "fr"),
+):
+    pages = sorted(source.rglob("*.md"))
+    target.mkdir(parents=True, exist_ok=True)
+    entries = []
+    for page in pages:
+        relative = page.relative_to(source)
+        content = page.read_text(encoding="utf-8")
+        content = re.sub(r"\A---\r?\n.*?\r?\n---\r?\n", "", content, count=1, flags=re.S)
+        destination = target / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(content, encoding="utf-8")
+        heading = re.search(r"^#\s+(.+)$", content, re.M)
+        title = heading.group(1).strip() if heading else relative.stem.replace("-", " ").title()
+        title = re.sub(r"\s*\{#.+\}$", "", title)
+        entries.append((relative.as_posix(), title))
+
+    if language == "fr":
+        lines = [
+            "# Documentation Sioul en Markdown",
+            "",
+            "> Copies en Markdown de toutes les pages du site écrites en Markdown, publiées avec le site. Les pages sont organisées par sujet et leurs liens relatifs sont conservés.",
+            "",
+            "Pour configurer Sioul, commencez par [Les paramètres](guide/settings.md), puis consultez [Utiliser un agent d’IA](guide/ai-agent.md) et [Installer](guide/install.md).",
+            "",
+            "## Toutes les pages",
+            "",
+        ]
+    else:
+        lines = [
+            "# Sioul documentation in Markdown",
+            "",
+            "> Plain Markdown copies of every website page authored in Markdown, published alongside the website. Pages are grouped by subject and relative links are preserved.",
+            "",
+            "For setup, start with [Settings](guide/settings.md), then read [Using an AI agent](guide/ai-agent.md) and [Install](guide/install.md).",
+            "",
+            "## All pages",
+            "",
+        ]
+    lines.extend(f"- [{title}]({path})" for path, title in entries)
+    (target / "llms.txt").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    if language == "fr":
+        lines_full.append("\n---\n\n## Français")
+
+    prefix = "/fr" if language == "fr" else ""
+    for path, title in entries:
+        relative = Path(path)
+        route = f"{prefix}/{relative.with_suffix('.html').as_posix()}"
+        if route.endswith("/index.html"):
+            route = route.removesuffix("index.html")
+        content = (target / relative).read_text(encoding="utf-8").strip()
+        source_path = f"website/{'fr/' if language == 'fr' else ''}docs/{path}"
+        if language == "en" and path.startswith("dev/") and path.removeprefix("dev/") not in {"index.md", "api.md", "qml.md"}:
+            source_path = f"docs/{path.removeprefix('dev/')}"
+        label = "Français" if language == "fr" else "English"
+        lines_full.append(f"\n---\n\n### {label} · {route} · {title}\n\nSource: `{source_path}`\n\n{content}\n")
+
+target_full.write_text("\n".join(lines_full) + "\n", encoding="utf-8")
+PY
 fi
 
 if [ "$api" = yes ]; then
