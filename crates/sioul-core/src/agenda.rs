@@ -1402,7 +1402,7 @@ pub(crate) fn as_extension_door<T>(write: impl FnOnce() -> T) -> T {
 /// build holds (review of 1e8551e, F17): never in Sioul's builds.
 #[cfg(feature = "test-hooks")]
 fn test_hooks() -> bool {
-    !std::hint::black_box("SIOUL_TEST_HOOKS: this build sets your addresses and the organizer's door for one test's thread").is_empty()
+    !std::hint::black_box("SIOUL_TEST_BUILD_HOOKS: this build sets your addresses and the organizer's door for one test's thread").is_empty()
 }
 
 /// `may_organize` for the file at `path` as it is now, `new` what it becomes

@@ -2,12 +2,15 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright © 2026 Aurélien Pierre
 #
-# A program or library about to ship holds no test hook: no `SIOUL_TEST_`
-# name at all. A release build names none. A test run builds with the
+# A program or library about to ship holds no test-only code marker. The
+# documentation bundled with the MCP server contains examples of `SIOUL_TEST_`
+# variables; those are data, not enabled hooks. Feature-gated code therefore
+# carries an explicit `SIOUL_TEST_BUILD_` marker. A release build names none.
+# A test run builds with the
 # features of the tests (sioul-sync's `no-keyring`, which keeps no password,
-# marked SIOUL_TEST_NO_KEYRING; sioul-core's `test-hooks`, which sets your
+# marked SIOUL_TEST_BUILD_NO_KEYRING; sioul-core's `test-hooks`, which sets your
 # addresses and the organizer's door for one test's thread, marked
-# SIOUL_TEST_HOOKS),
+# SIOUL_TEST_BUILD_HOOKS),
 # and Cargo unifies them into every unit that run builds, the programs
 # included: after `cargo test`, `target/release/sioul` and `sioul-app` are
 # such programs until the next `cargo build --release` (review of
@@ -31,7 +34,7 @@ for file in "$@"; do
         status=2
         continue
     fi
-    marks=$(grep -a -o 'SIOUL_TEST_[A-Z_]*' "$file" | sort | uniq -c | awk '{ printf "%s%s (%s)", (NR > 1 ? ", " : ""), $2, $1 }')
+    marks=$(grep -a -o 'SIOUL_TEST_BUILD_[A-Z_]*' "$file" | sort | uniq -c | awk '{ printf "%s%s (%s)", (NR > 1 ? ", " : ""), $2, $1 }')
     if [ -n "$marks" ]; then
         echo "$file: built for tests, never to ship: $marks" >&2
         [ "$status" -eq 0 ] && status=1

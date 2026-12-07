@@ -337,7 +337,7 @@ pub(crate) fn with_real_keyring<T>(f: impl FnOnce() -> T) -> T {
 /// The `no-keyring` feature, its mark kept in the binary for the final pass to find.
 #[cfg(feature = "no-keyring")]
 fn no_keyring() -> bool {
-    !std::hint::black_box("SIOUL_TEST_NO_KEYRING: this build keeps nothing in the keyring").is_empty()
+    !std::hint::black_box("SIOUL_TEST_BUILD_NO_KEYRING: this build keeps nothing in the keyring").is_empty()
 }
 
 #[cfg(not(feature = "no-keyring"))]

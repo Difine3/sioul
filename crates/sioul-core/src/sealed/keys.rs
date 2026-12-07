@@ -50,7 +50,7 @@ impl RootKey {
 
 /// What a build that can make the test key carries, for the shipping check to find.
 #[cfg(any(test, feature = "test-store-key"))]
-pub const MARK: &str = "SIOUL_TEST_STORE_KEY: this build can open a store with the fixed test key";
+pub const MARK: &str = "SIOUL_TEST_BUILD_STORE_KEY: this build can open a store with the fixed test key";
 
 impl Drop for RootKey {
     fn drop(&mut self) {
