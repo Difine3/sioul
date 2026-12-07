@@ -16,6 +16,288 @@
 //! "-dirty" thus says the tree held changes when this crate was last built.
 
 use std::path::{Path, PathBuf};
+use syn::{Attribute, Fields, GenericArgument, Item, Lit, PathArguments, Type};
+
+#[derive(Clone)]
+struct ConfigType {
+    module: String,
+    fields: Vec<(String, String, String)>,
+}
+
+fn doc(attrs: &[Attribute]) -> String {
+    attrs
+        .iter()
+        .filter_map(|attr| match &attr.meta {
+            syn::Meta::NameValue(value) if value.path.is_ident("doc") => match &value.value {
+                syn::Expr::Lit(expression) => match &expression.lit {
+                    Lit::Str(text) => Some(text.value().trim().to_string()),
+                    _ => None,
+                },
+                _ => None,
+            },
+            _ => None,
+        })
+        .filter(|line| !line.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn serde_rename_all(attrs: &[Attribute]) -> Option<String> {
+    for attr in attrs.iter().filter(|attr| attr.path().is_ident("serde")) {
+        let syn::Meta::List(list) = &attr.meta else { continue };
+        let Ok(items) = syn::parse::Parser::parse2(
+            syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+            list.tokens.clone(),
+        ) else { continue };
+        for item in items {
+            if let syn::Meta::NameValue(value) = item {
+                if value.path.is_ident("rename_all") {
+                    if let syn::Expr::Lit(expr) = value.value {
+                        if let Lit::Str(name) = expr.lit { return Some(name.value()); }
+                    }
+                }
+            }
+        }
+    }
+    None
+}
+
+fn case_name(name: &str, rename_all: Option<&str>) -> String {
+    let Some(rename_all) = rename_all else { return name.to_string() };
+    let words: Vec<String> = name.split('_').map(str::to_string).collect();
+    match rename_all {
+        "lowercase" => name.replace('_', "").to_lowercase(),
+        "UPPERCASE" => name.replace('_', "").to_uppercase(),
+        "kebab-case" => name.replace('_', "-"),
+        "SCREAMING-KEBAB-CASE" => name.replace('_', "-").to_uppercase(),
+        "SCREAMING_SNAKE_CASE" => name.to_uppercase(),
+        "camelCase" => words.iter().enumerate().map(|(index, word)| if index == 0 { word.to_lowercase() } else { let mut chars = word.chars(); chars.next().map(|first| first.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default() }).collect(),
+        "PascalCase" => words.iter().map(|word| { let mut chars = word.chars(); chars.next().map(|first| first.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default() }).collect(),
+        "snake_case" => name.to_string(),
+        _ => name.to_string(),
+    }
+}
+
+fn serde_name(attrs: &[Attribute], fallback: &str, rename_all: Option<&str>) -> String {
+    for attr in attrs.iter().filter(|attr| attr.path().is_ident("serde")) {
+        if let syn::Meta::List(list) = &attr.meta {
+            if let Ok(items) = syn::parse::Parser::parse2(
+                syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+                list.tokens.clone(),
+            ) {
+                for item in items {
+                    if let syn::Meta::NameValue(value) = item {
+                        if value.path.is_ident("rename") {
+                            if let syn::Expr::Lit(expr) = value.value {
+                                if let Lit::Str(name) = expr.lit { return name.value(); }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    case_name(fallback, rename_all)
+}
+
+fn serde_aliases(attrs: &[Attribute]) -> Vec<String> {
+    let mut aliases = Vec::new();
+    for attr in attrs.iter().filter(|attr| attr.path().is_ident("serde")) {
+        let syn::Meta::List(list) = &attr.meta else { continue };
+        let Ok(items) = syn::parse::Parser::parse2(
+            syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+            list.tokens.clone(),
+        ) else { continue };
+        for item in items {
+            if let syn::Meta::NameValue(value) = item {
+                if value.path.is_ident("alias") {
+                    if let syn::Expr::Lit(expr) = value.value {
+                        if let Lit::Str(alias) = expr.lit { aliases.push(alias.value()); }
+                    }
+                }
+            }
+        }
+    }
+    aliases
+}
+
+fn is_skipped(attrs: &[Attribute]) -> bool {
+    attrs.iter().filter(|attr| attr.path().is_ident("serde")).any(|attr| {
+        let syn::Meta::List(list) = &attr.meta else { return false };
+        let Ok(items) = syn::parse::Parser::parse2(
+            syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated,
+            list.tokens.clone(),
+        ) else { return false };
+        items.iter().any(|item| matches!(item, syn::Meta::Path(path) if path.is_ident("skip") || path.is_ident("skip_deserializing")))
+    })
+}
+
+fn generic_types(ty: &Type) -> Vec<&Type> {
+    let Type::Path(path) = ty else { return Vec::new() };
+    let Some(segment) = path.path.segments.last() else { return Vec::new() };
+    let PathArguments::AngleBracketed(args) = &segment.arguments else { return Vec::new() };
+    args.args.iter().filter_map(|arg| if let GenericArgument::Type(ty) = arg { Some(ty) } else { None }).collect()
+}
+
+fn rust_type(ty: &Type) -> String {
+    let text = quote::ToTokens::to_token_stream(ty).to_string();
+    text.replace(" :: ", "::")
+        .replace(" , ", ", ")
+        .replace(" < ", "<")
+        .replace(" >", ">")
+}
+
+fn deserializable(attrs: &[Attribute]) -> bool {
+    attrs.iter().filter(|attr| attr.path().is_ident("derive")).any(|attr| {
+        let syn::Meta::List(list) = &attr.meta else { return false };
+        let Ok(paths) = syn::parse::Parser::parse2(
+            syn::punctuated::Punctuated::<syn::Path, syn::Token![,]>::parse_terminated,
+            list.tokens.clone(),
+        ) else { return false };
+        paths.iter().any(|path| path.segments.last().is_some_and(|segment| segment.ident == "Deserialize"))
+    })
+}
+
+fn collect_field(
+    prefix: &str,
+    name: &str,
+    ty: &Type,
+    description: String,
+    structs: &std::collections::HashMap<String, ConfigType>,
+    module: &str,
+    visited: &mut Vec<String>,
+    output: &mut Vec<serde_json::Value>,
+) {
+    let path = if prefix.is_empty() { name.to_string() } else { format!("{prefix}.{name}") };
+    let mut base_ty = ty;
+    let mut suffix = String::new();
+    loop {
+        let Type::Path(type_path) = base_ty else { break };
+        let Some(segment) = type_path.path.segments.last() else { break };
+        match segment.ident.to_string().as_str() {
+            "Option" | "Box" => { let args = generic_types(base_ty); let Some(inner) = args.first() else { break }; base_ty = inner; }
+            "Vec" | "VecDeque" => { suffix.push_str("[]"); let args = generic_types(base_ty); let Some(inner) = args.first() else { break }; base_ty = inner; }
+            "BTreeMap" | "HashMap" => { suffix.push_str(".<key>"); let args = generic_types(base_ty); let Some(inner) = args.get(1) else { break }; base_ty = inner; }
+            _ => break,
+        }
+    }
+    let full_path = format!("{path}{suffix}");
+    if matches!(base_ty, Type::Path(type_path) if type_path.path.segments.first().is_some_and(|segment| segment.ident == "toml") && type_path.path.segments.last().is_some_and(|segment| segment.ident == "Table")) {
+        output.push(serde_json::json!({"path": format!("{full_path}.<key>"), "type": "toml::Value", "description": description}));
+        return;
+    }
+    let resolved = resolve_struct(base_ty, module, structs);
+    if let Some((definition_key, definition)) = resolved {
+        output.push(serde_json::json!({"path": full_path, "type": rust_type(ty), "description": description}));
+        if !visited.iter().any(|seen| seen == definition_key) {
+            visited.push(definition_key.to_string());
+            for (field_name, field_type, field_description) in &definition.fields {
+                if let Ok(parsed_type) = syn::parse_str::<Type>(field_type) {
+                    collect_field(&full_path, field_name, &parsed_type, field_description.clone(), structs, &definition.module, visited, output);
+                }
+            }
+            visited.pop();
+        }
+    } else {
+        output.push(serde_json::json!({"path": full_path, "type": rust_type(ty), "description": description}));
+    }
+}
+
+fn resolve_struct<'a>(
+    ty: &Type,
+    module: &str,
+    structs: &'a std::collections::HashMap<String, ConfigType>,
+) -> Option<(&'a str, &'a ConfigType)> {
+    let Type::Path(path) = ty else { return None };
+    let parts: Vec<_> = path.path.segments.iter().map(|segment| segment.ident.to_string()).collect();
+    let name = parts.last()?;
+    let qualified = if parts.first().is_some_and(|part| part == "crate") {
+        Some(parts[1..].join("::"))
+    } else if parts.first().is_some_and(|part| part == "self") {
+        Some(std::iter::once(module).chain(parts.iter().skip(1).map(String::as_str)).collect::<Vec<_>>().join("::"))
+    } else if parts.first().is_some_and(|part| part == "super") {
+        let parent = module.rsplit_once("::").map_or("", |(parent, _)| parent);
+        Some(std::iter::once(parent).chain(parts.iter().skip(1).map(String::as_str)).filter(|part| !part.is_empty()).collect::<Vec<_>>().join("::"))
+    } else {
+        Some(format!("{module}::{name}"))
+    };
+    if let Some(key) = qualified.as_deref() {
+        if let Some((key, definition)) = structs.get_key_value(key) { return Some((key.as_str(), definition)); }
+    }
+    if parts.len() > 1 { return None; }
+    // `config.rs` imports a few sibling-module types without qualifying them.
+    // Resolve those by name only when exactly one declaration exists.
+    let mut matches = structs.iter().filter(|(key, _)| key.ends_with(&format!("::{name}")));
+    let (key, definition) = matches.next()?;
+    matches.next().is_none().then_some((key.as_str(), definition))
+}
+
+fn module_for(src: &Path, file: &Path) -> String {
+    let relative = file.strip_prefix(src).expect("source file is under src");
+    let mut parts: Vec<String> = relative
+        .components()
+        .filter_map(|part| part.as_os_str().to_str().map(str::to_string))
+        .collect();
+    if let Some(last) = parts.last_mut() {
+        if last == "mod.rs" { parts.pop(); } else if let Some((stem, _)) = last.rsplit_once('.') { *last = stem.to_string(); }
+    }
+    parts.join("::")
+}
+
+fn config_catalog(src: &Path) -> serde_json::Value {
+    let mut structs = std::collections::HashMap::<String, ConfigType>::new();
+    let mut pending = vec![src.to_path_buf()];
+    while let Some(dir) = pending.pop() {
+        let Ok(entries) = std::fs::read_dir(dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() { pending.push(path); continue; }
+            if path.extension().is_none_or(|ext| ext != "rs") { continue; }
+            println!("cargo:rerun-if-changed={}", path.display());
+            let Ok(source) = std::fs::read_to_string(&path) else { continue };
+            let Ok(file) = syn::parse_file(&source) else { continue };
+            let module = module_for(src, &path);
+            for item in file.items {
+                let Item::Struct(item) = item else { continue };
+                if !deserializable(&item.attrs) { continue; }
+                let structure_description = doc(&item.attrs);
+                let rename_all = serde_rename_all(&item.attrs);
+                let mut fields = Vec::new();
+                if let Fields::Named(named) = item.fields {
+                    for field in named.named {
+                        if is_skipped(&field.attrs) { continue; }
+                        let Some(ident) = field.ident else { continue };
+                        let field_name = serde_name(&field.attrs, &ident.to_string(), rename_all.as_deref());
+                        let mut field_description = doc(&field.attrs);
+                        if field_description.is_empty() && !structure_description.is_empty() {
+                            field_description = format!("{structure_description} Field: {field_name}.");
+                        }
+                        let aliases = serde_aliases(&field.attrs);
+                        if !aliases.is_empty() {
+                            field_description.push_str(&format!(" Accepted legacy key alias{}: {}.", if aliases.len() == 1 { "" } else { "es" }, aliases.iter().map(|alias| format!("`{alias}`")).collect::<Vec<_>>().join(", ")));
+                        }
+                        fields.push((field_name, rust_type(&field.ty), field_description));
+                    }
+                }
+                let key = format!("{module}::{}", item.ident);
+                structs.insert(key, ConfigType { module: module.clone(), fields });
+            }
+        }
+    }
+    let root = structs.get("config::Config").expect("config.rs declares Config");
+    let mut fields = Vec::new();
+    let mut visited = vec!["config::Config".to_string()];
+    for (name, ty, description) in &root.fields {
+        let parsed_type = syn::parse_str::<Type>(ty).expect("parsed Config field type");
+        collect_field("", name, &parsed_type, description.clone(), &structs, "config", &mut visited, &mut fields);
+    }
+    serde_json::json!({
+        "title": "Sioul configuration keys",
+        "description": "Every deserializable setting accepted from config.toml. Paths use TOML spelling; [] denotes each array-of-tables entry and <key> a user-chosen map key. Descriptions come from the Rust field documentation beside each declaration.",
+        "source": "crates/sioul-core/src",
+        "fields": fields
+    })
+}
 use std::process::Command;
 
 fn main() {
@@ -37,6 +319,9 @@ fn main() {
     println!("cargo::rerun-if-env-changed=SOURCE_DATE_EPOCH");
     let committed = committed_at(&manifest).or_else(|| std::env::var("SOURCE_DATE_EPOCH").ok().map(|t| t.trim().to_string()).filter(|t| t.parse::<i64>().is_ok())).unwrap_or_else(|| "0".into());
     println!("cargo::rustc-env=SIOUL_BUILD_COMMITTED={committed}");
+    let catalog = config_catalog(&manifest.join("src"));
+    let generated = PathBuf::from(std::env::var_os("OUT_DIR").expect("Cargo sets OUT_DIR")).join("config-keys.json");
+    std::fs::write(generated, serde_json::to_vec_pretty(&catalog).expect("serialize config catalog")).expect("write config catalog");
 }
 
 /// The commit's time from `git` itself, Unix seconds.

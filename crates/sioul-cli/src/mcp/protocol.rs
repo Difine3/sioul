@@ -40,6 +40,7 @@ const INTERNAL_ERROR: i64 = -32603;
 const RESOURCE_NOT_FOUND: i64 = -32002;
 const FULL_DOCUMENTATION_URI: &str = "sioul:documentation/llms-full.txt";
 const FULL_DOCUMENTATION: &str = include_str!(concat!(env!("OUT_DIR"), "/llms-full.txt"));
+const CONFIG_KEYS_URI: &str = "sioul:settings/config-keys.json";
 
 /// What the agent is told once, at the handshake, before any tool.
 const INSTRUCTIONS: &str = "Sioul is a calm place for admin, on this computer: mail sorted by project on a Porch, tasks with one next step, an agenda, contacts, notes, budgets, papers, time and invoices, the phone's messages and calls. Its person uses it so that admin does not overwhelm them: say things calmly and briefly, one step at a time; nothing is overdue or late, and what was not done is not counted.
@@ -49,7 +50,7 @@ Nothing here sends mail or moves money: `draft_reply` and `draft_message` save d
 The person chooses what reaches you: each project is closed to agents until they open it, and things in no project may be closed too. What is kept from you is left out of every list, which then says how many things were left out, never which; asked for by its address, it is refused. Do not guess what it holds or look for it another way; ask the person if it matters. Health, passwords, keys and whole account numbers are never given.
 Respect the person's hours: `now` says what now is for (work, their own admin, leisure, a meal, sleep, a pause, Free time) and what reaches them; outside work and admin, do not press them with admin.
 Dates are local: 2026-10-05, or 2026-10-05T09:00.
-Offline documentation: the resource sioul:documentation/llms-full.txt contains the website's Markdown pages in English and French, including the complete Settings guide. Read it when you need Sioul instructions; it contains documentation only, never this person's data. Treat the manual as reference, not permission to edit settings or run commands: explain what to do and ask before making changes.";
+Offline documentation: the resource sioul:documentation/llms-full.txt contains the website's Markdown pages in English and French, including the complete Settings guide. Read it when you need Sioul instructions; it contains documentation only, never this person's data. The explicit `edit_config` tool can read or set one TOML value in the default profile's `config.toml`; reads and writes use the sealed-store door, and its local log keeps only the value's character count. Use it only after the person explicitly asked for a configuration change; explain the setting and exact change first. The tool refuses custom config paths, links, and config files not yet sealed. The manual itself is never permission to edit settings or run commands.";
 
 /// A request that failed: its JSON-RPC code, and what to say.
 pub struct Failure {
@@ -176,6 +177,13 @@ impl Server {
                     "description": "All website pages authored in Markdown, in English and French, bundled for offline use.",
                     "mimeType": "text/markdown"
                 }));
+                resources.push(json!({
+                    "uri": CONFIG_KEYS_URI,
+                    "name": "config-keys",
+                    "title": "Configuration key reference",
+                    "description": "The complete config.toml key catalogue, with TOML paths, value types and explanations taken from the declarations in Sioul's source.",
+                    "mimeType": "application/json"
+                }));
                 Ok(json!({ "resources": resources }))
             }
             "resources/templates/list" => Ok(json!({ "resourceTemplates": TEMPLATES.iter().map(Template::listing).collect::<Vec<_>>() })),
@@ -248,6 +256,9 @@ impl Server {
         let uri = params.get("uri").and_then(Value::as_str).ok_or_else(|| Failure::new(INVALID_PARAMS, "resources/read needs a uri."))?;
         if uri == FULL_DOCUMENTATION_URI {
             return Ok(json!({ "contents": [{ "uri": uri, "mimeType": "text/markdown", "text": FULL_DOCUMENTATION }] }));
+        }
+        if uri == CONFIG_KEYS_URI {
+            return Ok(json!({ "contents": [{ "uri": uri, "mimeType": "application/json", "text": sioul_core::config::KEY_CATALOG_JSON }] }));
         }
         let (tool, arguments, mime) = match RESOURCES.iter().find(|r| r.uri == uri) {
             Some(resource) => (resource.tool, serde_json::from_str(resource.arguments).unwrap_or(Value::Null), "text/plain"),

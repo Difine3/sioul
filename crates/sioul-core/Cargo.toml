@@ -93,6 +93,11 @@ fluent-syntax.workspace = true
 # test builds alone: Sioul's builds stay without them.
 sioul-core = { path = ".", features = ["test-hooks", "stand-in-guard", "test-store-key"] }
 
+[build-dependencies]
+syn = { version = "2", features = ["full"] }
+quote = "1"
+serde_json.workspace = true
+
 [features]
 # The tests of the crates built on this one (sioul-app's [dev-dependencies]
 # turn it on): your addresses and the organizer's door set for one test's

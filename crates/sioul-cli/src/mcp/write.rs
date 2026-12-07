@@ -35,6 +35,61 @@ use sioul_core::vdir::{self, Collection};
 use sioul_core::{notes, taskview};
 use std::path::{Path, PathBuf};
 
+/// Read or change one value in the default profile's main TOML configuration.
+/// All IO goes through `crate::files`, which routes profile files through the
+/// sealed-store door once the profile has been sealed.
+pub(super) fn edit_config(s: &Session, args: &Args) -> Result<Answer, String> {
+    let action = args.needed("action")?;
+    if action == "list" {
+        return Ok(Answer {
+            text: "Supported file: config.toml (the default profile only). Use read to inspect it, then set with a dotted TOML key and a TOML literal. The offline Settings guide documents the fields. Changes are written through the sealed-store door; passwords and keys are not in this file.".into(),
+            data: json!({ "files": ["config.toml"], "actions": ["list", "read", "set"] }),
+        });
+    }
+    if !matches!(action.as_str(), "read" | "set") {
+        return Err("action is list, read or set.".into());
+    }
+    if args.text("file")?.as_deref().is_some_and(|file| file != "config.toml") {
+        return Err("Only config.toml is supported; other profile files are not settings.".into());
+    }
+
+    // A custom --config file may be outside Sioul's four profile folders and
+    // therefore outside the sealed store. Refuse rather than write it in clear.
+    let path = sioul_core::config::default_path();
+    if s.config_path != path {
+        return Err("This MCP connection uses a custom --config path. Editing is limited to the default profile so every write goes through the sealed store.".into());
+    }
+    let folders = sioul_core::sealed::Folders::of_profile();
+    match sioul_core::sealed::Store::id(&folders) {
+        Ok(Some(_)) => {}
+        Ok(None) => return Err("The default profile has no sealed store yet; no configuration was changed.".into()),
+        Err(error) => return Err(format!("The profile's sealed store cannot be checked: {error}")),
+    }
+    if !sioul_core::sealed::files::is_sealed(&path) {
+        return Err("config.toml is not currently routed through the sealed store (it may be a link or not yet moved into the store); no configuration was changed.".into());
+    }
+
+    if action == "read" {
+        let source = crate::files::read_to_string(&path).map_err(|e| format!("The sealed configuration cannot be read: {e}"))?;
+        return Ok(Answer {
+            text: source.clone(),
+            data: json!({ "file": "config.toml", "content": source }),
+        });
+    }
+
+    let key = args.needed("key")?;
+    let literal = args.body("body")?;
+    if literal.is_empty() {
+        return Err("value is one TOML literal, for example true, 12, \"en\" or [\"a\", \"b\"].".into());
+    }
+    sioul_core::config::set_toml_literal(&path, &key, &literal).map_err(|e| format!("The sealed configuration was not changed: {e}"))?;
+
+    Ok(Answer {
+        text: format!("Updated {key} in config.toml through Sioul's sealed store. The previous version remains recoverable in the store."),
+        data: json!({ "file": "config.toml", "key": key, "updated": true, "sealed": true }),
+    })
+}
+
 /// The longest address taken: a link, not a document.
 const LONGEST_ADDRESS: usize = 2000;
 

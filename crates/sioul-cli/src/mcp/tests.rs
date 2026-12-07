@@ -771,7 +771,7 @@ fn the_agents_texts_say_this_computer() {
     }
 }
 
-const WRITING: &[&str] = &["add_task", "draft_invoice", "add_steps", "complete_task", "add_event", "update_event", "delete_event", "update_task", "move_step", "check_item", "set_checklist", "convert_item", "delete_task", "task_to_event", "attach_to_event", "detach_from_event", "event_to_task", "add_note", "draft_reply", "draft_message", "link", "add_movement", "update_movement", "delete_movement", "same_movement"];
+const WRITING: &[&str] = &["edit_config", "add_task", "draft_invoice", "add_steps", "complete_task", "add_event", "update_event", "delete_event", "update_task", "move_step", "check_item", "set_checklist", "convert_item", "delete_task", "task_to_event", "attach_to_event", "detach_from_event", "event_to_task", "add_note", "draft_reply", "draft_message", "link", "add_movement", "update_movement", "delete_movement", "same_movement"];
 /// The bookmarks', read-only, listed after the general ones.
 const BOOKMARKS: &[&str] = &["bookmarks", "read_bookmark", "search_bookmarks"];
 /// The spam filter's, listed after the others; those that write, and the one that reads your servers.
@@ -811,6 +811,19 @@ fn the_tools_listed() {
         assert!(names.iter().all(|n| !n.contains(word)), "{word}");
     }
     assert_eq!(names.iter().filter(|n| n.contains("delete")).copied().collect::<Vec<_>>(), ["delete_event", "delete_task", "delete_movement"]);
+}
+
+#[test]
+fn config_editor_refuses_to_write_an_unsealed_profile() {
+    let path = home().config.clone();
+    let before = std::fs::read(&path).unwrap();
+    let mut server = server();
+    let listed = call(&mut server, "edit_config", json!({ "action": "list" }));
+    assert!(text(&listed).contains("config.toml"), "{}", text(&listed));
+    let refused = call(&mut server, "edit_config", json!({ "action": "set", "file": "config.toml", "key": "mcp.texts", "body": "true" }));
+    assert_eq!(refused["isError"], true, "{refused}");
+    assert!(text(&refused).contains("no sealed store"), "{}", text(&refused));
+    assert_eq!(std::fs::read(&path).unwrap(), before, "a refused change must leave the profile untouched");
 }
 
 /// A message without a Message-ID is read by its address

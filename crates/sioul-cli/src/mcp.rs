@@ -30,7 +30,9 @@
 //!   it, the new one takes over the connection between two messages.
 //!
 //! Every tool works on this computer's files only: nothing is sent, no
-//! password or key is read, nothing is deleted. The tools that write add a
+//! password or key is read, nothing is deleted. `edit_config` changes one
+//! validated TOML setting in the default profile through the sealed-store
+//! door. The other tools that write add a
 //! task, an event, a note, a draft, a tie or a spam label, or mark a task
 //! done; the next sync sends a task or an event to its server, as it does
 //! for what you change in the window. A draft waits in Sioul's Drafts: only

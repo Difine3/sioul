@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 /// One step: what, for how long, and what it opens (`porch`, `sioul:task/<UID>`).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Step {
+    /// What to do in this step, shown while its timer runs.
     pub title: String,
     #[serde(default)]
     pub minutes: u32,
@@ -22,11 +23,14 @@ pub struct Step {
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Routine {
+    /// Stable identifier used to keep this routine and its steps distinct.
     pub id: String,
+    /// Name shown when choosing or running this routine.
     pub title: String,
     /// The next step starts by itself when a step's time is up.
     #[serde(default)]
     pub auto: bool,
+    /// The ordered timed steps in this routine (`[[routine.step]]`).
     #[serde(default, rename = "step")]
     pub steps: Vec<Step>,
 }

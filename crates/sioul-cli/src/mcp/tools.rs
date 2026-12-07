@@ -810,7 +810,27 @@ pub const TOOLS: &[Tool] = &[
         schema: || object(json!({}), &[]),
         run: records::now,
     },
-    // Writing: adding, marking done, drafting, tying.
+    // Writing: adding, marking done, drafting, tying, and changing settings.
+    Tool {
+        name: "edit_config",
+        title: "Read or edit Sioul settings",
+        description: "Read or set one value in Sioul's profile config.toml. Use list to discover supported fields in the offline Settings guide, read to inspect the current TOML, and set with a dotted key and a TOML literal (for example file=\"config.toml\", key=\"mcp.texts\", body=\"true\"). This changes a setting only in the default profile when config.toml is currently in its sealed store; Sioul opens and re-seals the file through its own sealed-store door. This tool cannot read or change account passwords, keys, or arbitrary files. Only set a value when the person explicitly asked for that change; describe the change before applying it.",
+        writes: true,
+        idempotent: true,
+        open_world: false,
+        schema: || {
+            object(
+                json!({
+                    "action": { "type": "string", "enum": ["list", "read", "set"], "description": "List supported config files, read one, or set one TOML value." },
+                    "file": { "type": "string", "enum": ["config.toml"], "description": "The profile's main settings file." },
+                    "key": { "type": "string", "description": "For set: a dotted TOML key such as mcp.texts or language." },
+                    "body": { "type": "string", "description": "For set: one TOML value literal, such as true, 12, \"en\", or [\"a\", \"b\"]. The local MCP log stores its character count, not the value." }
+                }),
+                &["action"],
+            )
+        },
+        run: write::edit_config,
+    },
     Tool {
         name: "add_task",
         title: "Add a task",

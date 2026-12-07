@@ -17,6 +17,10 @@ use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use toml_edit::{Array, ArrayOfTables, DocumentMut, Item, Table, value};
 
+/// JSON catalogue of every setting accepted from `config.toml`. Generated
+/// from the deserializable field declarations and their adjacent Rust docs.
+pub const KEY_CATALOG_JSON: &str = include_str!(concat!(env!("OUT_DIR"), "/config-keys.json"));
+
 #[derive(Debug, Default, Clone, Deserialize)]
 pub struct Config {
     /// The language of what Sioul says ("fr", "en"); the session's language if unset.
@@ -96,18 +100,22 @@ pub struct Config {
     /// How long text reads: the family, size and line spacing of notes, mail and task notes.
     #[serde(default)]
     pub reading: Reading,
+    /// Mail's display and filing choices: threads, account filters and what the spam verdict does.
     #[serde(default)]
     pub mail: MailSettings,
     /// Sioul's own spam filter: what it does with its verdicts, how sure it must be (`[spam]`).
     #[serde(default)]
     pub spam: SpamSettings,
+    /// Task lists, estimates and alarms: how Sioul presents and schedules your tasks.
     #[serde(default)]
     pub tasks: TaskSettings,
     /// What a day holds, as the plan learns it (`[planning]`, docs/capacity.md).
     #[serde(default)]
     pub planning: PlanningSettings,
+    /// Calendar sources, working hours, event defaults and availability shown in the agenda.
     #[serde(default)]
     pub agenda: AgendaSettings,
+    /// Map tiles, place lookup and geocoding used when a place is shown.
     #[serde(default)]
     pub map: MapSettings,
     /// Contacts: the country of phone numbers written without one.
@@ -168,6 +176,7 @@ pub struct Config {
     #[serde(skip)]
     pub storage: crate::storage::Storage,
     /// Routines: timed steps played one at a time (docs/tasks.md).
+    /// Timed routines (`[[routine]]`): their ordered steps and whether the next step starts automatically.
     #[serde(rename = "routine", default)]
     pub routines: Vec<crate::routines::Routine>,
     /// The place of the weather in the status line; none, no weather.
@@ -209,6 +218,7 @@ pub struct Config {
     /// Accounts switched off: kept with their settings, neither synced nor shown.
     #[serde(skip)]
     pub accounts_off: Vec<Account>,
+    /// Your working windows (`[[window]]`), used to plan tasks and reminders.
     #[serde(rename = "window", default)]
     pub windows: Vec<AdminWindow>,
     /// When offices are open, for tasks that need one; Monday to Friday 9:00–17:00 when unsaid.
@@ -226,6 +236,7 @@ pub struct Config {
     /// the settings; read leniently (a field that does not read is unsaid).
     #[serde(default, deserialize_with = "vacations_mark")]
     pub vacations: VacationsMark,
+    /// Quiet-time choices that determine which reminders and notifications wait.
     #[serde(default)]
     pub quiet: QuietSettings,
     /// The Porch's own choices (docs/porch.md).
@@ -1478,8 +1489,10 @@ pub struct WeatherSettings {
     /// "Lyon, Auvergne-Rhône-Alpes, France".
     #[serde(default)]
     pub place: Option<String>,
+    /// Latitude of the chosen place, paired with `longitude` when a name cannot identify it.
     #[serde(default)]
     pub latitude: Option<f64>,
+    /// Longitude of the chosen place, paired with `latitude` when a name cannot identify it.
     #[serde(default)]
     pub longitude: Option<f64>,
 }
@@ -1676,10 +1689,13 @@ pub struct TaxSetting {
 
 #[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct BankSetting {
+    /// Name of the account holder printed with the invoice payment details.
     #[serde(default)]
     pub holder: String,
+    /// IBAN printed on invoices and used to form the EPC payment QR code.
     #[serde(default)]
     pub iban: String,
+    /// BIC printed alongside the IBAN when provided.
     #[serde(default)]
     pub bic: String,
 }
@@ -1776,12 +1792,15 @@ pub const MICROSOFT_SMTP_WORK: &str = "smtp.office365.com";
 
 #[derive(Debug, Clone, Deserialize)]
 pub struct Account {
+    /// Stable identifier used by Sioul to refer to this account in settings and sync state.
     pub id: String,
+    /// Account kind: `imap`, `jmap`, `dav` or `portal`; sites normally omit it and default to `portal`.
     #[serde(default)]
     pub kind: AccountKind,
     /// Switched off in Accounts: kept with its settings, neither synced nor shown.
     #[serde(default = "yes")]
     pub enabled: bool,
+    /// Email address / account identity used to discover servers and identify mail.
     #[serde(default)]
     pub address: Option<String>,
     /// Where this account's mail is kept on disk (Maildir); see [`Account::maildir_path`].
@@ -1806,8 +1825,10 @@ pub struct Account {
     /// unsaid, as its kind goes (chats, video calls and dating sites have them).
     #[serde(default)]
     pub microphone: Option<bool>,
+    /// For portals, allow the page to use the camera; unset follows the site's permission default.
     #[serde(default)]
     pub camera: Option<bool>,
+    /// For portals, allow the page to share the screen; unset follows the site's permission default.
     #[serde(default)]
     pub screen: Option<bool>,
     /// For portals: the page may read the clipboard (Qt gives a page's "Copy"
@@ -1837,8 +1858,10 @@ pub struct Account {
     /// The IMAP server, found from the address when the account is added.
     #[serde(default)]
     pub host: Option<String>,
+    /// IMAP port; discovered from the provider when omitted (usually 993 with TLS, 143 with STARTTLS).
     #[serde(default)]
     pub port: Option<u16>,
+    /// Encryption for the IMAP connection: `tls` or `starttls`; there is no plaintext mode.
     #[serde(default)]
     pub security: Security,
     /// The login, when it is not the address.
@@ -1869,8 +1892,10 @@ pub struct Account {
     /// The SMTP submission server, found from the address when first needed.
     #[serde(default)]
     pub smtp_host: Option<String>,
+    /// SMTP submission port; discovered from the provider when omitted.
     #[serde(default)]
     pub smtp_port: Option<u16>,
+    /// Encryption for SMTP submission: `tls` or `starttls`.
     #[serde(default)]
     pub smtp_security: Security,
     /// Added below what you write, in Markdown.
@@ -3542,7 +3567,56 @@ pub(crate) fn read_document(path: &Path) -> Result<DocumentMut, String> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => String::from("# Sioul configuration (examples/config.toml explains each setting).\n"),
         Err(e) => return Err(format!("{}: {e}", path.display())),
     };
-    text.parse().map_err(|e| format!("{}: {e}", path.display()))
+    text.parse().map_err(|e: toml_edit::TomlError| format!("{}: {}", path.display(), toml_parse_error(&text, e.span(), &e.to_string())))
+}
+
+/// A parser's byte span as a position in the exact TOML text presented to it.
+fn toml_parse_error(text: &str, span: Option<std::ops::Range<usize>>, detail: &str) -> String {
+    let mut offset = span.map_or(0, |span| span.start).min(text.len());
+    while !text.is_char_boundary(offset) {
+        offset -= 1;
+    }
+    let before = &text[..offset];
+    let line = before.bytes().filter(|byte| *byte == b'\n').count() + 1;
+    let column = before.rsplit('\n').next().unwrap_or_default().chars().count() + 1;
+    format!("TOML syntax error at line {line}, column {column} (byte {offset}): {detail}")
+}
+
+/// Sets one dotted table key to a TOML literal, preserving the rest of the
+/// document. `write_document` validates the resulting Config and routes its
+/// atomic write through the sealed-store filesystem door.
+pub fn set_toml_literal(path: &Path, dotted_key: &str, literal: &str) -> Result<(), String> {
+    let parts: Vec<&str> = dotted_key.split('.').collect();
+    if parts.is_empty() || parts.iter().any(|part| part.is_empty() || !part.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')) {
+        return Err("the key is a dotted path of plain TOML table keys, such as mcp.texts; array entries and quoted keys are not supported".into());
+    }
+    let wrapped = format!("value = {literal}\n");
+    let value_document: DocumentMut = wrapped.parse().map_err(|e: toml_edit::TomlError| {
+        let span = e.span().map(|span| span.start.saturating_sub("value = ".len())..span.end.saturating_sub("value = ".len()));
+        format!("value is not a TOML literal: {}", toml_parse_error(literal, span, &e.to_string()))
+    })?;
+    let replacement = value_document.get("value").cloned().ok_or_else(|| "value is not a TOML literal".to_string())?;
+    crate::filelock::with_lock(path, || {
+        let mut document = read_document(path)?;
+        set_value_in_table(document.as_table_mut(), &parts, replacement)?;
+        write_document(path, &document)
+    })
+}
+
+fn set_value_in_table(table: &mut Table, path: &[&str], replacement: Item) -> Result<(), String> {
+    let (key, rest) = path.split_first().ok_or_else(|| "the key is empty".to_string())?;
+    if rest.is_empty() {
+        table.insert(key, replacement);
+        return Ok(());
+    }
+    if !table.contains_key(key) {
+        let mut nested = Table::new();
+        nested.set_implicit(true);
+        table.insert(key, Item::Table(nested));
+    }
+    let item = table.get_mut(key).expect("just inserted or found");
+    let nested = item.as_table_mut().ok_or_else(|| format!("{key} is not a TOML table, so the remaining dotted key cannot be set"))?;
+    set_value_in_table(nested, rest, replacement)
 }
 
 /// Writes next to the file, then renames, so a crash never leaves half a
@@ -4369,6 +4443,27 @@ mod tests {
         // A value Sioul could not read back is refused: the file stays readable.
         assert!(set_value(&path, "reading.size", &SettingValue::Float(1.5)).is_err());
         assert_eq!(Config::load(&path).unwrap().reading.size, 20);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn toml_literal_edits_preserve_and_validate_the_document() {
+        let dir = std::env::temp_dir().join(format!("sioul-toml-literal-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("config.toml");
+        std::fs::write(&path, "# Keep this note.\n[reading]\nsize = 18\n").unwrap();
+        set_toml_literal(&path, "mcp.texts", "true").unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# Keep this note."), "{text}");
+        assert!(text.contains("texts = true"), "{text}");
+        assert!(Config::load(&path).unwrap().mcp.texts);
+        let before = text;
+        let syntax = set_toml_literal(&path, "mcp.texts", "[").unwrap_err();
+        assert!(syntax.contains("TOML syntax error at line 1, column "), "{syntax}");
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        assert!(set_toml_literal(&path, "reading.size", "1.5").is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), before);
+        assert!(set_toml_literal(&path, "reading..size", "20").is_err());
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
